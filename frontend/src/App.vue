@@ -6,7 +6,7 @@
       class="appbar"
       :class="{ 'appbar--home': route.path === HOME_ROUTE }"
       flat
-      :height="route.path === MAP_ROUTE ? (mdAndUp ? 80 : 76) : (mdAndUp ? 128 : 112)"
+      :height="route.path === MAP_ROUTE ? (mdAndUp ? 96 : 56) : (mdAndUp ? 128 : 112)"
     >
       <div class="appbar__inner">
         <div class="utility-bar">
@@ -81,6 +81,7 @@
             >{{ t('app.auth.loginRegister') }}<v-icon end size="18">mdi-arrow-right</v-icon></v-btn>
           </nav>
           <v-btn
+            ref="mobileMenuButton"
             :aria-expanded="drawer"
             :aria-label="t('app.nav.openMenu')"
             class="mobile-menu-toggle d-md-none"
@@ -97,12 +98,20 @@
       v-model="drawer"
       class="drawer"
       location="right"
+      :retain-focus="route.path === MAP_ROUTE"
       temporary
       width="320"
+      @keydown.esc="closeMapDrawer"
     >
       <div class="drawer-heading">
         <BrandLogo />
-        <v-btn :aria-label="t('app.nav.closeMenu')" icon variant="text" @click="drawer = false"><v-icon>mdi-close</v-icon></v-btn>
+        <v-btn
+          ref="drawerCloseButton"
+          :aria-label="t('app.nav.closeMenu')"
+          icon
+          variant="text"
+          @click="drawer = false"
+        ><v-icon>mdi-close</v-icon></v-btn>
       </div>
       <v-divider />
       <v-list class="drawer-links" density="comfortable" nav>
@@ -163,7 +172,7 @@
 </template>
 
 <script setup>
-  import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import { useDisplay, useLocale as useVuetifyLocale, useTheme } from 'vuetify'
   import AppFooter from '@/components/AppFooter.vue'
@@ -188,6 +197,19 @@
     vuetifyLocale.value = language
   }, { immediate: true })
   const drawer = ref(false)
+  const mobileMenuButton = ref(null)
+  const drawerCloseButton = ref(null)
+
+  watch(drawer, async open => {
+    if (route.path !== MAP_ROUTE) return
+    await nextTick()
+    const button = open ? drawerCloseButton.value : mobileMenuButton.value
+    button?.$el.focus({ preventScroll: true })
+  })
+
+  function closeMapDrawer (event) {
+    if (route.path === MAP_ROUTE && !event.defaultPrevented) drawer.value = false
+  }
   const user = ref(null)
   const profileLocked = computed(() => user.value?.profile_completed === false || googlePending.value?.purpose === 'role')
   const themeMode = ref('light')
@@ -356,14 +378,13 @@
 .app-main { min-width: 0; }
 html:has(.app-shell--map) { overflow: hidden; }
 .app-shell--map .app-main { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
-.app-shell--map .utility-bar { height: 28px; }
 .app-shell--map .navigation-bar { height: 52px; }
-.app-shell--map .utility-bar .theme-toggle { width: 26px; height: 26px; }
-.app-shell--map .language-switch button { padding: 3px 8px; font-size: .65rem; }
-.app-shell--map .utility-tagline { font-size: .65rem; }
+.app-shell--map .utility-bar .theme-toggle, .app-shell--map .mobile-menu-toggle { width: 44px; height: 44px; }
+.app-shell--map .language-switch button { min-width: 44px; min-height: 44px; justify-content: center; }
 .app-shell--map .brand-logo { gap: 5px; }
 .app-shell--map .brand-logo__word { font-size: 22px; }
-.app-shell--map .auth-btn { height: 36px !important; }
+.app-shell--map .auth-btn { height: 44px !important; }
+.app-shell--map .drawer-preferences .v-btn { min-height: 44px; }
 .app-shell--home .app-main { padding-top: 0 !important; }
 .drawer { --er-text: var(--er-night-text); --er-text-muted: var(--er-night-muted); --er-surface: var(--er-night); --er-stroke: var(--er-night-border); --er-stroke-strong: rgb(255 255 255 / 24%); background: var(--er-night) !important; color: var(--er-night-text) !important; }
 .drawer-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 28px 20px; }
@@ -380,6 +401,10 @@ html:has(.app-shell--map) { overflow: hidden; }
 .app-notification__body.is-warning > .v-icon { color: rgb(var(--v-theme-warning)); }
 .app-notification__text { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 959px) { .navigation-bar { height: 68px; } .utility-bar { height: 44px; } }
-@media (max-width: 959px) { .app-shell--map .navigation-bar { height: 48px; } }
+@media (max-width: 959px) {
+  .app-shell--map .utility-bar { display: none; }
+  .app-shell--map .navigation-bar { height: 56px; }
+  .app-shell--map .appbar__inner { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+}
 @media (max-width: 359px) { .appbar__inner { padding-inline: 16px; } .language-switch button { padding-inline: 8px; } }
 </style>

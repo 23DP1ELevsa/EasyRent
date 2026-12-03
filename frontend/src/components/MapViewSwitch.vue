@@ -21,14 +21,14 @@
   const { t } = useLocale()
   const views = [
     { value: 'map', label: 'mapView', icon: 'mdi-map-outline' },
-    { value: 'list', label: 'listView', icon: 'mdi-format-list-bulleted' },
+    { value: 'list', label: 'listView', icon: 'mdi-view-grid-outline' },
   ]
 </script>
 
 <style scoped>
-.map-view-switch { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--er-stroke); border-radius: 999px; background: var(--er-bg-soft); }
-button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 20px; border-radius: 999px; color: var(--er-text-muted); font-size: .875rem; font-weight: 800; cursor: pointer; }
+.map-view-switch { display: flex; gap: 3px; padding: 3px; border-radius: 999px; background: var(--er-bg-soft); }
+button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 999px; color: var(--er-text-muted); font-size: .82rem; font-weight: 800; cursor: pointer; }
 button:hover { color: var(--er-primary-strong); }
-button.is-active { background: var(--er-primary-strong); color: var(--er-on-primary); box-shadow: var(--er-shadow-sm); }
-@media (max-width: 767px) { .map-view-switch { width: 100%; } button { flex: 1; min-width: 0; } }
+button.is-active { background: var(--er-surface); color: var(--er-primary-strong); box-shadow: var(--er-shadow-sm); }
+button:focus-visible { outline-offset: -2px; }
 </style>

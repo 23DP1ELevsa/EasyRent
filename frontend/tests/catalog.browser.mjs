@@ -82,6 +82,9 @@ const photoReads = []
 const spentCaptchaTokens = new Set()
 let rejectContactOnce = false
 let showPickupReservations = false
+let transportFixture = 'default'
+let bookingSequence = 300
+let latestBooking
 const documentsFromServiceWorker = new Map()
 const signIn = { scenario: null, persona: null, pending: null, selectedRole: null, language: null, lastProfile: null }
 const deletion = { blockers: 0, conflict: false, google: false, confirmed: false, checks: 0 }
@@ -154,6 +157,65 @@ const vehicles = Array.from({ length: 12 }, (_, index) => ({
   sniedzejs: { sniedzejs_id: index < 6 ? 1 : index - 4, persona: { vards: 'Rental', uzvards: String(index < 6 ? 1 : index - 4) } },
   pickup_location: { ...pickupAddress, latitude: providerCoordinates[index < 6 ? 0 : index - 5][0], longitude: providerCoordinates[index < 6 ? 0 : index - 5][1] },
 }))
+
+function catalogResponse (method) {
+  if (method === 'POST') {
+    return { responseCode: 201, result: vehicles[0] }
+  }
+  if (transportFixture === 'error') {
+    return { responseCode: 503, result: {} }
+  }
+  if (transportFixture === 'pagination') {
+    const extraListings = Array.from({ length: 7 }, (_, index) => ({
+      ...vehicles[1], transportlidzeklis_id: 100 + index, modelis: `Extra ${index + 1}`,
+    }))
+    return { responseCode: 200, result: [...vehicles, ...extraListings] }
+  }
+  return { responseCode: 200, result: vehicles }
+}
+
+function bookingResponse (pathname, { method, postData }) {
+  if (method === 'GET') {
+    const reservations = [{
+      rezervacija_id: 1, apmaksas_statuss: 'apmaksata', kopa_summa: '99.98', invoice_available: true,
+      sakuma_laiks: '2025-10-01T10:00:00Z', beigu_laiks: '2025-10-03T10:00:00Z',
+      transporta_snapshot: { marka: 'Volkswagen', modelis: 'Golf' },
+      transportlidzeklis: { marka: 'Audi', modelis: 'A4', sniedzejs: { persona_deleted: true, persona: null } },
+      klients: { persona_deleted: true, persona: null },
+    }]
+    if (showPickupReservations) {
+      const upcoming = {
+        transportlidzeklis: vehicles[0],
+        sakuma_laiks: new Date(Date.now() + 86_400_000).toISOString(),
+        beigu_laiks: new Date(Date.now() + 172_800_000).toISOString(),
+        kopa_summa: '49.99',
+      }
+      reservations.push(
+        { ...upcoming, rezervacija_id: 2, apmaksas_statuss: 'apmaksata', pickup_location: pickupAddress },
+        { ...upcoming, rezervacija_id: 3, apmaksas_statuss: 'neapmaksata', pickup_location: pickupAddress },
+        { ...upcoming, rezervacija_id: 4, apmaksas_statuss: 'apmaksata' },
+      )
+    }
+    return reservations
+  }
+  if (pathname === '/api/rezervacijas' && method === 'POST') {
+    latestBooking = {
+      ...JSON.parse(postData),
+      rezervacija_id: ++bookingSequence,
+      kopa_summa: '20.00',
+      apmaksas_statuss: 'neapmaksata',
+    }
+    return latestBooking
+  }
+  if (pathname === `/api/rezervacijas/${bookingSequence}/pay` && method === 'POST') {
+    latestBooking = { ...latestBooking, apmaksas_statuss: 'apmaksata' }
+    return { rezervacija: latestBooking }
+  }
+  if (pathname === `/api/rezervacijas/${bookingSequence}` && method === 'DELETE') {
+    latestBooking = null
+  }
+  return {}
+}
 
 function send (method, params = {}) {
   const id = ++sequence
@@ -342,27 +404,8 @@ socket.addEventListener('message', async event => {
           signIn.persona = null
           responseCode = 204
         }
-      } else if (url.pathname === '/api/rezervacijas') {
-        result = [{
-          rezervacija_id: 1, apmaksas_statuss: 'apmaksata', kopa_summa: '99.98', invoice_available: true,
-          sakuma_laiks: '2025-10-01T10:00:00Z', beigu_laiks: '2025-10-03T10:00:00Z',
-          transporta_snapshot: { marka: 'Volkswagen', modelis: 'Golf' },
-          transportlidzeklis: { marka: 'Audi', modelis: 'A4', sniedzejs: { persona_deleted: true, persona: null } },
-          klients: { persona_deleted: true, persona: null },
-        }]
-        if (showPickupReservations) {
-          const upcoming = {
-            transportlidzeklis: vehicles[0],
-            sakuma_laiks: new Date(Date.now() + 86400000).toISOString(),
-            beigu_laiks: new Date(Date.now() + 172800000).toISOString(),
-            kopa_summa: '49.99',
-          }
-          result.push(
-            { ...upcoming, rezervacija_id: 2, apmaksas_statuss: 'apmaksata', pickup_location: pickupAddress },
-            { ...upcoming, rezervacija_id: 3, apmaksas_statuss: 'neapmaksata', pickup_location: pickupAddress },
-            { ...upcoming, rezervacija_id: 4, apmaksas_statuss: 'apmaksata' },
-          )
-        }
+      } else if (/^\/api\/rezervacijas(?:\/|$)/.test(url.pathname)) {
+        result = bookingResponse(url.pathname, request)
       } else if (url.pathname === '/api/profile/99') {
         signIn.lastProfile = JSON.parse(request.postData)
         signIn.persona = { ...signIn.persona, ...signIn.lastProfile, profile_completed: true, profile_missing_fields: [] }
@@ -380,12 +423,7 @@ socket.addEventListener('message', async event => {
       } else if (url.pathname === '/api/transport/veidi') {
         result = types
       } else if (url.pathname === '/api/transport') {
-        if (request.method === 'POST') {
-          responseCode = 201
-          result = vehicles[0]
-        } else {
-          result = vehicles
-        }
+        ({ responseCode, result } = catalogResponse(request.method))
       } else if (url.pathname === publicPhotos) {
         photoReads.push(url.pathname)
         result = [21, 22].map(foto_id => ({ foto_id, url: `${publicPhotos}/${foto_id}` }))
@@ -453,8 +491,40 @@ async function screenshot (name) {
   await writeFile(path.join(artifacts, `${name}.png`), Buffer.from(data, 'base64'))
 }
 async function resize (width, height) {
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 })
+  const mobile = width < 768 || (width <= 959 && height <= 500)
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile })
   await delay(400)
+}
+async function bounds (selector) {
+  return evaluate(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
+}
+async function setSort (value) {
+  await evaluate(`(() => {
+    const select = document.querySelector('.workspace-sort select')
+    select.value = ${JSON.stringify(value)}
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+}
+async function selectFilterOption (label, option) {
+  await evaluate(`[...document.querySelectorAll('.attribute-inputs .v-select')].find(el => el.textContent.includes(${JSON.stringify(label)})).querySelector('.v-field').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+  const match = `[...document.querySelectorAll('.v-menu.v-overlay--active .v-list-item-title')].find(el => el.textContent === ${JSON.stringify(option)})`
+  await waitFor(`!!${match}`)
+  await evaluate(`${match}.closest('.v-list-item').click()`)
+}
+function dialogWithTitle (title) {
+  return `[...document.querySelectorAll('.v-dialog.v-overlay--active')].find(dialog => dialog.querySelector('.v-card-title')?.textContent.trim() === ${JSON.stringify(title)})`
+}
+async function clickDialogButton (title, label) {
+  const action = `[...(${dialogWithTitle(title)}?.querySelectorAll('.v-card-actions button') ?? [])].find(button => button.textContent.trim() === ${JSON.stringify(label)} && !button.disabled)`
+  await waitFor(`!!${action}`, `${label} is available in ${title}`)
+  await evaluate(`${action}.click()`)
+}
+async function swipeSheet (distance) {
+  const { x, y, width, height } = await bounds('.sheet-handle')
+  const point = { x: x + width / 2, y: y + height / 2 }
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, y: point.y + distance }] })
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }
 async function panMap () {
   const rect = await evaluate('(() => { const r = document.querySelector(".map-viewport").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()')
@@ -470,7 +540,7 @@ async function panMap () {
 }
 async function noOverflow () {
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'No page horizontal overflow')
-  assert.ok(await evaluate(`[...document.querySelectorAll('.slide-over-body, .drawer-scroll, .list-catalog')].filter(el => el.getClientRects().length).every(el => el.scrollWidth <= el.clientWidth + 1)`), 'No panel horizontal overflow')
+  assert.ok(await evaluate(`[...document.querySelectorAll('.slide-over-body, .browse-controls, .results-scroll')].filter(el => el.getClientRects().length).every(el => el.scrollWidth <= el.clientWidth + 1)`), 'No panel horizontal overflow')
 }
 
 try {
@@ -485,9 +555,18 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  assert.equal(await evaluate('Math.round(document.querySelector(".map-workspace").getBoundingClientRect().width)'), 380)
-  assert.ok(await evaluate('!document.querySelector(".quick-filters, .map-hud, .map-hud-toggle, .map-toolbar")'), 'Map controls stay in the sidebar without quick filters or HUD')
-  assert.ok(await evaluate('!!document.querySelector(".map-workspace .workspace-sort")'), 'Map sorting lives in the sidebar')
+  const search = '.browse-search input'
+  const switchToMap = '.map-view-switch button:first-child'
+  const switchToList = '.map-view-switch button:last-child'
+  const searchResults = '.results-heading p'
+  const applyFilters = '.slide-over-footer button[type=submit]'
+  const draftReset = '.slide-over-footer .v-btn:first-child'
+  const mapWidth = (await bounds('.map-canvas')).width
+  assert.equal((await bounds('.map-workspace')).width, 420)
+  assert.ok(await evaluate('!document.querySelector(".rental-filters")'), 'Detailed filters stay out of the results')
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '12 vehicles found')
+  await waitFor('!document.querySelector(".loading-screen")')
+  await screenshot('desktop-map')
   const navigationTrigger = '.address-navigation__trigger'
   const navigationMenu = '.v-overlay--active .address-navigation__list'
   const googleDirections = 'https://www.google.com/maps/dir/?api=1&destination=56.95%2C24.1'
@@ -515,43 +594,70 @@ try {
     delete navigator.clipboard.writeText
   })()`)
   await waitFor('document.querySelector(".app-notification__text")?.textContent === "Could not copy the address."')
-  await click('.map-workspace .header-close-btn')
-  assert.ok(await evaluate('document.querySelector(".map-menu-btn").getBoundingClientRect().left < 50'), 'Filter trigger stays on the left of the map')
-  await click('.map-menu-btn')
-  await click('.map-workspace .filter-expansions .v-expansion-panel-title')
-  await click('.map-workspace .v-switch input')
-  assert.equal(await evaluate('document.querySelector(".workspace-stats > div:nth-child(2) strong").textContent'), '10', 'Live availability filter')
-  await click('.map-workspace .v-switch input')
-  await input('.map-workspace .price-inputs .v-input:nth-child(2) input', '50')
-  assert.equal(await evaluate('document.querySelector(".workspace-stats > div:nth-child(2) strong").textContent'), '7', 'Live price filter')
-  await input('.map-workspace .price-inputs .v-input:nth-child(2) input', '')
-  await click('.map-workspace .filter-expansions .v-expansion-panel-title')
+  await click('.sidebar-toggle')
+  assert.equal((await bounds('.map-workspace')).width, 0)
+  assert.equal((await bounds('.map-canvas')).width, mapWidth + 420, 'Map fills the space released by the sidebar')
+  await click('.sidebar-toggle')
+  assert.equal((await bounds('.map-canvas')).width, mapWidth)
+
+  await click('.toolbar-filter')
+  const minPrice = '.price-inputs .v-input:first-child input'
+  const maxPrice = '.price-inputs .v-input:last-child input'
+  await input(minPrice, '55')
+  await input(maxPrice, '50')
+  assert.ok(await evaluate(`document.querySelector('${applyFilters}').disabled && !!document.querySelector('.price-error[role=alert]')`))
+  await input(minPrice, '')
+  await click('.availability-switch input')
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '12 vehicles found', 'Map filters stay in the draft')
+  assert.match(await evaluate(`document.querySelector('${applyFilters}').textContent`), /Show results \(7\)/)
+  await click(applyFilters)
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '7 vehicles found')
+  assert.equal(await evaluate('document.querySelector(".toolbar-count").textContent'), '2')
+  await click('.filter-chip[aria-label*="Price to"]')
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '10 vehicles found')
+  await click('.filter-chip[aria-label*="Available only"]')
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '12 vehicles found')
+
   await click('.rental-points > .v-btn')
   assert.equal(await evaluate('document.querySelectorAll(".point-row").length'), 7)
   await click('.point-row__select')
-  await waitFor('!!document.querySelector(".marker-point.is-selected")')
+  await waitFor('!!document.querySelector(".marker-point.is-selected") && document.querySelectorAll(".map-workspace .rental-vehicle").length === 6')
+  assert.equal(await evaluate('document.querySelectorAll(".point-row").length'), 0, 'The selected location replaces the location results')
+  assert.ok(await evaluate('document.activeElement.matches(".location-summary h2")'), 'Selection moves keyboard focus to the location')
   await click(`.map-popup-content ${navigationTrigger} .mdi-navigation-outline`)
   await waitFor(`!!document.querySelector('${navigationMenu} a')`, 'Marker popup opens the navigation menu')
   await key('Escape')
-  await click(`.panel-catalog .catalog-heading ${navigationTrigger}`)
+  await click(`.location-summary ${navigationTrigger}`)
   await waitFor(`!!document.querySelector('${navigationMenu} a')`, 'Selected supplier card opens the navigation menu')
   await key('Escape')
-  await waitFor('document.querySelector(".workspace-stats > div:first-child strong").textContent === "3"', 'Zooming into Riga shows its three providers')
-  assert.equal(await evaluate('document.querySelectorAll(".point-row").length'), 3)
+  await screenshot('desktop-selected-location')
+  await click('.location-back')
+  await waitFor('document.querySelector(".point-count")?.textContent === "(3)"', 'Back shows the rental points in the current area')
+  assert.ok(await evaluate('document.activeElement.matches(".results-heading h2")'))
   assert.equal(await evaluate('document.querySelectorAll(".marker-point").length'), 7, 'Other markers remain available when panning')
-  await panMap()
-  await panMap()
-  await waitFor('document.querySelector(".workspace-stats > div:first-child strong").textContent === "0"', 'Panning to an empty area clears the sidebar')
-  assert.ok(await evaluate('document.querySelector(".points-section").textContent.includes("No vehicles in this area")'))
-  assert.ok(await evaluate('!document.querySelector(".panel-catalog")'), 'Selected provider outside the area does not leak into the sidebar')
-  await screenshot('empty-map-area')
-  await click('.points-section .dialog-state .v-btn')
-  await waitFor('document.querySelector(".workspace-stats > div:first-child strong").textContent === "7"', 'Show all restores every located provider')
   await click('.point-row__select')
-  await screenshot('desktop-map')
-  await click('.desktop-view-switch button:nth-child(2)')
+  await panMap()
+  await panMap()
+  await waitFor('document.querySelector(".point-count")?.textContent === "(0)"', 'Panning to an empty area clears the sidebar')
+  assert.ok(await evaluate('document.querySelector(".dialog-state").textContent.includes("No vehicles in this area")'))
+  assert.ok(await evaluate('!document.querySelector(".selected-location")'), 'Selected location outside the area leaves the sidebar')
+  await screenshot('empty-map-area')
+  await click('.toolbar-filter')
+  assert.match(await evaluate(`document.querySelector('${applyFilters}').textContent`), /Show results \(0\)/, 'Map drafts count vehicles in the current area')
+  await key('Escape')
+  await click('.dialog-state .v-btn')
+  await waitFor('!!document.querySelector(".selected-location")', 'Show all brings the selected provider back into view')
+  await click('.location-back')
+  assert.equal(await evaluate('document.querySelector(".point-count").textContent'), '(7)')
+  await send('Browser.grantPermissions', { origin: base, permissions: ['geolocation'] })
+  await send('Emulation.setGeolocationOverride', { latitude: 56.95, longitude: 24.1, accuracy: 10 })
+  await click('.map-actions button:first-child')
+  await waitFor('document.querySelector(".point-count")?.textContent === "(3)"', 'Geolocation moves the map to the supplied location')
+  await click('.map-actions button:last-child')
+  await click('.point-row__select')
+  await click(switchToList)
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 6)
-  await click('.catalog-heading > .v-btn')
+  await click('.location-back')
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 12)
   const listingCards = '.list-catalog .rental-vehicle'
   await waitFor(`document.querySelector('${listingCards} img')?.naturalWidth === 2`, 'The supplier cover image loads')
@@ -568,21 +674,49 @@ try {
   assert.ok(await evaluate('!!document.querySelector(".gallery-viewport.is-zoomed")'))
   await key('Escape')
   await click('.toolbar-filter')
-  await click('.rental-slide-over .v-expansion-panel:last-child .v-expansion-panel-title')
   await click('.rental-slide-over .licence-options button:nth-child(3)')
   await click('.rental-slide-over .licence-options button:nth-child(6)')
-  assert.ok(await evaluate('document.querySelector(".slide-over-footer").textContent.includes("Show 3 results")'))
+  assert.match(await evaluate(`document.querySelector('${applyFilters}').textContent`), /Show results \(3\)/)
   assert.equal(await evaluate(`document.querySelectorAll('${listingCards}').length`), 12, 'Licence choices stay in the draft')
-  await click('.slide-over-footer .v-btn:last-child')
+  await click(applyFilters)
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${listingCards} h3')].map(el => el.textContent)`), ['Toyota Corolla', 'Honda CB500', 'Brand 7 Touring'])
   assert.equal(await evaluate('document.querySelector(".toolbar-filter .toolbar-count").textContent'), '2')
-  await click('.desktop-view-switch button:first-child')
-  assert.equal(await evaluate('document.querySelector(".workspace-stats > div:nth-child(2) strong").textContent'), '3', 'Map and list show the same three results')
-  await click('.desktop-view-switch button:nth-child(2)')
+  await click(switchToMap)
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '3 vehicles found', 'Map and list show the same three results')
+  await click('.filter-chip[aria-label$="A2"]')
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '2 vehicles found', 'Each licence has its own removal chip')
+  await click(switchToList)
   await click('.toolbar-filter')
-  await click('.slide-over-footer .v-btn:first-child')
-  await click('.slide-over-footer .v-btn:last-child')
+  await click(draftReset)
+  await click('.type-grid button:first-child')
+  await selectFilterOption('Gearbox', 'Automatic')
+  await selectFilterOption('Fuel type', 'Electric')
+  await input(minPrice, '20')
+  await input(maxPrice, '20')
+  assert.match(await evaluate(`document.querySelector('${applyFilters}').textContent`), /Show results \(1\)/)
+  await click(applyFilters)
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${listingCards} h3')].map(el => el.textContent)`), ['Toyota Corolla'])
+  await click('.toolbar-filter')
+  await click(draftReset)
+  await selectFilterOption('Provider', 'Rental 2')
+  await click(applyFilters)
+  assert.equal(await evaluate('document.querySelector(".location-summary h1").textContent'), 'Rental 2')
+  assert.equal(await evaluate(`document.querySelector('${listingCards} h3').textContent`), 'Brand 7 Touring')
+  await click('.location-back')
   assert.equal(await evaluate(`document.querySelectorAll('${listingCards}').length`), 12)
+  await setSort('price_desc')
+  assert.equal(await evaluate(`document.querySelector('${listingCards} h3').textContent`), 'Brand 12 Touring')
+  await click(switchToMap)
+  await click('.map-actions button:last-child')
+  assert.equal(await evaluate('document.querySelector(".workspace-sort select").value'), 'price_desc')
+  assert.equal(await evaluate('document.querySelector(".point-row__select").textContent'), 'Rental 7', 'Location results follow the selected vehicle order')
+  await click(switchToList)
+  assert.equal(await evaluate(`document.querySelector('${listingCards} h3').textContent`), 'Brand 12 Touring')
+  await setSort('brand_asc')
+  assert.equal(await evaluate(`document.querySelector('${listingCards} h3').textContent`), 'Brand 10 Touring')
+  await setSort('price_asc')
+  assert.equal(await evaluate(`document.querySelector('${listingCards} h3').textContent`), 'Toyota Corolla')
+  await setSort('default')
   const columns = await evaluate('getComputedStyle(document.querySelector(".list-catalog .vehicle-grid")).gridTemplateColumns.split(" ").length')
   assert.equal(columns, 4)
   await screenshot('desktop-list')
@@ -591,7 +725,7 @@ try {
   assert.equal(await evaluate('Math.round(document.querySelector(".rental-slide-over .v-overlay__content").getBoundingClientRect().width)'), 420)
   await input('.rental-slide-over input', 'Honda')
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 12, 'Draft is not applied')
-  assert.ok(await evaluate('document.querySelector(".slide-over-footer").textContent.includes("Show 1 results")'))
+  assert.match(await evaluate(`document.querySelector('${applyFilters}').textContent`), /Show results \(1\)/)
   await screenshot('desktop-filters')
   await key('Escape')
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 12)
@@ -604,18 +738,21 @@ try {
   await waitFor('!document.querySelector(".rental-slide-over.v-overlay--active")', 'Outside click cancels')
   await click('.toolbar-filter')
   await input('.rental-slide-over input', 'Honda')
-  await click('.slide-over-footer .v-btn:last-child')
+  await click(applyFilters)
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 1)
-  await click('.desktop-view-switch button:first-child')
-  assert.equal(await evaluate('document.querySelector(".map-workspace input").value'), 'Honda')
-  await click('.desktop-view-switch button:nth-child(2)')
+  await click(switchToMap)
+  assert.equal(await evaluate(`document.querySelector('${search}').value`), 'Honda')
+  await input(search, 'Toyota')
+  assert.equal(await evaluate(`document.querySelector('${searchResults}').textContent`), '1 vehicle found', 'Map search applies immediately')
+  await click(switchToList)
+  assert.equal(await evaluate(`document.querySelector('${listingCards} h3').textContent`), 'Toyota Corolla')
   await click('.toolbar-filter')
-  await click('.slide-over-footer .v-btn:first-child')
+  await click(draftReset)
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 1, 'Draft reset stays local')
-  await click('.slide-over-footer .v-btn:last-child')
+  await click(applyFilters)
   await click('.toolbar-filter')
   await input('.rental-slide-over input', 'No matching vehicle')
-  await click('.slide-over-footer .v-btn:last-child')
+  await click(applyFilters)
   assert.ok(await evaluate('document.querySelector(".list-catalog .dialog-state").textContent.includes("No results")'))
   await click('.list-catalog .dialog-state .v-btn')
   await click('.list-catalog .rental-vehicle .rental-vehicle__actions .v-btn:first-child')
@@ -649,20 +786,55 @@ try {
   assert.ok(await evaluate('document.querySelector(".slide-over-footer").getBoundingClientRect().bottom <= innerHeight + 1'), 'Footer stays visible with reduced viewport height')
   await noOverflow()
   await resize(390, 844)
+  await evaluate(`(() => {
+    Object.defineProperties(visualViewport, {
+      height: { configurable: true, value: 390 },
+      offsetTop: { configurable: true, value: 32 },
+    })
+    visualViewport.dispatchEvent(new Event('resize'))
+  })()`)
+  await waitFor('document.querySelector(".slide-over-footer").getBoundingClientRect().bottom <= 423', 'Filter actions clear an overlaid keyboard')
+  await evaluate(`(() => {
+    delete visualViewport.height
+    delete visualViewport.offsetTop
+    visualViewport.dispatchEvent(new Event('resize'))
+  })()`)
   await evaluate('document.querySelector(".slide-over-header .v-btn").focus()')
   await key('Tab', { modifiers: 8 })
   assert.ok(await evaluate('!!document.activeElement.closest(".slide-over-card")'), 'Focus stays in modal')
   await key('Escape')
-  await click('.mobile-view-switch button:first-child')
-  await click('.map-menu-btn')
+  await click(switchToMap)
+  const sheet = state => `document.querySelector('.browse-layout').dataset.sheet === '${state}'`
+  assert.ok(await evaluate(sheet('half')))
+  await click('.mobile-menu-toggle')
+  await waitFor('!!document.querySelector(".drawer.v-navigation-drawer--active .drawer-preferences .v-select")', 'Language and theme controls are available from the mobile menu')
+  await key('Escape')
+  assert.ok(await evaluate('document.activeElement.matches(".mobile-menu-toggle") && !document.querySelector(".drawer.v-navigation-drawer--active")'))
+  await click('.map-actions button:last-child')
   await noOverflow()
   await screenshot('mobile-map-sheet')
   await click(`.point-row ${navigationTrigger}`)
   assert.ok(await evaluate(`!!document.querySelector('.v-bottom-sheet.v-overlay--active .address-navigation__list')`))
   assert.equal(await evaluate(`document.querySelector('${navigationMenu} a').target`), '', 'Mobile links use the current browsing context')
   await key('Escape')
-  assert.ok(await evaluate('document.querySelector(".map-workspace").getClientRects().length > 0'), 'Dismissing navigation leaves the sidebar open')
-  await click('.map-workspace .header-close-btn')
+  assert.ok(await evaluate(sheet('half')), 'Dismissing navigation leaves the results open')
+  const halfMapHeight = (await bounds('.map-canvas')).height
+  await click('.sheet-step:first-child')
+  assert.ok(await evaluate(sheet('collapsed')))
+  assert.ok((await bounds('.map-canvas')).height > halfMapHeight, 'Collapsing the sheet expands the interactive map')
+  assert.ok(await evaluate('!document.querySelector(".map-viewport").inert'))
+  for (const selector of ['.map-actions button:first-child', '.map-actions button:last-child', '.leaflet-control-zoom-in', '.leaflet-control-zoom-out']) {
+    const { x, y, width, height } = await bounds(selector)
+    assert.ok(width >= 44 && height >= 44, `${selector} is touch-sized`)
+    assert.ok(await evaluate(`document.querySelector('${selector}').contains(document.elementFromPoint(${x + width / 2}, ${y + height / 2}))`), `${selector} is reachable`)
+  }
+  const tileZoom = `document.querySelector('.leaflet-tile-container[style*="z-index: 19"] .leaflet-tile')?.src.split('/').at(-3)`
+  const zoomBefore = Number(await evaluate(tileZoom))
+  await click('.leaflet-control-zoom-in')
+  await waitFor(`Number(${tileZoom}) === ${zoomBefore + 1}`, 'Mobile zoom in updates the tile level')
+  await click('.leaflet-control-zoom-out')
+  await waitFor(`Number(${tileZoom}) === ${zoomBefore}`, 'Mobile zoom out restores the tile level')
+  await screenshot('mobile-map-collapsed')
   const markerPosition = await evaluate(`(() => {
     for (const marker of document.querySelectorAll('.marker-point')) {
       const rect = marker.getBoundingClientRect()
@@ -676,14 +848,74 @@ try {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [markerPosition] })
   await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  await waitFor(`!!document.querySelector('.map-popup-content ${navigationTrigger}')`, 'Tapping a mobile marker opens its popup')
-  assert.ok(await evaluate('!document.querySelector(".map-viewport").inert'), 'The marker popup remains tappable')
+  await waitFor(`!!document.querySelector('.map-popup-content ${navigationTrigger}') && !!document.querySelector('.selected-location') && (${sheet('half')})`, 'Tapping a mobile marker shows its popup and vehicles')
+  assert.ok(await evaluate('!document.querySelector(".map-viewport").inert'), 'The map remains available in the half state')
   await click(`.map-popup-content ${navigationTrigger}`)
   assert.ok(await evaluate('!!document.querySelector(".v-bottom-sheet.v-overlay--active .address-navigation__list")'))
   await key('Escape')
+  const halfResults = (await bounds('.results-scroll')).height
+  await swipeSheet(-80)
+  await waitFor(sheet('expanded'), 'Swipe up expands the results')
+  assert.ok((await bounds('.results-scroll')).height > halfResults)
+  await screenshot('mobile-map-expanded')
+  await swipeSheet(80)
+  await waitFor(sheet('half'), 'Swipe down restores the half state')
+  await swipeSheet(80)
+  await waitFor(sheet('collapsed'), 'Swipe down makes the map fully interactive')
+  await click('.sheet-step:last-child')
+  await waitFor(sheet('half'), 'The expand button opens results')
+  await evaluate('document.querySelector(".sheet-handle").focus()')
+  await key('ArrowUp')
+  await waitFor(sheet('expanded'), 'The sheet supports keyboard resizing')
   await send('Emulation.setTouchEmulationEnabled', { enabled: false })
+
+  const dimensions = [[320, 640], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 800], [1440, 1000], [1920, 1080], [2560, 1440], [844, 390]]
+  for (const theme of ['light', 'dark']) {
+    if (await evaluate('document.documentElement.dataset.theme') !== theme) {
+      await click('.theme-toggle')
+    }
+    for (const locale of ['lv', 'ru', 'en']) {
+      await changeLanguage(locale)
+      for (const [width, height] of dimensions) {
+        await resize(width, height)
+        const mobile = width < 768 || width === 844
+        const context = `${width}×${height}, ${theme}, ${locale}`
+        for (const mode of ['map', 'list']) {
+          await evaluate(`document.querySelector('${mode === 'map' ? switchToMap : switchToList}').click()`)
+          await waitFor(`document.querySelector('.browse-layout').classList.contains('is-list') === ${mode === 'list'}`)
+          await noOverflow()
+          assert.ok((await bounds('.toolbar-filter')).height >= 44, `Filter trigger size at ${context}`)
+          assert.ok((await bounds('.results-scroll')).height > 0, `Results have room to scroll at ${context}`)
+          if (mode === 'map') {
+            const sidebarWidth = (await bounds('.map-workspace')).width
+            assert.ok(mobile ? Math.abs(sidebarWidth - width) <= 1 : sidebarWidth >= 340 && sidebarWidth <= 420, `Results width at ${context}`)
+          }
+        }
+      }
+    }
+  }
+  await click('.theme-toggle')
+
+  transportFixture = 'pagination'
   await resize(1440, 1000)
-  await click('.desktop-view-switch button:nth-child(2)')
+  await send('Page.navigate', { url: `${base}/map?catalog=pagination` })
+  await waitFor('document.querySelector(".results-heading p")?.textContent === "19 vehicles found"')
+  await click('.point-row__select')
+  assert.equal(await evaluate('document.querySelectorAll(".map-workspace .rental-vehicle").length'), 12)
+  await click('.vehicle-pagination button:last-child')
+  assert.equal(await evaluate('document.querySelector(".vehicle-grid h3").textContent'), 'Honda Extra 7')
+  await click(switchToList)
+  assert.equal(await evaluate('document.querySelector(".vehicle-pagination__info").textContent'), '2 / 2')
+  await click('.location-profile')
+  await waitFor('location.pathname === "/company/1"', 'Selected location opens its provider profile')
+
+  transportFixture = 'error'
+  await send('Page.navigate', { url: `${base}/map?catalog=retry` })
+  await waitFor('document.querySelector(".map-workspace .dialog-state[role=alert]")?.textContent.includes("Failed to load vehicles")')
+  transportFixture = 'default'
+  await click('.map-workspace .dialog-state button')
+  await waitFor('document.querySelector(".results-heading p")?.textContent === "12 vehicles found"', 'Retry reloads the catalog')
+  await click(switchToList)
   await evaluate('window.dispatchEvent(new CustomEvent(\'user-updated\', { detail: { persona_id: 1, loma: \'pakalpojumu_sniedzejs\', pakalpojumu_sniedzejs: { sniedzejs_id: 1 }, sniedzejs: { sniedzejs_id: 1 } } }))')
   await waitFor('!!document.querySelector(".toolbar-add")')
   await click('.toolbar-add')
@@ -711,6 +943,7 @@ try {
   await click('.photo-picker__grid figure:nth-child(2) button[aria-label="Set as main photo"]')
   await click('.photo-picker__grid figure:first-child button[aria-label="Delete photo"]')
   assert.ok(await evaluate('document.querySelector(".photo-picker__grid button[aria-pressed=true]")'))
+  assert.ok((await bounds('.provider-panel .v-text-field:last-of-type .v-field')).height < 64, 'The photo section leaves registration input at its normal height')
   await screenshot('provider-panel')
   await evaluate(`(() => {
     const fetch = window.fetch
@@ -733,15 +966,33 @@ try {
   assert.ok(await evaluate('document.querySelector(".v-dialog.v-overlay--active").textContent.includes("Edit vehicle")'), 'Owner edit action')
   assert.equal(await evaluate('document.querySelectorAll(".v-dialog.v-overlay--active .v-select").length'), 5)
   await waitFor('document.querySelectorAll(".vehicle-photos .photo-preview").length === 2 && document.querySelector(".main-photo")?.textContent.includes("Main photo")')
-  await click('.v-dialog.v-overlay--active .v-card-actions .v-btn')
-  assert.ok(await evaluate('[...document.querySelectorAll(".v-dialog.v-overlay--active")].some(el => el.textContent.includes("Delete vehicle"))'), 'Delete confirmation remains available')
-  await click('.v-dialog.v-overlay--active .v-card-actions .v-btn')
-  await key('Escape')
+  await clickDialogButton('Edit vehicle', 'Delete')
+  await waitFor(`!!${dialogWithTitle('Delete vehicle')}`, 'Delete confirmation remains available')
+  await clickDialogButton('Delete vehicle', 'Cancel')
+  await clickDialogButton('Edit vehicle', 'Save')
+  await waitFor(`!(${dialogWithTitle('Edit vehicle')})`)
+  assert.equal(JSON.parse(writes.at(-1).body).vaditaja_apliecibas_kategorija, 'B')
+  assert.ok(await evaluate(`![...document.querySelectorAll('${listingCards}:nth-child(7) .rental-vehicle__actions button')].some(button => button.textContent === 'Edit')`), 'Only owners can edit a listing')
   await evaluate('window.dispatchEvent(new CustomEvent(\'user-updated\', { detail: { persona_id: 2, loma: \'klients\', klients: { klients_id: 2 } } }))')
-  await click('.list-catalog .rental-vehicle:first-child .rental-vehicle__actions .v-btn:last-child')
+  await click(switchToMap)
+  await click('.point-row__select')
+  await click('.vehicle-grid .rental-vehicle:first-child .rental-vehicle__actions .v-btn:last-child')
   assert.ok(await evaluate('document.querySelector(".v-dialog.v-overlay--active").textContent.includes("Reservation")'), 'Client reservation action')
   assert.equal(await evaluate('document.querySelectorAll(".reservation-period-fields input").length'), 4, 'Date and time fields retained')
-  await key('Escape')
+  await clickDialogButton('Reservation', 'Reserve')
+  await clickDialogButton('Payment', 'Pay now')
+  await waitFor(`!(${dialogWithTitle('Payment')})`, 'Payment completes from a map listing')
+  await click(switchToList)
+  await click('.location-back')
+  await click(`${listingCards}:nth-child(2) .rental-vehicle__actions .v-btn:last-child`)
+  await clickDialogButton('Reservation', 'Reserve')
+  await clickDialogButton('Payment', 'Pay later')
+  await waitFor(`!(${dialogWithTitle('Payment')})`)
+  await click(`${listingCards}:nth-child(3) .rental-vehicle__actions .v-btn:last-child`)
+  await clickDialogButton('Reservation', 'Reserve')
+  await clickDialogButton('Payment', 'Cancel reservation')
+  await clickDialogButton('Confirmation', 'Yes, cancel')
+  await waitFor(`!(${dialogWithTitle('Payment')})`, 'Cancel closes the unpaid reservation')
   await click('.list-catalog .rental-vehicle:first-child .rental-vehicle__rating')
   await waitFor('!!document.querySelector(".v-dialog.v-overlay--active .v-rating")', 'Reviews open')
   await key('Escape')
@@ -775,8 +1026,16 @@ try {
   assert.ok(await evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches'))
   await key('Escape')
   assert.equal(failures.length, 0, JSON.stringify(failures))
-  assert.deepEqual(writes.map(write => [write.method, write.path]), [['POST', '/api/transport']])
-  console.log('PASS: map markers/selection, 4/3/2/1-column grids, draft/apply/reset/Escape/outside click, focus, view persistence, details, provider forms/permissions, mobile sheets, LV/RU/EN, light/dark, no overflow or runtime exceptions.')
+  assert.deepEqual(writes.map(write => [write.method, write.path]), [
+    ['POST', '/api/transport'],
+    ['PUT', '/api/transport/1'],
+    ['POST', '/api/rezervacijas'],
+    ['POST', '/api/rezervacijas/301/pay'],
+    ['POST', '/api/rezervacijas'],
+    ['POST', '/api/rezervacijas'],
+    ['DELETE', '/api/rezervacijas/303'],
+  ])
+  console.log('PASS: map and list at 10 widths plus phone landscape in LV/RU/EN and both themes, all filter groups, gestures, keyboard and focus, geolocation, pagination, provider tools, and reservation payment choices.')
 
   await resize(390, 844)
   await send('Page.navigate', { url: `${base}/company/1` })

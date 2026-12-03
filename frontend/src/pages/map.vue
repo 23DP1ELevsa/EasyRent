@@ -1,64 +1,71 @@
 <template>
-  <div class="map-page">
-    <header v-if="viewMode === 'list'" class="map-toolbar" :inert="isMobile && panelOpen ? true : undefined">
-      <div class="map-toolbar__main">
-        <div class="map-toolbar__title">
-          <h1>{{ copy.catalogTitle }}</h1>
-          <span aria-live="polite">{{ t('map.resultCount', { count: catalogVehicles.length }) }}</span>
+  <div ref="mapPage" class="map-page" :style="mapViewportStyle">
+    <div
+      class="browse-layout"
+      :class="{ 'is-list': !isMap, 'is-mobile': isMobile, 'is-sidebar-collapsed': isMap && !isMobile && !sidebarOpen }"
+      :data-sheet="isMap && isMobile ? visibleSheet : undefined"
+    >
+      <header class="browse-controls">
+        <h1 v-if="isMap" class="sr-only">{{ copy.drawerTitle }}</h1>
+        <div class="browse-view">
+          <MapViewSwitch v-model="viewMode" />
+          <button
+            v-if="isMap && !isMobile"
+            aria-controls="rental-workspace"
+            :aria-expanded="sidebarOpen"
+            :aria-label="sidebarOpen ? copy.hideSidebar : copy.showSidebar"
+            class="sidebar-toggle"
+            :title="sidebarOpen ? copy.hideSidebar : copy.showSidebar"
+            type="button"
+            @click="sidebarOpen = !sidebarOpen"
+          >
+            <v-icon :icon="sidebarOpen ? 'mdi-dock-left' : 'mdi-dock-window'" size="21" />
+            <span v-if="!sidebarOpen">{{ copy.showSidebar }}</span>
+          </button>
         </div>
-        <MapViewSwitch v-model="viewMode" class="desktop-view-switch" />
-        <v-btn
-          :aria-expanded="listPanelOpen"
-          class="toolbar-filter"
-          prepend-icon="mdi-tune-variant"
-          variant="tonal"
-          @click="openMapTools"
-        >
-          {{ copy.filters }}<span v-if="activeFilterCount" class="toolbar-count">{{ activeFilterCount }}</span>
-        </v-btn>
-        <v-select
-          v-model="sortOrder"
-          class="toolbar-sort"
-          density="compact"
-          hide-details
-          item-title="title"
-          item-value="value"
-          :items="sortOptions"
-          :label="copy.sortBy"
-          variant="outlined"
-        />
-        <v-btn
-          v-if="isProvider"
-          class="toolbar-add"
-          color="primary"
-          prepend-icon="mdi-plus"
-          @click="providerDialog = true"
-        >{{ copy.addVehicle }}</v-btn>
-      </div>
-      <div v-if="activeFilterKeys.length > 0 || selectedPoint" :aria-label="copy.activeFilters" class="active-filters">
-        <v-chip
-          v-for="key in activeFilterKeys"
-          :key="key"
-          closable
-          color="primary"
-          size="small"
-          variant="tonal"
-          @click:close="removeFilter(key)"
-        >{{ filterChipLabel(key) }}</v-chip>
-        <v-chip
-          v-if="selectedPoint && !filters.companyId"
-          closable
-          size="small"
-          variant="outlined"
-          @click:close="clearPointSelection"
-        >{{ selectedPoint.name }}</v-chip>
-        <v-btn size="small" variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn>
-      </div>
-    </header>
-    <div :aria-busy="isWorkspaceLoading" class="map-body" :class="{ 'has-panel': viewMode === 'map' && mapPanelOpen }">
-      <div v-show="viewMode === 'map'" ref="mapViewport" class="map-viewport" :inert="isMobile && panelOpen ? true : undefined">
 
-        <div id="map" class="map-canvas" />
+        <form v-show="showBrowseControls" class="browse-search" role="search" @submit.prevent="submitSearch">
+          <v-icon aria-hidden="true" icon="mdi-magnify" size="21" />
+          <input
+            ref="searchInput"
+            v-model="filters.q"
+            :aria-label="copy.searchPlaceholder"
+            autocomplete="off"
+            enterkeyhint="search"
+            :placeholder="copy.searchPlaceholder"
+            type="search"
+          >
+          <button v-if="filters.q" :aria-label="copy.clearSearch" type="button" @click="clearSearch">
+            <v-icon icon="mdi-close" size="18" />
+          </button>
+        </form>
+
+        <v-btn
+          v-show="showBrowseControls"
+          :aria-expanded="filtersOpen"
+          aria-haspopup="dialog"
+          class="toolbar-filter"
+          :color="activeFilterCount ? 'primary' : undefined"
+          prepend-icon="mdi-tune-variant"
+          rounded="pill"
+          :variant="activeFilterCount ? 'flat' : 'outlined'"
+          @click="openFilters"
+        >
+          {{ copy.filters }}
+          <span v-if="activeFilterCount" class="toolbar-count">{{ activeFilterCount }}</span>
+        </v-btn>
+
+        <div v-show="showBrowseControls" class="workspace-sort">
+          <v-icon aria-hidden="true" icon="mdi-sort-variant" size="19" />
+          <select v-model="sortOrder" :aria-label="copy.sortBy">
+            <option v-for="option in sortOptions" :key="option.value" :value="option.value">{{ option.title }}</option>
+          </select>
+          <v-icon aria-hidden="true" icon="mdi-chevron-down" size="17" />
+        </div>
+      </header>
+
+      <div v-show="isMap" ref="mapViewport" class="map-viewport" :inert="isMobile && visibleSheet === 'expanded'">
+        <div id="map" :aria-label="copy.mapView" class="map-canvas" role="region" />
         <Teleport v-if="markerPopup" :to="markerPopup.target">
           <strong>{{ markerPopup.point.name }}</strong>
           <div>
@@ -68,262 +75,205 @@
           <button class="popup-company-link" type="button" @click="openCompany(markerPopup.point.id)">{{ copy.viewProvider }}</button>
         </Teleport>
 
-        <v-btn
-          v-if="!mapPanelOpen"
-          ref="panelToggle"
-          aria-controls="rental-workspace"
-          :aria-expanded="mapPanelOpen"
-          class="map-menu-btn"
-          color="primary"
-          prepend-icon="mdi-tune-variant"
-          @click="openMapTools"
-        >{{ copy.filters }}<span v-if="activeFilterCount" class="toolbar-count">{{ activeFilterCount }}</span></v-btn>
-
-        <button
-          :aria-label="copy.nearMe"
-          class="map-locate-btn"
-          :disabled="locating"
-          :title="copy.nearMe"
-          type="button"
-          @click.stop="locateUser"
-          @pointerdown.stop
-          @touchstart.stop
-        ><v-icon size="20">mdi-crosshairs-gps</v-icon></button>
-
+        <div class="map-actions">
+          <button
+            :aria-label="copy.nearMe"
+            :disabled="locating"
+            :title="copy.nearMe"
+            type="button"
+            @click="locateUser"
+          ><v-icon icon="mdi-crosshairs-gps" size="21" /></button>
+          <button
+            :aria-label="copy.showAllPoints"
+            :title="copy.showAllPoints"
+            type="button"
+            @click="resetMap"
+          ><v-icon icon="mdi-fit-to-screen-outline" size="21" /></button>
+        </div>
       </div>
-      <button
-        v-if="isMobile && panelOpen"
-        :aria-label="copy.closePanel"
-        class="panel-scrim"
-        tabindex="-1"
-        type="button"
-        @click="panelOpen = false"
-      />
+
       <section
-        v-show="viewMode === 'map' && mapPanelOpen"
+        v-show="showBrowseControls"
         id="rental-workspace"
-        ref="panelElement"
-        :aria-label="copy.drawerTitle"
-        :aria-modal="isMobile ? true : undefined"
+        :aria-label="isMap ? copy.rentalPoints : copy.listView"
         class="map-workspace"
-        :role="isMobile ? 'dialog' : 'region'"
-        tabindex="-1"
-        @keydown="handlePanelKeydown"
+        :class="{ 'list-catalog': !isMap }"
       >
-        <div class="workspace-view-switch"><MapViewSwitch v-model="viewMode" class="desktop-view-switch" /></div>
-        <div class="drawer-header">
-          <div class="drawer-header-main"><h2 class="header-title">{{ copy.drawerTitle }}</h2><p class="header-subtitle">{{ copy.mapSubtitle }}</p></div>
-          <v-btn
-            :aria-label="copy.closePanel"
-            class="header-close-btn"
-            icon="mdi-close"
-            variant="text"
-            @click="panelOpen = false"
-          />
+        <div v-if="isMap && isMobile" class="sheet-header">
+          <button
+            :aria-label="copy.collapseResults"
+            class="sheet-step"
+            :disabled="visibleSheet === 'collapsed'"
+            type="button"
+            @click="stepSheet(-1)"
+          ><v-icon icon="mdi-chevron-down" size="22" /></button>
+          <button
+            ref="sheetHandle"
+            aria-controls="rental-results"
+            :aria-expanded="visibleSheet !== 'collapsed'"
+            :aria-label="`${visibleSheet === 'expanded' ? copy.collapseResults : copy.expandResults} · ${sheetTitle}`"
+            class="sheet-handle"
+            type="button"
+            @click="toggleSheet"
+            @keydown.down.prevent="stepSheet(-1)"
+            @keydown.up.prevent="stepSheet(1)"
+            @pointercancel="cancelSheetDrag"
+            @pointerdown="startSheetDrag"
+            @pointerup="finishSheetDrag"
+          >
+            <span aria-hidden="true" class="sheet-grip" />
+            <span v-if="visibleSheet === 'collapsed'" class="sheet-title">{{ sheetTitle }}</span>
+          </button>
+          <button
+            :aria-label="copy.expandResults"
+            class="sheet-step"
+            :disabled="visibleSheet === 'expanded'"
+            type="button"
+            @click="stepSheet(1)"
+          ><v-icon icon="mdi-chevron-up" size="22" /></button>
         </div>
-        <div class="map-search">
-          <v-text-field
-            v-model="filters.q"
-            clearable
-            density="comfortable"
-            hide-details
-            :label="copy.searchPlaceholder"
-            prepend-inner-icon="mdi-magnify"
-            variant="outlined"
-            @click:clear="filters.q = ''"
-          />
-        </div>
-        <div ref="panelScroll" class="drawer-scroll">
-          <div aria-live="polite" class="workspace-stats">
-            <div><strong>{{ visibleMapPoints.length }}</strong><span>{{ copy.stats.points }}</span></div>
-            <div><strong>{{ visibleMapPoints.reduce((sum, point) => sum + point.vehicles.length, 0) }}</strong><span>{{ copy.stats.vehicles }}</span></div>
-            <div><strong>{{ visibleMapPoints.reduce((sum, point) => sum + point.availableCount, 0) }}</strong><span>{{ copy.stats.available }}</span></div>
-          </div>
-          <div class="workspace-tools">
-            <v-select
-              v-model="sortOrder"
-              class="workspace-sort"
-              density="compact"
-              hide-details
-              item-title="title"
-              item-value="value"
-              :items="sortOptions"
-              :label="copy.sortBy"
-              variant="outlined"
-            />
-            <v-btn :aria-label="copy.reset" icon="mdi-backup-restore" variant="text" @click="resetMap" />
-          </div>
-          <v-btn
-            v-if="isProvider && viewMode === 'map'"
-            block
-            class="toolbar-add mb-4"
-            color="primary"
-            prepend-icon="mdi-plus"
-            @click="providerDialog = true"
-          >{{ copy.addVehicle }}</v-btn>
-          <div v-if="activeFilterKeys.length > 0 || mapSelectedPoint" :aria-label="copy.activeFilters" class="active-filters">
-            <v-chip
-              v-for="key in activeFilterKeys"
-              :key="key"
-              closable
-              color="primary"
-              size="small"
-              variant="tonal"
-              @click:close="removeFilter(key)"
-            >{{ filterChipLabel(key) }}</v-chip>
-            <v-chip
-              v-if="mapSelectedPoint && !filters.companyId"
-              closable
-              size="small"
-              variant="outlined"
-              @click:close="clearPointSelection"
-            >{{ mapSelectedPoint.name }}</v-chip>
-            <v-btn size="small" variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn>
-          </div>
-          <RentalFilterGroups
-            v-model="filters"
-            v-bind="filterOptions"
-            :show-search="false"
-          />
-          <div class="points-section">
-            <div v-if="isWorkspaceLoading" class="dialog-state" role="status"><v-progress-circular indeterminate size="22" />{{ copy.loading }}</div>
-            <div v-else-if="errorText" class="dialog-state" role="alert">{{ errorText }}<v-btn variant="text" @click="loadTransport">{{ copy.retry }}</v-btn></div>
-            <div v-else-if="filteredPoints.length === 0" class="dialog-state">{{ copy.noResults }}<v-btn variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn></div>
-            <div v-else-if="visibleMapPoints.length === 0" aria-live="polite" class="dialog-state">
-              <v-icon>mdi-map-search-outline</v-icon>{{ copy.noVehiclesInArea }}
-              <v-btn variant="text" @click="resetMap">{{ copy.showAllPoints }}</v-btn>
+
+        <div
+          v-show="!isMap || !isMobile || visibleSheet !== 'collapsed'"
+          id="rental-results"
+          ref="resultsScroll"
+          class="results-scroll"
+        >
+          <div class="results-content">
+            <div v-if="filterChips.length > 0" :aria-label="copy.activeFilters" class="active-filters" role="group">
+              <button
+                v-for="chip in filterChips"
+                :key="chip.id"
+                :aria-label="t('map.removeFilter', { filter: chip.label })"
+                class="filter-chip"
+                type="button"
+                @click="removeFilter(chip)"
+              >
+                <span>{{ chip.label }}</span><v-icon icon="mdi-close" size="16" />
+              </button>
+              <v-btn class="clear-filters" variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn>
             </div>
-            <RentalPointList v-else :points="visibleMapPoints" :selected-id="selectedPointId" @select="selectPoint" />
-          </div>
-          <section v-if="mapSelectedPoint && catalogVehicles.length > 0" ref="panelCatalog" class="panel-catalog">
-            <div class="catalog-heading">
-              <div>
-                <h2>{{ mapSelectedPoint.name }}</h2>
-                <p><AddressNavigation v-bind="mapSelectedPoint.pickupLocation">{{ mapSelectedPoint.address }} · {{ mapSelectedPoint.city }}</AddressNavigation></p>
+
+            <div class="results-overview">
+              <div v-if="activePoint" class="selected-location">
+                <v-btn
+                  class="location-back"
+                  prepend-icon="mdi-arrow-left"
+                  rounded="pill"
+                  variant="text"
+                  @click="backToResults"
+                >{{ isMap ? copy.backToPoints : copy.allResults }}</v-btn>
+                <div class="location-summary">
+                  <component :is="isMap ? 'h2' : 'h1'" ref="resultsHeading" tabindex="-1">{{ activePoint.name }}</component>
+                  <div class="location-address">
+                    <v-icon aria-hidden="true" icon="mdi-map-marker-outline" size="20" />
+                    <AddressNavigation v-bind="activePoint.pickupLocation">{{ activePoint.address }} · {{ activePoint.city }}</AddressNavigation>
+                  </div>
+                  <p aria-live="polite">{{ t('map.popupVehicles', { count: catalogVehicles.length, available: activePoint.availableCount }) }}</p>
+                  <RouterLink class="location-profile" :to="buildCompanyRoute(activePoint.id)">
+                    {{ copy.viewProvider }} <v-icon icon="mdi-arrow-top-right" size="17" />
+                  </RouterLink>
+                </div>
+              </div>
+              <div v-else class="results-heading">
+                <component :is="isMap ? 'h2' : 'h1'" ref="resultsHeading" tabindex="-1">
+                  {{ isMap ? copy.rentalPoints : copy.catalogTitle }}
+                  <span v-if="isMap && !isWorkspaceLoading && !errorText" class="point-count">({{ visibleMapPoints.length }})</span>
+                </component>
+                <p v-if="!isWorkspaceLoading && !errorText" aria-live="polite">
+                  {{ catalogVehicles.length === 1 ? copy.singleResult : t('map.resultCount', { count: catalogVehicles.length }) }}
+                </p>
               </div>
               <v-btn
-                v-if="selectedPoint"
-                :aria-label="copy.allResults"
-                icon="mdi-close"
-                size="small"
-                variant="text"
-                @click="clearPointSelection"
-              />
+                v-if="isProvider"
+                class="toolbar-add"
+                color="primary"
+                prepend-icon="mdi-plus"
+                rounded="pill"
+                variant="tonal"
+                @click="providerDialog = true"
+              >{{ copy.addVehicle }}</v-btn>
             </div>
-            <v-btn
-              block
-              class="mb-4"
-              prepend-icon="mdi-storefront-outline"
-              variant="tonal"
-              @click="openCompany(mapSelectedPoint.id)"
-            >{{ copy.viewProvider }}</v-btn>
-            <div class="vehicle-grid vehicle-grid--compact">
-              <RentalVehicleCard
-                v-for="vehicle in pagedSelectedPointVehicles"
-                :key="vehicle.transportlidzeklis_id"
-                :available="isVehicleAvailable(vehicle)"
-                :can-edit="isProvider && isOwnVehicle(vehicle)"
-                :can-reserve="isClient || !user"
-                :compact="viewMode === 'map'"
-                :details="buildVehicleDetails(vehicle)"
-                :provider="vehicleProviders.get(vehicle.transportlidzeklis_id)"
-                :vehicle="vehicle"
-                @details="detailVehicle = vehicle"
-                @edit="openEditVehicle(vehicle)"
-                @reserve="openReservation(vehicle)"
-                @reviews="openReviews(vehicle)"
-                @select-provider="selectPoint(vehicleProviders.get(vehicle.transportlidzeklis_id)?.id)"
-              />
-            </div>
-            <div v-if="selectedPointVehiclePageCount > 1" class="vehicle-pagination">
-              <v-btn
-                :aria-label="copy.previousPage"
-                :disabled="selectedPointVehiclePage <= 1"
-                icon="mdi-chevron-left"
-                size="small"
-                variant="text"
-                @click="selectedPointVehiclePage -= 1"
-              />
-              <span aria-live="polite" class="vehicle-pagination__info">{{ selectedPointVehiclePage }} / {{ selectedPointVehiclePageCount }}</span>
-              <v-btn
-                :aria-label="copy.nextPage"
-                :disabled="selectedPointVehiclePage >= selectedPointVehiclePageCount"
-                icon="mdi-chevron-right"
-                size="small"
-                variant="text"
-                @click="selectedPointVehiclePage += 1"
-              />
-            </div>
-          </section>
-        </div>
-      </section>
 
-      <section v-show="viewMode === 'list'" :aria-label="copy.listView" class="list-catalog">
-        <div class="catalog-heading">
-          <div>
-            <h2>{{ selectedPoint ? selectedPoint.name : copy.allVehicles }}</h2>
-            <p v-if="selectedPoint"><AddressNavigation v-bind="selectedPoint.pickupLocation">{{ selectedPoint.address }} · {{ selectedPoint.city }}</AddressNavigation></p>
-            <p v-else>{{ copy.catalogSubtitle }}</p>
+            <div v-if="isWorkspaceLoading" class="dialog-state" role="status">
+              <v-progress-circular color="primary" indeterminate size="22" />{{ copy.loading }}
+            </div>
+            <div v-else-if="errorText" class="dialog-state" role="alert">
+              {{ errorText }}<v-btn variant="text" @click="loadTransport">{{ copy.retry }}</v-btn>
+            </div>
+            <div v-else-if="filteredPoints.length === 0" class="dialog-state">
+              <v-icon icon="mdi-magnify-close" />{{ copy.noResults }}<v-btn variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn>
+            </div>
+            <div v-else-if="isMap && visibleMapPoints.length === 0" aria-live="polite" class="dialog-state">
+              <v-icon icon="mdi-map-search-outline" />{{ copy.noVehiclesInArea }}
+              <v-btn variant="text" @click="resetMap">{{ copy.showAllPoints }}</v-btn>
+            </div>
+            <RentalPointList v-else-if="isMap && !activePoint" :points="orderedMapPoints" @select="id => selectPoint(id, { focusResults: true })" />
+
+            <template v-else>
+              <div class="vehicle-grid" :class="{ 'vehicle-grid--compact': isMap }">
+                <RentalVehicleCard
+                  v-for="vehicle in pagedSelectedPointVehicles"
+                  :key="vehicle.transportlidzeklis_id"
+                  :available="isVehicleAvailable(vehicle)"
+                  :can-edit="isProvider && isOwnVehicle(vehicle)"
+                  :can-reserve="isClient || !user"
+                  :compact="isMap"
+                  :details="buildVehicleDetails(vehicle)"
+                  :provider="vehicleProviders.get(vehicle.transportlidzeklis_id)"
+                  :show-location="!activePoint"
+                  :vehicle="vehicle"
+                  @details="detailVehicle = vehicle"
+                  @edit="openEditVehicle(vehicle)"
+                  @reserve="openReservation(vehicle)"
+                  @reviews="openReviews(vehicle)"
+                  @select-provider="selectPoint(vehicleProviders.get(vehicle.transportlidzeklis_id)?.id, { focusResults: true })"
+                />
+              </div>
+              <nav v-if="selectedPointVehiclePageCount > 1" :aria-label="copy.vehiclePages" class="vehicle-pagination">
+                <v-btn
+                  :aria-label="copy.previousPage"
+                  :disabled="selectedPointVehiclePage <= 1"
+                  icon="mdi-chevron-left"
+                  variant="text"
+                  @click="goToVehiclePage(-1)"
+                />
+                <span aria-live="polite" class="vehicle-pagination__info">{{ selectedPointVehiclePage }} / {{ selectedPointVehiclePageCount }}</span>
+                <v-btn
+                  :aria-label="copy.nextPage"
+                  :disabled="selectedPointVehiclePage >= selectedPointVehiclePageCount"
+                  icon="mdi-chevron-right"
+                  variant="text"
+                  @click="goToVehiclePage(1)"
+                />
+              </nav>
+            </template>
           </div>
-          <v-btn
-            v-if="selectedPointId !== null || filters.companyId"
-            prepend-icon="mdi-arrow-left"
-            size="small"
-            variant="tonal"
-            @click="clearPointSelection"
-          >{{ copy.allResults }}</v-btn>
         </div>
-        <div v-if="isWorkspaceLoading" class="dialog-state" role="status"><v-progress-circular color="primary" indeterminate size="22" />{{ copy.loading }}</div>
-        <div v-else-if="errorText" class="dialog-state" role="alert">{{ errorText }}<v-btn variant="text" @click="loadTransport">{{ copy.retry }}</v-btn></div>
-        <div v-else-if="catalogVehicles.length === 0" class="dialog-state"><v-icon>mdi-magnify-close</v-icon>{{ copy.noResults }}<v-btn variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn></div>
-        <template v-else>
-          <div class="vehicle-grid">
-            <RentalVehicleCard
-              v-for="vehicle in pagedSelectedPointVehicles"
-              :key="vehicle.transportlidzeklis_id"
-              :available="isVehicleAvailable(vehicle)"
-              :can-edit="isProvider && isOwnVehicle(vehicle)"
-              :can-reserve="isClient || !user"
-              :compact="viewMode === 'map'"
-              :details="buildVehicleDetails(vehicle)"
-              :provider="vehicleProviders.get(vehicle.transportlidzeklis_id)"
-              :vehicle="vehicle"
-              @details="detailVehicle = vehicle"
-              @edit="openEditVehicle(vehicle)"
-              @reserve="openReservation(vehicle)"
-              @reviews="openReviews(vehicle)"
-              @select-provider="selectPoint(vehicleProviders.get(vehicle.transportlidzeklis_id)?.id)"
-            />
-          </div>
-          <div v-if="selectedPointVehiclePageCount > 1" class="vehicle-pagination">
-            <v-btn
-              :aria-label="copy.previousPage"
-              :disabled="selectedPointVehiclePage <= 1"
-              icon="mdi-chevron-left"
-              size="small"
-              variant="text"
-              @click="selectedPointVehiclePage -= 1"
-            />
-            <span aria-live="polite" class="vehicle-pagination__info">{{ selectedPointVehiclePage }} / {{ selectedPointVehiclePageCount }}</span>
-            <v-btn
-              :aria-label="copy.nextPage"
-              :disabled="selectedPointVehiclePage >= selectedPointVehiclePageCount"
-              icon="mdi-chevron-right"
-              size="small"
-              variant="text"
-              @click="selectedPointVehiclePage += 1"
-            />
-          </div>
-        </template>
       </section>
     </div>
-    <div class="mobile-view-switch" :inert="isMobile && panelOpen ? true : undefined"><MapViewSwitch v-model="viewMode" /></div>
 
-    <RentalSlideOver v-model="listPanelOpen" :is-mobile="isMobile" return-focus=".toolbar-filter" :title="copy.filters">
-      <RentalFilterGroups v-model="draftFilters" v-bind="filterOptions" />
+    <RentalSlideOver
+      v-model="filtersOpen"
+      :is-mobile="isMobile"
+      return-focus=".toolbar-filter"
+      :style="dialogViewportStyle"
+      :title="copy.filters"
+    >
+      <form id="rental-filter-form" @submit.prevent="applyFilters">
+        <RentalFilterGroups v-model="draftFilters" v-bind="filterOptions" />
+      </form>
       <template #footer>
-        <v-btn variant="text" @click="draftFilters = createRentalFilters()">{{ copy.reset }}</v-btn>
-        <v-btn color="primary" :disabled="!hasValidPriceRange(draftFilters) || isWorkspaceLoading" @click="applyListFilters">{{ t('map.showResults', { count: draftResultCount }) }}</v-btn>
+        <v-btn rounded="pill" variant="text" @click="draftFilters = createRentalFilters()">{{ copy.resetFilters }}</v-btn>
+        <v-btn
+          color="primary"
+          :disabled="!hasValidPriceRange(draftFilters) || isWorkspaceLoading"
+          form="rental-filter-form"
+          rounded="pill"
+          type="submit"
+        >
+          {{ t('map.showResults', { count: draftResultCount }) }}
+        </v-btn>
       </template>
     </RentalSlideOver>
     <RentalSlideOver
@@ -331,11 +281,11 @@
       v-model="providerDialog"
       :is-mobile="isMobile"
       return-focus=".toolbar-add"
+      :style="dialogViewportStyle"
       :title="copy.addVehicle"
       width="540"
     >
       <div class="provider-panel">
-        <div class="text-subtitle-2 font-weight-bold mb-2">{{ copy.addVehicleItem }}</div>
         <v-form @submit.prevent="submitVehicle">
           <v-select
             v-model="newVehicle.veids_id"
@@ -384,7 +334,7 @@
             :label="copy.vehicleFields.registrationNumber"
             variant="outlined"
           />
-          <section class="mb-3">
+          <section class="provider-photos mb-3">
             <h3 class="text-subtitle-2 font-weight-bold">{{ t('vehiclePhotos.title') }}</h3>
             <p class="text-caption text-medium-emphasis mb-2">{{ t('vehiclePhotos.hint') }}</p>
             <VehiclePhotoPicker
@@ -399,8 +349,9 @@
             block
             class="mt-2"
             color="primary"
-            :disabled="!newPhotos.length || processingNewPhotos || !newVehicle.vaditaja_apliecibas_kategorija"
+            :disabled="newPhotos.length === 0 || processingNewPhotos || !newVehicle.vaditaja_apliecibas_kategorija"
             :loading="providerLoading"
+            rounded="pill"
             type="submit"
           >
             {{ copy.save }}
@@ -582,7 +533,13 @@
         <v-card-title class="font-weight-bold">{{ copy.editVehicleTitle }}</v-card-title>
         <v-divider />
         <v-card-text class="pa-4">
-          <v-alert v-if="editNotice" class="mb-3" density="compact" type="info" variant="tonal">{{ editNotice }}</v-alert>
+          <v-alert
+            v-if="editNotice"
+            class="mb-3"
+            density="compact"
+            type="info"
+            variant="tonal"
+          >{{ editNotice }}</v-alert>
           <v-select
             v-model="editVehicle.veids_id"
             density="compact"
@@ -774,19 +731,19 @@
 </template>
 
 <script setup>
-  import AddressNavigation from '@/components/AddressNavigation.vue'
-  import ReportButton from '@/components/ReportButton.vue'
-  import VehiclePhotos from '@/components/VehiclePhotos.vue'
-  import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
-  import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
   import L from 'leaflet'
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
   import { useRouter } from 'vue-router'
+  import AddressNavigation from '@/components/AddressNavigation.vue'
+  import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
   import MapViewSwitch from '@/components/MapViewSwitch.vue'
   import RentalFilterGroups from '@/components/RentalFilterGroups.vue'
   import RentalPointList from '@/components/RentalPointList.vue'
   import RentalSlideOver from '@/components/RentalSlideOver.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
+  import ReportButton from '@/components/ReportButton.vue'
+  import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
+  import VehiclePhotos from '@/components/VehiclePhotos.vue'
   import { AUTH_ROUTE, buildCompanyRoute } from '@/router/paths'
   import { apiFetch, syncCurrentUser } from '@/services/auth'
   import { useLoadingState } from '@/stores/loading'
@@ -814,16 +771,38 @@
   const isWorkspaceLoading = computed(() => initialLoading.value || loading.value)
   const errorText = ref('')
   const viewMode = ref('map')
-  const mobileQuery = window.matchMedia('(max-width: 767px)')
+  const isMap = computed(() => viewMode.value === 'map')
+  const mobileQuery = window.matchMedia('(max-width: 767px), (max-width: 959px) and (max-height: 500px)')
   const isMobile = ref(mobileQuery.matches)
-  const mapPanelOpen = ref(!mobileQuery.matches)
-  const listPanelOpen = ref(false)
-  const panelOpen = computed({
-    get: () => viewMode.value === 'map' && mapPanelOpen.value,
-    set: value => {
-      mapPanelOpen.value = value
-    },
+  const sidebarOpen = ref(true)
+  const showBrowseControls = computed(() => !isMap.value || isMobile.value || sidebarOpen.value)
+  const filtersOpen = ref(false)
+  const sheetPositions = ['collapsed', 'half', 'expanded']
+  const sheetPosition = ref('half')
+  const visualViewport = window.visualViewport
+  const keyboardViewport = shallowRef(null)
+  const visibleSheet = computed(() => keyboardViewport.value ? 'collapsed' : sheetPosition.value)
+  const mapPage = ref(null)
+  const sheetHandle = ref(null)
+  const searchInput = ref(null)
+  const resultsScroll = ref(null)
+  const resultsHeading = ref(null)
+  let sheetDrag = null
+  let ignoreHandleClick = false
+
+  const mapViewportStyle = computed(() => {
+    if (!isMobile.value || !keyboardViewport.value || !mapPage.value) return
+    const { top, height } = keyboardViewport.value
+    const pageTop = mapPage.value.getBoundingClientRect().top
+    return { maxHeight: `${Math.max(0, top + height - pageTop)}px` }
   })
+
+  const dialogViewportStyle = computed(() => {
+    if (!isMobile.value || !keyboardViewport.value) return
+    const { top, height } = keyboardViewport.value
+    return { '--rental-dialog-top': `${top}px`, '--rental-dialog-height': `${height}px` }
+  })
+
   const providerDialog = ref(false)
   const draftFilters = ref(createRentalFilters())
   const sortOrder = ref('default')
@@ -831,14 +810,12 @@
   const locating = ref(false)
   const mapViewport = ref(null)
   const markerPopup = shallowRef(null)
-  const panelElement = ref(null)
-  const panelToggle = ref(null)
-  const panelScroll = ref(null)
-  const panelCatalog = ref(null)
   const detailVehicle = ref(null)
 
   const filters = ref(createRentalFilters())
-  const activeFilterKeys = computed(() => activeRentalFilters(filters.value))
+  const filterChips = computed(() => activeRentalFilters(filters.value).flatMap(key => key === 'licenceCategories'
+    ? filters.value.licenceCategories.map(category => ({ id: category, key, category, label: licenceLabel(category) }))
+    : [{ id: key, key, label: filterChipLabel(key) }]))
   const activeFilterCount = computed(() => countActiveRentalFilters(filters.value))
   const filterOptions = computed(() => ({ typeOptions: typeOptions.value, companyOptions: companyOptions.value, gearboxOptions: publicGearboxOptions.value, fuelOptions: publicFuelOptions.value }))
   const sortOptions = computed(() => copy.value.sortOptions)
@@ -1155,17 +1132,19 @@
     },
   )
 
-  const blankVehicle = () => ({
-    veids_id: null,
-    vaditaja_apliecibas_kategorija: null,
-    marka: '',
-    modelis: '',
-    atrumkarba: '-',
-    degvielas_veids: '-',
-    registracijas_numurs: '',
-    dienas_nomas_cena: null,
-    statuss: 'pieejams',
-  })
+  function blankVehicle () {
+    return {
+      veids_id: null,
+      vaditaja_apliecibas_kategorija: null,
+      marka: '',
+      modelis: '',
+      atrumkarba: '-',
+      degvielas_veids: '-',
+      registracijas_numurs: '',
+      dienas_nomas_cena: null,
+      statuss: 'pieejams',
+    }
+  }
   const newVehicle = ref(blankVehicle())
   const newPhotos = ref([])
   const newPrimaryPhoto = ref(0)
@@ -1286,10 +1265,15 @@
   const filteredPoints = computed(() => pointsForFilters(filters.value))
   const draftResultCount = computed(() => {
     const draftPoints = pointsForFilters(draftFilters.value)
-    const selected = draftPoints.find(point => point.id === selectedPointId.value)
-    // An explicit provider change replaces the current point selection.
-    const scope = !draftFilters.value.companyId && selected ? [selected] : draftPoints
-    return scope.reduce((sum, point) => sum + point.vehicles.length, 0)
+    const providerChanged = draftFilters.value.companyId !== filters.value.companyId
+    const mappedPoints = isMap.value ? draftPoints.map(point => withResolvedCoordinates(point)) : draftPoints
+    // Applying a provider filter brings that provider's marker into view.
+    const moveToProvider = providerChanged && draftFilters.value.companyId && mappedPoints.some(point => point.hasCoords)
+    const scope = isMap.value && !moveToProvider
+      ? pointsInMapBounds(mappedPoints, mapBounds.value)
+      : draftPoints
+    const selected = !providerChanged && scope.find(point => point.id === selectedPointId.value)
+    return selected ? selected.vehicles.length : scope.reduce((sum, point) => sum + point.vehicles.length, 0)
   })
   const vehicleProviders = computed(() => new Map(points.value.flatMap(point => point.vehicles.map(vehicle => [vehicle.transportlidzeklis_id, point]))))
 
@@ -1297,11 +1281,24 @@
   const selectedPoint = computed(() => filteredPoints.value.find(point => point.id === selectedPointId.value) || null)
   const mapBounds = ref(null)
   const visibleMapPoints = computed(() => pointsInMapBounds(mappablePoints.value, mapBounds.value))
-  const mapSelectedPoint = computed(() => visibleMapPoints.value.find(point => point.id === selectedPointId.value) || null)
+  const activePoint = computed(() => isMap.value
+    ? visibleMapPoints.value.find(point => point.id === selectedPointId.value) || null
+    : selectedPoint.value)
+  const sheetTitle = computed(() => {
+    if (isWorkspaceLoading.value) return copy.value.loading
+    if (errorText.value) return errorText.value
+    return activePoint.value?.name || `${copy.value.rentalPoints} (${visibleMapPoints.value.length})`
+  })
   const catalogVehicles = computed(() => {
-    const scopedPoints = viewMode.value === 'map' ? visibleMapPoints.value : filteredPoints.value
-    const selection = viewMode.value === 'map' ? mapSelectedPoint.value : selectedPoint.value
-    return sortRentalVehicles(selection?.vehicles || scopedPoints.flatMap(point => point.vehicles), sortOrder.value, isVehicleAvailable, intlLocale.value)
+    const scopedPoints = isMap.value ? visibleMapPoints.value : filteredPoints.value
+    return sortRentalVehicles(activePoint.value?.vehicles || scopedPoints.flatMap(point => point.vehicles), sortOrder.value, isVehicleAvailable, intlLocale.value)
+  })
+  const orderedMapPoints = computed(() => {
+    if (sortOrder.value === 'default') return visibleMapPoints.value
+    const byId = new Map(visibleMapPoints.value.map(point => [point.id, point]))
+    // Each location takes the position of its first vehicle in the chosen order.
+    const orderedIds = new Set(catalogVehicles.value.map(vehicle => vehicleProviders.value.get(vehicle.transportlidzeklis_id).id))
+    return Array.from(orderedIds, id => byId.get(id))
   })
   const selectedPointVehiclePage = ref(1)
   const pointCoordsOverride = ref({})
@@ -1319,21 +1316,14 @@
   })
 
   // Missing coordinates are supplied only by a successful address lookup.
-  const mappablePoints = computed(() => {
-    return filteredPoints.value.map(point => {
-      const fallback = pointCoordsOverride.value[point.id]
-      const lat = point.hasCoords ? point.lat : fallback?.lat ?? null
-      const lng = point.hasCoords ? point.lng : fallback?.lng ?? null
-      const hasCoords = Number.isFinite(lat) && Number.isFinite(lng)
+  function withResolvedCoordinates (point) {
+    const fallback = pointCoordsOverride.value[point.id]
+    const lat = point.hasCoords ? point.lat : fallback?.lat ?? null
+    const lng = point.hasCoords ? point.lng : fallback?.lng ?? null
+    return { ...point, lat, lng, hasCoords: Number.isFinite(lat) && Number.isFinite(lng) }
+  }
 
-      return {
-        ...point,
-        lat,
-        lng,
-        hasCoords,
-      }
-    })
-  })
+  const mappablePoints = computed(() => filteredPoints.value.map(point => withResolvedCoordinates(point)))
 
   const reservationTotal = computed(() => {
     if (!activeVehicle.value) return '0 €'
@@ -1474,29 +1464,38 @@
     })
   }
 
-  function openMapTools () {
-    if (viewMode.value === 'list') {
-      draftFilters.value = { ...filters.value }
-      listPanelOpen.value = true
-    } else {
-      panelOpen.value = true
-      nextTick(() => {
-        if (panelScroll.value) panelScroll.value.scrollTop = 0
-        panelElement.value?.querySelector('input')?.focus()
-      })
-    }
+  function submitSearch () {
+    if (isMobile.value) searchInput.value?.blur()
   }
 
-  function applyListFilters () {
-    if (!hasValidPriceRange(draftFilters.value)) return
+  function clearSearch () {
+    filters.value.q = ''
+    searchInput.value?.focus({ preventScroll: true })
+  }
+
+  function openFilters () {
+    draftFilters.value = { ...filters.value, licenceCategories: [...filters.value.licenceCategories] }
+    filtersOpen.value = true
+  }
+
+  function applyFilters () {
+    if (!hasValidPriceRange(draftFilters.value) || isWorkspaceLoading.value) return
     const providerChanged = draftFilters.value.companyId !== filters.value.companyId
     if (providerChanged) selectedPointId.value = null
     filters.value = { ...draftFilters.value }
-    listPanelOpen.value = false
+    filtersOpen.value = false
+    if (isMap.value && isMobile.value && sheetPosition.value === 'collapsed') sheetPosition.value = 'half'
   }
 
-  function removeFilter (key) {
-    filters.value[key] = createRentalFilters()[key]
+  function removeFilter (chip) {
+    filters.value[chip.key] = chip.category
+      ? filters.value.licenceCategories.filter(category => category !== chip.category)
+      : createRentalFilters()[chip.key]
+    focusFiltersButton()
+  }
+
+  function focusFiltersButton () {
+    mapPage.value?.querySelector('.toolbar-filter')?.focus({ preventScroll: true })
   }
 
   function filterChipLabel (key) {
@@ -1506,9 +1505,42 @@
     if (key === 'companyId') return companyOptions.value.find(option => option.value === value)?.title || copy.value.filterLabels.provider
     if (key === 'onlyAvailable') return copy.value.quickAvailable
     if (key === 'nearby') return copy.value.quickNearby
-    if (key === 'licenceCategories') return value.map(licenceLabel).join(', ')
     if (key === 'minPrice' || key === 'maxPrice') return `${copy.value.filterLabels[key]}: ${formatPrice(value)}`
-    return `${copy.value.filterLabels[key]}: ${value}`
+    return `${copy.value.filterLabels[key]}: ${attributeLabel(value)}`
+  }
+
+  function stepSheet (direction) {
+    const index = sheetPositions.indexOf(sheetPosition.value)
+    const next = sheetPositions[index + direction]
+    if (!next) return
+    const steppingWithButton = document.activeElement?.classList.contains('sheet-step')
+    sheetPosition.value = next
+    if (steppingWithButton && next !== 'half') sheetHandle.value?.focus({ preventScroll: true })
+  }
+
+  function toggleSheet (event) {
+    if (ignoreHandleClick && event.detail > 0) return
+    stepSheet(visibleSheet.value === 'expanded' ? -1 : 1)
+  }
+
+  function startSheetDrag (event) {
+    if (event.button !== 0 || !event.isPrimary) return
+    ignoreHandleClick = false
+    sheetDrag = { pointerId: event.pointerId, y: event.clientY }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function finishSheetDrag (event) {
+    if (sheetDrag?.pointerId !== event.pointerId) return
+    const movement = event.clientY - sheetDrag.y
+    cancelSheetDrag()
+    if (Math.abs(movement) < 34) return
+    ignoreHandleClick = true
+    stepSheet(movement < 0 ? 1 : -1)
+  }
+
+  function cancelSheetDrag () {
+    sheetDrag = null
   }
 
   function requestLocation (onSuccess) {
@@ -1538,6 +1570,24 @@
   function resetFilters () {
     filters.value = createRentalFilters()
     clearPointSelection()
+    focusFiltersButton()
+  }
+
+  function revealResults () {
+    if (resultsScroll.value) resultsScroll.value.scrollTop = 0
+    resultsHeading.value?.focus({ preventScroll: true })
+  }
+
+  async function backToResults () {
+    clearPointSelection()
+    await nextTick()
+    revealResults()
+  }
+
+  async function goToVehiclePage (direction) {
+    selectedPointVehiclePage.value += direction
+    await nextTick()
+    revealResults()
   }
 
   function focusSelectedMarker (animate = false) {
@@ -1551,32 +1601,24 @@
     marker.openPopup()
   }
 
-  async function selectPoint (id, showPanel = true) {
+  async function selectPoint (id, { focusResults = false } = {}) {
     if (id === undefined || id === null) return
     selectedPointId.value = id
     selectedPointVehiclePage.value = 1
-    if (viewMode.value === 'map' && showPanel) panelOpen.value = true
+    if (isMap.value) {
+      if (isMobile.value) {
+        if (sheetPosition.value === 'collapsed') sheetPosition.value = 'half'
+      } else {
+        sidebarOpen.value = true
+      }
+    }
     await nextTick()
     invalidateMapSize()
     updateMarkerSelection()
     focusSelectedMarker(true)
-    // Scroll only the panel; the page and site header stay in place.
-    if (panelCatalog.value && panelScroll.value) panelScroll.value.scrollTo({ top: panelCatalog.value.offsetTop - panelScroll.value.offsetTop, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-  }
-
-  function handlePanelKeydown (event) {
-    if (event.key === 'Escape') panelOpen.value = false
-    if (!isMobile.value || event.key !== 'Tab') return
-    const focusable = [...panelElement.value.querySelectorAll('button, input, [tabindex="0"]')].filter(element => !element.disabled && element.getClientRects().length > 0)
-    const first = focusable[0]
-    const last = focusable.at(-1)
-    if (event.shiftKey && (document.activeElement === first || document.activeElement === panelElement.value)) {
-      event.preventDefault()
-      last?.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first?.focus()
-    }
+    await nextTick()
+    if (resultsScroll.value) resultsScroll.value.scrollTop = 0
+    if (focusResults) resultsHeading.value?.focus({ preventScroll: true })
   }
 
   function openCompany (companyId) {
@@ -1972,7 +2014,7 @@
   }
 
   async function submitVehicle () {
-    if (providerLoading.value || processingNewPhotos.value || !newPhotos.value.length || !newVehicle.value.vaditaja_apliecibas_kategorija) return
+    if (providerLoading.value || processingNewPhotos.value || newPhotos.value.length === 0 || !newVehicle.value.vaditaja_apliecibas_kategorija) return
     providerLoading.value = true
     providerError.value = ''
     providerSuccess.value = ''
@@ -2043,8 +2085,8 @@
   }
 
   function invalidateMapSize () {
-    if (!mapInstance || viewMode.value !== 'map' || !mapViewport.value?.clientWidth) return
-    mapInstance.invalidateSize({ pan: true, animate: false })
+    if (!mapInstance || !isMap.value || !mapViewport.value?.clientWidth || !mapViewport.value?.clientHeight) return
+    mapInstance.invalidateSize({ pan: true, animate: false, debounceMoveend: true })
   }
 
   function updateMarkerSelection () {
@@ -2093,7 +2135,7 @@
     markers = mappablePoints.value.filter(point => point.hasCoords).map(point => {
       const marker = L.marker([point.lat, point.lng], {
         pointId: point.id,
-        icon: L.divIcon({ className: 'marker-point', html: '<span></span>', iconSize: [24, 24], iconAnchor: [12, 12] }),
+        icon: L.divIcon({ className: 'marker-point', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] }),
         title: point.name,
         alt: point.name,
       }).addTo(mapInstance)
@@ -2108,7 +2150,7 @@
       marker.on('popupclose', () => {
         if (markerPopup.value?.target === content) markerPopup.value = null
       })
-      marker.on('click', () => selectPoint(point.id, !isMobile.value))
+      marker.on('click', () => selectPoint(point.id))
       return marker
     })
     updateMarkerSelection()
@@ -2162,8 +2204,13 @@
 
   function handleViewportChange (event) {
     isMobile.value = event.matches
-    mapPanelOpen.value = !event.matches
-    listPanelOpen.value = false
+  }
+
+  function updateVisualViewport () {
+    // At 1× zoom, a shorter visual viewport can indicate an on-screen keyboard.
+    keyboardViewport.value = visualViewport?.scale === 1 && visualViewport.height < window.innerHeight - 1
+      ? { top: visualViewport.offsetTop, height: visualViewport.height }
+      : null
   }
 
   function handleUserUpdated (event) {
@@ -2172,6 +2219,9 @@
 
   onMounted(() => {
     mobileQuery.addEventListener('change', handleViewportChange)
+    visualViewport?.addEventListener('resize', updateVisualViewport)
+    visualViewport?.addEventListener('scroll', updateVisualViewport)
+    updateVisualViewport()
     window.addEventListener('user-updated', handleUserUpdated)
     initMap()
     renderMarkers()
@@ -2186,6 +2236,8 @@
   onBeforeUnmount(() => {
     disposed = true
     mobileQuery.removeEventListener('change', handleViewportChange)
+    visualViewport?.removeEventListener('resize', updateVisualViewport)
+    visualViewport?.removeEventListener('scroll', updateVisualViewport)
     window.removeEventListener('user-updated', handleUserUpdated)
     geocodeController.abort()
     mapResizeObserver?.disconnect()
@@ -2213,18 +2265,10 @@
   watch(filteredPoints, () => {
     if (selectedPointId.value !== null && !selectedPoint.value) selectedPointId.value = null
   })
-  watch(filters, () => {
+  watch([filters, sortOrder], () => {
     selectedPointVehiclePage.value = 1
+    if (resultsScroll.value) resultsScroll.value.scrollTop = 0
   }, { deep: true })
-  watch(sortOrder, () => {
-    selectedPointVehiclePage.value = 1
-  })
-  watch(mapBounds, () => {
-    if (viewMode.value === 'map') selectedPointVehiclePage.value = 1
-  })
-  watch(viewMode, () => {
-    listPanelOpen.value = false
-  })
   watch(() => filters.value.companyId, id => {
     if (id && filteredPoints.value.some(point => point.id === id)) void selectPoint(id)
     else if (!id) selectedPointId.value = null
@@ -2234,16 +2278,18 @@
     updateMarkerSelection()
     if (!selectedPoint.value) mapInstance?.closePopup()
   })
-  watch([viewMode, panelOpen], async ([mode, open], previous) => {
+  watch(viewMode, async mode => {
+    filtersOpen.value = false
     await nextTick()
-    invalidateMapSize()
-    if (mode === 'map' && previous?.[0] !== mode) focusSelectedMarker(true)
-    if (isMobile.value && open) panelElement.value?.focus({ preventScroll: true })
-    else if (isMobile.value && previous?.[1]) panelToggle.value?.$el?.focus({ preventScroll: true })
+    if (resultsScroll.value) resultsScroll.value.scrollTop = 0
+    if (mode === 'map') {
+      invalidateMapSize()
+      focusSelectedMarker(true)
+    }
   })
 
-  watch(selectedPointVehiclePageCount, pageCount => {
-    if (selectedPointVehiclePage.value > pageCount) {
+  watch([selectedPointVehiclePageCount, isMap, activePoint], ([pageCount, mapMode, point]) => {
+    if ((!mapMode || point) && selectedPointVehiclePage.value > pageCount) {
       selectedPointVehiclePage.value = pageCount
     }
   })
@@ -2265,98 +2311,321 @@
 </script>
 
 <style scoped>
-.map-page { position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; width: 100%; color: var(--er-text); overflow: hidden; }
-.map-toolbar { z-index: 1; flex-shrink: 0; padding: 14px 24px; border-bottom: 1px solid var(--er-stroke); background: var(--er-surface); }
-.map-toolbar__main { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-width: 0; }
-.map-toolbar__title { flex: 1; min-width: 160px; }
-.map-toolbar h1 { font-size: 1.25rem; font-weight: 800; line-height: 1.3; }
-.map-toolbar__title > span { display: block; margin-top: 4px; color: var(--er-text-muted); font-size: .75rem; }
-.desktop-view-switch { padding: 3px; }
-.desktop-view-switch :deep(button) { min-height: 36px; padding-inline: 16px; font-size: .8rem; }
-.toolbar-sort { flex: 0 1 200px; min-width: 160px; }
-.toolbar-count { display: inline-grid; place-items: center; margin-left: 8px; min-width: 22px; height: 22px; border-radius: 50%; background: var(--er-primary-strong); color: var(--er-on-primary); font-size: .7rem; }
-.active-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 12px; max-height: 100px; overflow-y: auto; }
-.active-filters :deep(.v-chip) { max-width: 100%; }
-.active-filters :deep(.v-chip__content) { overflow: hidden; text-overflow: ellipsis; display: block; }
-.map-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
-.map-body.has-panel { grid-template-columns: 380px minmax(0, 1fr); }
-.map-viewport, .list-catalog { grid-row: 1; grid-column: -2 / -1; min-width: 0; min-height: 0; }
-.map-viewport { position: relative; background: var(--er-bg-soft); overflow: hidden; isolation: isolate; }
-.map-canvas { height: 100%; width: 100%; }
-.workspace-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.workspace-stats > div { display: grid; gap: 5px; text-align: center; }
-.workspace-stats strong { color: var(--er-primary-strong); font: 800 1.4rem var(--er-display-font); }
-.workspace-stats span { color: var(--er-text-muted); font-size: .7rem; overflow-wrap: anywhere; }
-.workspace-view-switch { flex-shrink: 0; padding: 16px 20px 0; }
-.workspace-view-switch .desktop-view-switch { width: 100%; }
-.workspace-view-switch :deep(button) { flex: 1; }
-.workspace-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
-.workspace-sort { min-width: 0; flex: 1; }
-.map-workspace .active-filters { padding-top: 0; padding-bottom: 16px; max-height: none; overflow: visible; }
-.map-menu-btn { position: absolute; top: 16px; left: 16px; z-index: 500; min-height: 44px; border-radius: 999px; box-shadow: var(--er-shadow-sm); }
-.workspace-stats { padding: 0 0 20px; margin-bottom: 22px; border-bottom: 1px solid var(--er-stroke); }
-.map-locate-btn { position: absolute; right: 16px; bottom: 132px; z-index: 500; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--er-stroke); border-radius: 12px; background: var(--er-surface); color: var(--er-text); box-shadow: var(--er-shadow-sm); cursor: pointer; }
-.map-locate-btn:hover { background: var(--er-bg-soft); }
-:deep(.leaflet-control-zoom) { border: 1px solid var(--er-stroke) !important; border-radius: 12px; overflow: hidden; box-shadow: var(--er-shadow-sm); margin: 12px 16px 28px !important; }
-:deep(.leaflet-control-attribution) { line-height: 16px; max-width: 100%; }
-:deep(.leaflet-control-zoom a) { width: 42px; height: 42px; line-height: 42px; background: var(--er-surface); color: var(--er-text); border-color: var(--er-stroke); font-size: 22px; }
-:deep(.leaflet-popup-content-wrapper), :deep(.leaflet-popup-tip) { background: var(--er-surface); color: var(--er-text); }
-:deep(.leaflet-popup-content) { font-family: var(--er-body-font); line-height: 1.6; }
-.map-workspace { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; border-right: 1px solid var(--er-stroke); background: var(--er-surface); }
-.drawer-header { display: flex; justify-content: space-between; align-items: start; gap: 8px; flex-shrink: 0; padding: 22px 20px 16px; }
-.drawer-header-main { min-width: 0; }
-.header-title { font: 800 1.15rem var(--er-display-font) !important; }
-.header-subtitle { color: var(--er-text-muted); margin-top: 6px; font-size: .8rem; }
-.header-close-btn { flex-shrink: 0; color: var(--er-text-muted); margin-top: -8px; }
-.map-search { flex-shrink: 0; padding: 0 20px 20px; }
-.drawer-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 24px; scrollbar-width: thin; }
-.points-section { margin-top: 26px; }
-.panel-catalog { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--er-stroke); }
-.catalog-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
-.catalog-heading h2 { font-size: 1.2rem; font-weight: 800; }
-.catalog-heading p { margin-top: 6px; color: var(--er-text-muted); font-size: .8rem; overflow-wrap: anywhere; }
-.list-catalog { padding: 28px; overflow-y: auto; overscroll-behavior: contain; background: var(--er-bg); }
-.vehicle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: stretch; gap: 24px; max-width: 1600px; margin-inline: auto; }
-.vehicle-grid--compact { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.vehicle-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px 0; }
-.vehicle-pagination__info { color: var(--er-text-muted); font-size: .875rem; }
-.reservation-summary { display: grid; gap: 10px; padding: 20px; border-radius: 18px; background: var(--er-primary-soft); border: 1px solid var(--er-stroke); color: var(--er-text); font-size: .875rem; }
-.reservation-summary > :last-child { border-top: 1px solid var(--er-stroke); padding-top: 12px; font-size: 1.15rem; font-weight: 800; }
-:deep(.marker-point span) { display: block; width: 24px; height: 24px; border-radius: 50%; background: var(--er-primary-strong); border: 3px solid var(--er-marker-border); box-shadow: 0 3px 14px rgb(0 0 0 / 30%); }
-:deep(.marker-point.is-selected span) { background: var(--er-secondary); outline: 4px solid var(--er-primary); outline-offset: 3px; }
-:deep(.popup-company-link) { margin-top: 10px; padding: 8px 14px; border: 0; border-radius: 999px; background: var(--er-primary-strong); color: var(--er-on-primary); cursor: pointer; font: 700 .8rem var(--er-body-font); }
-.mobile-view-switch { display: none; }
-@media (min-width: 768px) and (max-width: 1100px) {
- .map-body.has-panel { grid-template-columns: 340px minmax(0, 1fr); }
- .map-toolbar { padding-inline: 16px; }
- .map-toolbar__title { flex-basis: 25%; }
- .toolbar-sort { flex-basis: 170px; }
+.map-page { display: flex; flex: 1; min-height: 0; min-width: 0; width: 100%; overflow: hidden; color: var(--er-text); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.browse-layout {
+  --catalog-width: 1600px;
+  --catalog-gutter: clamp(16px, 2.4vw, 36px);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: 1;
+  grid-template-columns: clamp(340px, 30vw, 420px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  background: var(--er-surface);
 }
-@media (max-width: 767px) {
- .map-toolbar { padding: 10px 12px; }
- .map-toolbar__main { gap: 8px; }
- .map-toolbar h1 { font-size: 1rem; }
- .map-toolbar__title { min-width: 120px; }
- .map-toolbar__title > span { font-size: .7rem; }
- .toolbar-filter { min-height: 44px; }
- .toolbar-sort { flex: 1 1 140px; }
- .toolbar-add { flex: 1 1 auto; min-height: 44px; max-width: 100%; }
- .toolbar-add :deep(.v-btn__content) { white-space: normal; }
- .desktop-view-switch, .workspace-view-switch { display: none; }
- .mobile-view-switch { display: flex; flex-shrink: 0; padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-top: 1px solid var(--er-stroke); background: var(--er-surface); }
- .active-filters { max-height: 76px; }
- .map-body.has-panel { grid-template-columns: minmax(0, 1fr); }
- .map-workspace { position: absolute; z-index: 800; inset: auto 0 0; width: 100%; height: 90%; border-radius: 24px 24px 0 0; box-shadow: var(--er-shadow-lg); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); padding-bottom: env(safe-area-inset-bottom); }
- .panel-scrim { position: absolute; z-index: 750; inset: 0; background: rgb(0 0 0 / 35%); cursor: pointer; }
- .list-catalog { padding: 20px 12px; }
- .vehicle-grid { gap: 20px; }
+.browse-controls {
+  grid-area: 1 / 1;
+  z-index: 2;
+  display: grid;
+  grid-template: 'view view' auto 'search search' auto 'filters sort' auto / max-content minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 16px;
+  border-block-end: 1px solid var(--er-stroke);
+  border-inline-end: 1px solid var(--er-stroke);
+  background: var(--er-surface);
+}
+.browse-view { grid-area: view; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.browse-view .map-view-switch { flex: 1; }
+.sidebar-toggle, .browse-search button, .sheet-step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--er-radius-sm);
+  color: var(--er-text-muted);
+  font-size: .82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.sidebar-toggle:hover, .browse-search button:hover, .sheet-step:hover:not(:disabled) { background: var(--er-bg-soft); color: var(--er-text); }
+.browse-search, .workspace-sort {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid var(--er-stroke-strong);
+  border-radius: 999px;
+  background: var(--er-bg);
+  color: var(--er-text-muted);
+}
+.browse-search:focus-within, .workspace-sort:focus-within { outline: 2px solid var(--er-primary-strong); outline-offset: 1px; }
+.browse-search { grid-area: search; gap: 8px; padding-inline: 13px 0; }
+.browse-search > .v-icon { flex-shrink: 0; }
+.browse-search input, .workspace-sort select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  outline: none;
+  color: var(--er-text);
+  background: transparent;
+  font-size: .85rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+.browse-search input:not(:has(+ button)) { padding-inline-end: 13px; }
+.browse-search input::placeholder { opacity: 1; color: var(--er-text-muted); }
+.browse-search input::-webkit-search-cancel-button { display: none; }
+.browse-search button { border-radius: 50%; }
+.workspace-sort { grid-area: sort; position: relative; }
+.workspace-sort select { width: 100%; padding-inline: 33px 30px; border-radius: inherit; appearance: none; cursor: pointer; }
+.workspace-sort option { background: var(--er-surface); color: var(--er-text); }
+.workspace-sort .v-icon { position: absolute; inset-inline-start: 10px; pointer-events: none; }
+.workspace-sort .v-icon:last-child { inset-inline: auto 9px; }
+.toolbar-filter {
+  grid-area: filters;
+  min-height: 46px;
+  padding-inline: 13px;
+  border-radius: 999px;
+  font-size: .83rem;
+}
+.toolbar-filter.v-btn--variant-outlined { border-color: var(--er-stroke-strong); }
+.toolbar-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-inline-start: 6px;
+  padding-inline: 4px;
+  border-radius: 999px;
+  background: var(--er-on-primary);
+  color: var(--er-primary-strong);
+  font-size: .72rem;
+}
+.is-sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+.is-sidebar-collapsed .browse-controls {
+  position: absolute;
+  inset-block-start: 14px;
+  inset-inline-start: 14px;
+  grid-template: 'view' auto / max-content;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--er-stroke);
+  border-radius: 999px;
+  box-shadow: var(--er-shadow-md);
+}
+.is-sidebar-collapsed .sidebar-toggle { padding-inline: 8px 12px; border-radius: 999px; color: var(--er-primary-strong); }
+.is-sidebar-collapsed .map-viewport { grid-column: 1; }
+
+.map-viewport { grid-area: 1 / 2 / 3; position: relative; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate; background: var(--er-bg-soft); }
+.map-canvas { width: 100%; height: 100%; background: var(--er-bg-soft); }
+:global([data-theme='dark'] .map-canvas .leaflet-tile-pane) { filter: brightness(.76) saturate(.72); }
+.map-actions {
+  position: absolute;
+  z-index: 500;
+  inset-inline-end: 12px;
+  inset-block-end: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.map-actions button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--er-stroke);
+  border-radius: var(--er-radius-sm);
+  background: var(--er-surface);
+  color: var(--er-text);
+  box-shadow: var(--er-shadow-sm);
+  cursor: pointer;
+}
+.map-actions button:hover:not(:disabled) { background: var(--er-bg-soft); color: var(--er-primary-strong); }
+.map-actions button:disabled { opacity: .7; cursor: progress; }
+:deep(.leaflet-control-zoom) {
+  overflow: hidden;
+  margin: 0 12px 8px 0 !important;
+  border: 1px solid var(--er-stroke) !important;
+  border-radius: var(--er-radius-sm);
+  box-shadow: var(--er-shadow-sm);
+}
+:deep(.leaflet-control-zoom a) {
+  width: 44px;
+  height: 44px;
+  background: var(--er-surface);
+  color: var(--er-text);
+  border-color: var(--er-stroke);
+  font-size: 22px;
+  line-height: 44px;
+}
+:deep(.leaflet-control-zoom a:hover) { background: var(--er-bg-soft); color: var(--er-primary-strong); }
+:deep(.leaflet-control-zoom a:focus-visible) { outline: 2px solid var(--er-primary-strong); outline-offset: -3px; }
+:deep(.leaflet-control-zoom a.leaflet-disabled) { color: var(--er-text-muted); }
+:deep(.leaflet-control-attribution) { max-width: 100%; background: var(--er-surface); color: var(--er-text-muted); line-height: 16px; }
+:deep(.leaflet-control-attribution a) { color: var(--er-text-muted); }
+:deep(.leaflet-popup-content-wrapper), :deep(.leaflet-popup-tip) { background: var(--er-surface); color: var(--er-text); }
+:deep(.leaflet-popup-content) { margin: 13px 36px 13px 15px; font-family: var(--er-body-font); line-height: 1.5; overflow-wrap: anywhere; }
+:deep(.leaflet-container a.leaflet-popup-close-button) { width: 44px; height: 44px; color: var(--er-text-muted); line-height: 44px; }
+:deep(.marker-point) { display: grid; place-items: center; }
+:deep(.marker-point span) { width: 24px; height: 24px; border: 3px solid var(--er-marker-border); border-radius: 50%; background: var(--er-primary-strong); box-shadow: 0 3px 14px rgb(0 0 0 / 30%); }
+:deep(.marker-point.is-selected span) { background: var(--er-secondary); outline: 4px solid var(--er-primary); outline-offset: 3px; }
+:deep(.popup-company-link) { min-height: 44px; margin-top: 6px; padding-inline: 12px; border-radius: 999px; background: var(--er-primary-soft); color: var(--er-primary-strong); cursor: pointer; font: 800 .8rem var(--er-body-font); }
+
+.map-workspace { grid-area: 2 / 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--er-stroke); background: var(--er-surface); }
+.results-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.results-content { display: grid; align-content: start; gap: 14px; padding: 16px 16px 24px; }
+.results-overview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+.results-heading { min-width: 0; }
+.results-heading h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.15; font-weight: 800; }
+.results-heading h2, .location-summary h2 { font-size: 1.22rem; line-height: 1.25; font-weight: 800; }
+.results-heading p { margin-top: 4px; color: var(--er-text-muted); font-size: .84rem; }
+.point-count { color: var(--er-text-muted); font-size: .8em; font-weight: 650; }
+.active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: start; }
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--er-primary-soft);
+  color: var(--er-primary-strong);
+  font-size: .78rem;
+  font-weight: 800;
+  text-align: start;
+  cursor: pointer;
+}
+.filter-chip span { overflow-wrap: anywhere; }
+.filter-chip .v-icon { flex-shrink: 0; }
+.filter-chip:hover { background: var(--er-bg-soft); }
+.clear-filters, .toolbar-add, .location-back, .vehicle-pagination .v-btn, .dialog-state .v-btn { min-height: 44px; max-width: 100%; border-radius: 999px; }
+.clear-filters { padding-inline: 10px; font-size: .78rem; }
+.toolbar-add :deep(.v-btn__content), .dialog-state :deep(.v-btn__content) { white-space: normal; }
+.selected-location { display: grid; flex: 1 1 100%; gap: 8px; min-width: 0; }
+.location-back { justify-self: start; padding-inline: 8px 14px; color: var(--er-primary-strong); }
+.location-summary {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  padding: 16px;
+  border-radius: var(--er-radius-lg);
+  background: var(--er-night);
+  color: var(--er-night-text);
+}
+.location-summary h1 { font-size: clamp(1.35rem, 3vw, 1.85rem); line-height: 1.2; font-weight: 800; }
+.location-address { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--er-night-muted); font-size: .83rem; }
+.location-address > .v-icon { flex: none; color: var(--er-primary); }
+.map-page :deep(.address-navigation__trigger) { min-height: 44px; }
+.location-summary p { color: var(--er-night-muted); font-size: .8rem; }
+.location-profile { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--er-night-text); font-size: .86rem; font-weight: 800; text-decoration: none; }
+.location-profile:hover { text-decoration: underline; text-underline-offset: 3px; }
+.location-profile .v-icon { color: var(--er-primary); }
+
+.is-list { grid-template-columns: minmax(0, 1fr); background: var(--er-bg); }
+.is-list .browse-controls {
+  grid-template: 'view search filters sort' auto / auto minmax(0, 1fr) max-content minmax(165px, 220px);
+  width: 100%;
+  max-width: var(--catalog-width);
+  margin-inline: auto;
+  padding-inline: var(--catalog-gutter);
+  border-inline-end: 0;
+  background: var(--er-bg);
+}
+.is-list .map-workspace { border: 0; background: var(--er-bg); }
+.is-list .results-content { max-width: var(--catalog-width); margin-inline: auto; padding: 20px var(--catalog-gutter) 32px; }
+.vehicle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: clamp(12px, 1.65vw, 24px); }
+.vehicle-grid--compact { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.vehicle-pagination { display: flex; justify-content: center; align-items: center; gap: 12px; padding-block: 4px; }
+.vehicle-pagination__info { color: var(--er-text-muted); font-size: .875rem; }
+@media (min-width: 1280px) {
+  .list-catalog .vehicle-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.browse-layout.is-mobile { grid-template-columns: minmax(0, 1fr); }
+.is-mobile .browse-controls {
+  grid-template: 'view search' auto 'filters sort' auto / max-content minmax(0, 1fr);
+  gap: 6px 8px;
+  padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+  border-inline-end: 0;
+}
+.is-mobile .browse-search input, .is-mobile .workspace-sort select { font-size: 1rem; }
+.is-mobile .workspace-sort select { font-size: .95rem; }
+.is-mobile .browse-view :deep(button) { padding-inline: 8px; }
+.is-mobile .map-workspace { border-inline-end: 0; padding-block-end: env(safe-area-inset-bottom); }
+.is-mobile .results-content { padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+.is-mobile[data-sheet] {
+  --sheet-peek: calc(56px + env(safe-area-inset-bottom));
+  grid-template-rows: auto minmax(0, 1fr) minmax(var(--sheet-peek), 1fr);
+}
+.is-mobile[data-sheet='collapsed'] { grid-template-rows: auto minmax(0, 1fr) minmax(0, var(--sheet-peek)); }
+.is-mobile[data-sheet] .map-viewport { grid-area: 2 / 1; }
+.is-mobile[data-sheet] .map-workspace {
+  z-index: 1;
+  grid-area: 3 / 1;
+  border-radius: var(--er-radius-lg) var(--er-radius-lg) 0 0;
+  box-shadow: var(--er-shadow-lg);
+}
+.is-mobile[data-sheet='expanded'] .map-workspace { grid-row: 2 / 4; }
+.is-mobile[data-sheet] .results-content { padding-top: 8px; }
+.sheet-header {
+  display: grid;
+  flex: none;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px;
+  min-height: 56px;
+  padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+}
+.sheet-step { border-radius: 50%; }
+.sheet-step:disabled { opacity: .35; cursor: default; }
+.sheet-handle {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 6px;
+  border-radius: var(--er-radius-sm);
+  color: var(--er-text);
+  font-size: .8rem;
+  font-weight: 800;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.sheet-handle:active { cursor: grabbing; }
+.sheet-grip { width: 38px; height: 4px; border-radius: 99px; background: var(--er-stroke-strong); }
+.sheet-title { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-mobile .map-actions { flex-direction: row; inset-inline-end: calc(108px + env(safe-area-inset-right)); inset-block-end: 20px; }
+.is-mobile :deep(.leaflet-control-zoom) { display: flex; margin: 0 max(8px, env(safe-area-inset-right)) 4px 0 !important; }
+.is-mobile :deep(.leaflet-control-zoom-in) { border-block-end: 0; border-inline-end: 1px solid var(--er-stroke); }
+@media (max-width: 430px) {
+  .is-mobile .browse-view :deep(.v-icon) { display: none; }
+  .is-mobile .browse-search { padding-inline-start: 9px; gap: 5px; }
+  .is-mobile .toolbar-filter { justify-self: stretch; }
+}
+@media (min-width: 660px) and (max-height: 500px) {
+  .is-mobile .browse-controls { grid-template: 'view search filters sort' auto / auto minmax(0, 1fr) max-content minmax(0, 180px); }
 }
 @media (prefers-reduced-motion: reduce) { .map-page :deep(*) { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; } }
+
+.reservation-summary { display: grid; gap: 10px; padding: 20px; border-radius: 18px; background: var(--er-primary-soft); border: 1px solid var(--er-stroke); color: var(--er-text); font-size: .875rem; }
+.reservation-summary > :last-child { border-top: 1px solid var(--er-stroke); padding-top: 12px; font-size: 1.15rem; font-weight: 800; }
 
 .rental-dialog__card :deep(.v-card-title) { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
 .rental-dialog__card :deep(.v-card-title .v-chip) { flex: 0 0 auto; }
 .rental-dialog__card :deep(.v-card-actions) { border-top: 1px solid var(--er-stroke); background: var(--er-panel-soft); }
-.rental-dialog__card :deep(.v-card-actions .v-btn) { border-radius: 999px; }
+.rental-dialog__card :deep(.v-card-actions .v-btn) { min-height: 44px; border-radius: 999px; }
 .rental-dialog__card :deep(.v-card-actions .v-spacer) { min-width: 0; }
 .rental-dialog__card :deep(.v-card--variant-outlined) { border: 1px solid var(--er-stroke); border-radius: 18px; background: var(--er-surface-strong); box-shadow: none; }
 .rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 18px !important; }
@@ -2370,14 +2639,15 @@
 .rental-calendar :deep(.v-date-picker-month__day) { width: auto; min-width: 0; }
 @media (max-width: 599px) {
  .rental-dialog__card :deep(.v-card-actions) { gap: 8px; }
- .rental-dialog__card :deep(.v-card-actions .v-btn) { font-size: .75rem; min-height: 40px; flex: 1 1 auto; }
+ .rental-dialog__card :deep(.v-card-actions .v-btn) { font-size: .75rem; flex: 1 1 auto; }
  .rental-dialog__card :deep(.v-card-actions .v-spacer) { display: none; }
  .rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 14px !important; }
  .rental-calendar :deep(.v-date-picker-month__day .v-btn) { width: 32px; height: 32px; }
 }
 
-.provider-panel :deep(.v-form:not(.mb-5)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
-.provider-panel :deep(.v-form:not(.mb-5) > .v-btn) { grid-column: 1 / -1; }
+.provider-panel :deep(.v-form) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
+.provider-photos, .provider-panel :deep(.v-form > .v-btn) { grid-column: 1 / -1; }
+.provider-panel :deep(.v-form > .v-btn) { min-height: 44px; }
 .provider-panel :deep(.v-input) { min-width: 0; }
-@media (max-width: 699px) { .provider-panel :deep(.v-form:not(.mb-5)) { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 699px) { .provider-panel :deep(.v-form) { grid-template-columns: minmax(0, 1fr); } }
 </style>

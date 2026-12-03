@@ -25,6 +25,7 @@
 
 <style scoped>
 .licence-options { display: flex; flex-wrap: wrap; gap: 6px; }
-button { min-width: 38px; min-height: 36px; padding: 4px 9px; border: 1px solid var(--er-stroke); border-radius: 12px; color: var(--er-text); font-size: .78rem; cursor: pointer; }
+button { min-width: 44px; min-height: 44px; padding: 4px 11px; border: 1px solid var(--er-stroke); border-radius: 999px; color: var(--er-text); font-size: .8rem; cursor: pointer; }
+button:hover { background: var(--er-bg-soft); }
 button[aria-pressed='true'] { border-color: var(--er-primary-strong); background: var(--er-primary-soft); color: var(--er-primary-strong); font-weight: 700; }
 </style>
