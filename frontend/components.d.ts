@@ -20,6 +20,7 @@ declare module 'vue' {
     DrivingLicenceSelect: typeof import('./src/components/DrivingLicenceSelect.vue')['default']
     HomePage: typeof import('./src/components/HomePage.vue')['default']
     LoadingScreen: typeof import('./src/components/LoadingScreen.vue')['default']
+    MapPreferences: typeof import('./src/components/MapPreferences.vue')['default']
     MapViewSwitch: typeof import('./src/components/MapViewSwitch.vue')['default']
     PasswordRecovery: typeof import('./src/components/PasswordRecovery.vue')['default']
     RentalFilterGroups: typeof import('./src/components/RentalFilterGroups.vue')['default']
