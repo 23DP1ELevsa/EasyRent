@@ -1,4 +1,5 @@
 // UI regression checks with isolated API fixtures; no requests reach a real backend.
+// Set CATALOG_FAVORITES=1 to run only the favorites scenario.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -92,6 +93,9 @@ const recovery = { requestLimit: false, invalidLink: false }
 const verification = { resendStatus: 202, confirmCode: 'invalid_verification_link', active: false, autoPersona: null, resetRequired: false }
 const googleIdentity = { vards: 'Anna', uzvards: 'Ozola', epasts: 'anna@example.com' }
 const providerRole = 'pakalpojumu_sniedzejs'
+const savedVehicles = new Set()
+let favoriteWrites = 0
+let rejectFavorite = false
 const adminQueries = []
 const adminUser = { persona_id: 18, vards: 'QA', uzvards: 'User', epasts: 'qa@example.test',
   loma: 'klients', verified_at: '2026-11-01T12:00:00Z', created_at: '2026-11-01T12:00:00Z', active_restrictions: 0 }
@@ -454,6 +458,16 @@ socket.addEventListener('message', async event => {
         responseHeaders.push({ name: 'Access-Control-Allow-Origin', value: '*' })
       } else if (url.pathname === '/sanctum/csrf-cookie') {
         responseCode = 204
+      } else if (url.pathname === '/api/favorites') {
+        result = url.searchParams.has('page')
+          ? { data: vehicles.filter(v => savedVehicles.has(v.transportlidzeklis_id)), total: savedVehicles.size, last_page: 1 }
+          : [...savedVehicles]
+      } else if (url.pathname.startsWith('/api/favorites/')) {
+        favoriteWrites++
+        const id = Number(url.pathname.split('/').pop())
+        if (rejectFavorite) responseCode = 500
+        else if (request.method === 'PUT') savedVehicles.add(id)
+        else savedVehicles.delete(id)
       } else if (url.pathname === '/api/transport/veidi') {
         result = types
       } else if (url.pathname === '/api/transport') {
@@ -501,6 +515,64 @@ async function waitFor (expression, label = expression) {
   }
   throw new Error(`Timed out: ${label}`)
 }
+async function checkFavorites () {
+  const button = '.favorite-button'
+  const saved = '.favorite-button[aria-pressed=true]'
+  await click('.point-row__select')
+  await click(button)
+  await waitFor('location.pathname === "/auth"')
+  assert.equal(favoriteWrites, 0)
+  signIn.persona = signedInPersona('klients', true)
+  await evaluate('localStorage.setItem("token", "favorites-client")')
+  await send('Page.navigate', { url: base + '/map' })
+  await waitFor('!!document.querySelector(".point-row__select")')
+  await click('.point-row__select')
+  await waitFor('!!document.querySelector(".favorite-button:enabled")')
+  await evaluate('document.querySelector(".favorite-button").click(); document.querySelector(".favorite-button").click()')
+  await waitFor('!!document.querySelector(".favorite-button[aria-pressed=true]")')
+  await delay(350)
+  assert.equal(favoriteWrites, 1)
+  assert.equal(await evaluate('!!document.querySelector(".rental-dialog.v-overlay--active")'), false)
+  await click('.rental-vehicle__actions .v-btn:first-child')
+  await waitFor('!!document.querySelector(".rental-dialog .favorite-button[aria-pressed=true]")')
+  const box = await bounds('.rental-dialog .rental-panel-card')
+  assert.ok(Math.abs(box.x + box.width / 2 - 720) < 3)
+  rejectFavorite = true
+  await click('.rental-dialog ' + button)
+  await waitFor('document.querySelectorAll(".favorite-button[aria-pressed=true]").length === 2')
+  rejectFavorite = false
+  await click('.rental-dialog .rental-panel-header button')
+  await click('.map-view-switch [data-view="list"]')
+  await waitFor('!!document.querySelector(".list-catalog .favorite-button[aria-pressed=true]")')
+  const vehicle = vehicles.find(item => savedVehicles.has(item.transportlidzeklis_id))
+  await send('Page.navigate', { url: base + '/company/' + vehicle.sniedzejs_id })
+  await waitFor('!!document.querySelector(".vehicle-card__actions .favorite-button[aria-pressed=true]")')
+  await click('.profile-menu-btn')
+  await evaluate(`[...document.querySelectorAll('.v-list-item')].find(item => item.textContent.includes('Favorites')).click()`)
+  await waitFor('!!document.querySelector(".favorites-grid .rental-vehicle")')
+  await click('.favorites-grid .rental-vehicle__actions .v-btn:last-child')
+  await waitFor('!!document.querySelector(".reservation-period-fields")')
+  await send('Page.navigate', { url: base + '/profile?section=favorites' })
+  await waitFor('!!document.querySelector(".favorites-grid .favorite-button[aria-pressed=true]")')
+  await click('.profile-hero__logout')
+  await waitFor('!localStorage.getItem("user")')
+  assert.equal(savedVehicles.size, 1)
+  signIn.persona = signedInPersona('klients', true)
+  await evaluate('localStorage.setItem("token", "new-session")')
+  await evaluate('localStorage.setItem("theme-mode", "dark")')
+  await resize(390, 844)
+  await send('Page.navigate', { url: base + '/profile?section=favorites' })
+  await waitFor('!!document.querySelector(".favorites-grid .favorite-button[aria-pressed=true]")')
+  assert.equal(await evaluate('document.documentElement.dataset.theme'), 'dark')
+  assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await click('.favorites-grid .rental-vehicle__actions .v-btn:first-child')
+  await waitFor('!!document.querySelector(".rental-dialog--fullscreen")')
+  await click('.rental-dialog ' + saved)
+  await waitFor(`!!document.querySelector('.favorites a[href="/map"]')`)
+  assert.equal(savedVehicles.size, 0)
+  console.log('PASS favorites: guest, duplicate clicks, synchronized details, rollback, profile, mobile dark theme and removal')
+}
+
 async function click (selector) {
   assert.ok(await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`), `Missing ${selector}`)
   await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`)
@@ -615,6 +687,19 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
+  if (process.env.CATALOG_FAVORITES === '1') {
+    await checkFavorites()
+    assert.deepEqual(failures, [])
+  } else {
+    await checkCatalog()
+  }
+} finally {
+  socket.close()
+  await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {})
+  if (browser) browser.kill()
+}
+
+async function checkCatalog () {
   const search = '.browse-search input'
   assert.ok(await evaluate('!document.querySelector(".utility-bar")'))
   const switchToMap = '.map-view-switch [data-view="map"]'
@@ -1790,10 +1875,4 @@ try {
   assert.equal(failures.length, 0, JSON.stringify(failures))
   console.log('PASS: email registration, automatic sign-in, cross-browser recovery, active-session protection, resend, LV/RU/EN and responsive layout.')
   console.log(`Screenshots: ${artifacts}`)
-} finally {
-  socket.close()
-  await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {})
-  if (browser) {
-    browser.kill()
-  }
 }

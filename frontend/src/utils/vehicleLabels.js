@@ -61,5 +61,21 @@ export function useVehicleLabels () {
     return ''
   }
 
-  return { attributeLabel, attributeOptions, typeLabel, licenceLabel, licenceOptions, listingNotice }
+  function buildVehicleDetails (vehicle) {
+    return [
+      { label: t('map.vehicleFields.gearbox'), value: attributeLabel(normalizeVehicleField(vehicle?.atrumkarba)), isRegistration: false },
+      { label: t('map.vehicleFields.fuel'), value: attributeLabel(normalizeVehicleField(vehicle?.degvielas_veids)), isRegistration: false },
+      { label: t('map.vehicleFields.registrationNumber'), value: normalizeVehicleField(vehicle?.registracijas_numurs), isRegistration: true },
+    ].filter(detail => detail.value)
+  }
+
+  return { buildVehicleDetails, attributeLabel, attributeOptions, typeLabel, licenceLabel, licenceOptions, listingNotice }
+}
+
+export function normalizeVehicleField (value) {
+  if (value === null || value === undefined) {
+    return ''
+  }
+  const normalized = String(value).trim()
+  return normalized && normalized !== '-' ? normalized : ''
 }

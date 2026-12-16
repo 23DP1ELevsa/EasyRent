@@ -8,6 +8,13 @@
             <h1 class="profile-name">{{ profileName }}</h1>
             <p v-if="profileEmail" class="profile-email">{{ profileEmail }}</p>
           </div>
+          <v-btn
+            v-if="isClient && showReservationsSection"
+            :prepend-icon="route.query.section === 'favorites' ? 'mdi-account-outline' : 'mdi-heart-outline'"
+            rounded="pill"
+            :to="{ query: route.query.section === 'favorites' ? {} : { section: 'favorites' } }"
+            variant="tonal"
+          >{{ route.query.section === 'favorites' ? t('app.auth.profile') : t('favorites.title') }}</v-btn>
           <v-btn class="profile-hero__logout" rounded="pill" variant="outlined" @click="logout">
             <v-icon size="18" start>mdi-logout</v-icon>
             {{ copy.actions.logout }}
@@ -30,7 +37,12 @@
       </v-container>
     </section>
     <v-container class="profile-shell profile-content">
-      <div class="profile-layout" :class="{ 'profile-layout--setup': profileIncomplete || rolePending }">
+      <BookingFlow v-if="isClient && showReservationsSection" ref="bookingFlow" @finished="loadReservations(currentClientId)" />
+      <FavoritesSection
+        v-if="isClient && showReservationsSection && route.query.section === 'favorites'"
+        @reserve="bookingFlow.open($event)"
+      />
+      <div v-else class="profile-layout" :class="{ 'profile-layout--setup': profileIncomplete || rolePending }">
         <v-alert
           v-if="profileIncomplete || rolePending"
           class="profile-setup-notice"
@@ -591,7 +603,6 @@
               </div>
             </template>
 
-            <BookingFlow v-if="isClient" ref="bookingFlow" @finished="loadReservations(currentClientId)" />
 
           </v-card-text>
         </v-card>
@@ -604,6 +615,7 @@
   import { computed, onMounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
+  import FavoritesSection from '@/components/FavoritesSection.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
   import PasswordField from '@/components/PasswordField.vue'

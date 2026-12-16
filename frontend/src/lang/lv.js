@@ -1,4 +1,16 @@
 export default {
+  favorites: {
+    title: 'Izlase',
+    add: 'Pievienot izlasei',
+    remove: 'Noņemt no izlases',
+    added: 'Pievienots izlasei',
+    removed: 'Noņemts no izlases',
+    empty: 'Jūsu izlase pašlaik ir tukša.',
+    hint: 'Nospiediet sirsniņu, lai saglabātu transportlīdzekli.',
+    browse: 'Apskatīt transportlīdzekļus',
+    error: 'Neizdevās atjaunināt izlasi.',
+    retry: 'Mēģināt vēlreiz',
+  },
   common: {
     cancel: 'Atcelt', continue: 'Turpināt', required: 'Šis lauks ir obligāts.', networkError: 'Neizdevās sazināties ar EasyRent. Mēģiniet vēlreiz.',
     logoutError: 'Neizdevās izrakstīties. Mēģiniet vēlreiz.', retryLater: 'Pārāk daudz mēģinājumu. Lūdzu, uzgaidiet un mēģiniet vēlreiz.',

@@ -237,6 +237,63 @@ class VehicleListingTest extends TestCase
         $this->assertDatabaseHas('rezervacija', ['rezervacija_id' => $reservationId, 'transportlidzeklis_id' => $id]);
     }
 
+    public function test_favorites_are_private_persistent_idempotent_and_cascade_on_deletion(): void
+    {
+        $client = $this->account('klients');
+        $other = $this->account('klients');
+        $id = $this->legacy()->getKey();
+        $url = "/api/favorites/$id";
+        $this->api(null, 'GET', '/api/favorites')->assertUnauthorized();
+        $this->api(null, 'PUT', $url)->assertUnauthorized();
+        $this->api($this->owner, 'PUT', $url)->assertForbidden();
+        $this->api($client, 'PUT', $url)->assertNoContent();
+        $this->api($client, 'PUT', $url)->assertNoContent();
+        $this->assertDatabaseCount('izlase', 1);
+        $this->api($other, 'DELETE', $url)->assertNoContent();
+        $this->api($other, 'GET', '/api/favorites?page=1')->assertJsonPath('total', 0);
+        $client->tokens()->delete();
+        $this->api($client, 'GET', '/api/favorites')->assertExactJson([$id]);
+        $this->api($client, 'DELETE', $url)->assertNoContent();
+        $this->assertDatabaseCount('izlase', 0);
+        $this->api($client, 'PUT', $url)->assertNoContent();
+        $this->api($other, 'PUT', $url)->assertNoContent();
+        $other->klients->delete();
+        $this->assertDatabaseCount('izlase', 1);
+        $this->api($this->owner, 'DELETE', "/api/transport/$id")->assertSuccessful();
+        $this->assertDatabaseCount('izlase', 0);
+    }
+
+    public function test_favorites_follow_catalog_visibility_and_current_prices(): void
+    {
+        $client = $this->account('klients');
+        $vehicle = $this->legacy();
+        $url = '/api/favorites/'.$vehicle->getKey();
+        $this->api($client, 'PUT', $url)->assertNoContent();
+        $vehicle->forceFill(['moderation_hidden_at' => now()])->save();
+        $this->api($client, 'GET', '/api/favorites')->assertExactJson([]);
+        $this->api($client, 'PUT', $url)->assertNotFound();
+        $vehicle->forceFill(['moderation_hidden_at' => null, 'statuss' => 'neaktivs', 'dienas_nomas_cena' => 42])->save();
+        $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonPath('data.0.dienas_nomas_cena', '42.00');
+        $this->api($this->account('administrators'), 'POST', '/api/admin/users/'.$this->owner->getKey().'/restrictions', [
+            'veids' => LietotajaIerobezojums::BLOCK, 'duration' => 'indefinite', 'iemesls' => 'Restriction',
+        ])->assertCreated();
+        $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonPath('total', 0);
+        $this->assertDatabaseCount('izlase', 1);
+    }
+
+    public function test_favorites_paginate_and_exclude_archived_listings(): void
+    {
+        $client = $this->account('klients');
+        for ($i = 0; $i < 13; $i++) {
+            $vehicle = $this->legacy();
+            $this->api($client, 'PUT', '/api/favorites/'.$vehicle->getKey())->assertNoContent();
+        }
+        $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonCount(12, 'data')->assertJsonPath('total', 13);
+        $this->api($client, 'GET', '/api/favorites?page=2')->assertJsonCount(1, 'data');
+        $vehicle->forceFill(['archived_at' => now()])->save();
+        $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonPath('last_page', 1)->assertJsonPath('total', 12);
+    }
+
     private function payload(array $overrides = []): array
     {
         return $overrides + [

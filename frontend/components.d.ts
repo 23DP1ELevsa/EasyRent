@@ -23,6 +23,8 @@ declare module 'vue' {
     DiscardChanges: typeof import('./src/components/DiscardChanges.vue')['default']
     DrivingLicenceFilters: typeof import('./src/components/DrivingLicenceFilters.vue')['default']
     DrivingLicenceSelect: typeof import('./src/components/DrivingLicenceSelect.vue')['default']
+    FavoriteButton: typeof import('./src/components/FavoriteButton.vue')['default']
+    FavoritesSection: typeof import('./src/components/FavoritesSection.vue')['default']
     HomePage: typeof import('./src/components/HomePage.vue')['default']
     LoadingScreen: typeof import('./src/components/LoadingScreen.vue')['default']
     MapViewSwitch: typeof import('./src/components/MapViewSwitch.vue')['default']

@@ -228,6 +228,7 @@
                   </span>
                 </div>
                 <div class="vehicle-card__actions">
+                  <FavoriteButton :id="vehicle.transportlidzeklis_id" />
                   <v-chip
                     :color="isVehicleAvailable(vehicle) ? 'success' : 'error'"
                     size="small"
@@ -469,6 +470,7 @@ import DrivingLicenceFilters from '@/components/DrivingLicenceFilters.vue'
 import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
 import RentalPricingFields from '@/components/RentalPricingFields.vue'
 import RentalRates from '@/components/RentalRates.vue'
+import FavoriteButton from '@/components/FavoriteButton.vue'
 import ReportButton from '@/components/ReportButton.vue'
 import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
 import VehiclePhotos from '@/components/VehiclePhotos.vue'

@@ -1,4 +1,16 @@
 export default {
+  favorites: {
+    title: 'Favorites',
+    add: 'Add to favorites',
+    remove: 'Remove from favorites',
+    added: 'Added to favorites',
+    removed: 'Removed from favorites',
+    empty: 'Your favorites are empty',
+    hint: 'Tap the heart to save a vehicle here.',
+    browse: 'Explore vehicles',
+    error: 'Could not update favorites.',
+    retry: 'Retry',
+  },
   common: {
     cancel: 'Cancel', continue: 'Continue', required: 'This field is required.', networkError: 'Could not reach EasyRent. Please try again.',
     logoutError: 'Could not sign out. Please try again.', retryLater: 'Too many attempts. Please wait and try again.',

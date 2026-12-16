@@ -38,6 +38,7 @@
                 <v-list>
                   <v-list-item v-if="user.loma === 'administrators'" prepend-icon="mdi-shield-account-outline" :title="t('admin.administration')" :to="ADMIN_ROUTE" />
                   <v-list-item prepend-icon="mdi-account-circle-outline" :title="t('app.auth.profile')" @click="goProfile" />
+                  <v-list-item v-if="user.loma === 'klients' && !profileLocked" prepend-icon="mdi-heart-outline" :title="t('favorites.title')" @click="navigateTo(favoritesRoute)" />
                   <v-list-item prepend-icon="mdi-logout" :title="t('app.auth.logout')" @click="logout" />
                 </v-list>
               </v-menu>
@@ -110,6 +111,7 @@
             @click="drawer = false"
           />
           <v-list-item :active="route.path === PROFILE_ROUTE" prepend-icon="mdi-account-circle-outline" :title="t('app.auth.profile')" @click="goProfileFromDrawer" />
+          <v-list-item v-if="user.loma === 'klients' && !profileLocked" prepend-icon="mdi-heart-outline" :title="t('favorites.title')" @click="closeDrawerAndRun(() => navigateTo(favoritesRoute))" />
           <v-list-item prepend-icon="mdi-logout" :title="t('app.auth.logout')" @click="logout" />
         </template>
         <v-list-item v-else-if="!profileLocked" :href="AUTH_ROUTE" prepend-icon="mdi-login" :title="t('app.auth.loginRegister')" />
@@ -145,6 +147,7 @@
   import LoadingScreen from '@/components/LoadingScreen.vue'
   import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
   import { clearAuthSession, getStoredUser, googlePending, logoutRequest, syncCurrentUser } from '@/services/auth'
+  import { syncFavorites } from '@/stores/favorites'
   import { useLoading } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
@@ -176,6 +179,8 @@
     if (route.path === MAP_ROUTE && !event.defaultPrevented) drawer.value = false
   }
   const user = ref(null)
+  watch(user, syncFavorites, { immediate: true, flush: 'sync' })
+  const favoritesRoute = { path: PROFILE_ROUTE, query: { section: 'favorites' } }
   const profileLocked = computed(() => user.value?.profile_completed === false || googlePending.value?.purpose === 'role')
   const themeMode = ref('light')
   const themeModeClass = computed(() => `theme-${themeMode.value}`)

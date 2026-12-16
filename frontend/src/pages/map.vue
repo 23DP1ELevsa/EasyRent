@@ -647,12 +647,12 @@
   import { formatPublicAddress, toValidCoordinate } from '@/utils/addressNavigation'
   import { activeRentalFilters, countActiveRentalFilters, createRentalFilters, filterRentalPoints, hasValidPriceRange, pointsInMapBounds, sortRentalVehicles } from '@/utils/rentalFilters'
   import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
-  import { useVehicleLabels } from '@/utils/vehicleLabels'
+  import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import 'leaflet/dist/leaflet.css'
 
   const router = useRouter()
   const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
-  const { attributeLabel, attributeOptions, typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
+  const { buildVehicleDetails, attributeLabel, attributeOptions, typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
   const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
   const copy = computed(() => t('map'))
   const intlLocale = computed(() => getIntlLocale())
@@ -868,12 +868,6 @@
   const publicGearboxOptions = computed(() => buildVehicleAttributeOptions(transportItems.value, 'atrumkarba'))
   const publicFuelOptions = computed(() => buildVehicleAttributeOptions(transportItems.value, 'degvielas_veids'))
 
-  function normalizeVehicleField (value) {
-    if (value === null || value === undefined) return ''
-    const normalized = String(value).trim()
-    return normalized && normalized !== '-' ? normalized : ''
-  }
-
   function buildVehicleAttributeOptions (vehicles, fieldName) {
     const map = new Map()
     for (const vehicle of vehicles) {
@@ -882,14 +876,6 @@
       map.set(value, { title: attributeLabel(value), value })
     }
     return Array.from(map.values())
-  }
-
-  function buildVehicleDetails (vehicle) {
-    return [
-      { label: copy.value.vehicleFields.gearbox, value: attributeLabel(normalizeVehicleField(vehicle?.atrumkarba)), isRegistration: false },
-      { label: copy.value.vehicleFields.fuel, value: attributeLabel(normalizeVehicleField(vehicle?.degvielas_veids)), isRegistration: false },
-      { label: copy.value.vehicleFields.registrationNumber, value: normalizeVehicleField(vehicle?.registracijas_numurs), isRegistration: true },
-    ].filter(detail => detail.value)
   }
 
   // Pārvērš API transporta sarakstu kompāniju punktos kartei/sarakstam.

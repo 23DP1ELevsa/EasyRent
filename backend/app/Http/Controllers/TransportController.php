@@ -27,9 +27,7 @@ class TransportController extends Controller
             'licence_categories.*' => ['required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
         ], DrivingLicence::messages('licence_categories.*'))['licence_categories'] ?? [];
 
-        $query = Transportlidzeklis::listed()->withPhotoSummary()->with(['sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()])
-            ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
-            ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()]);
+        $query = $this->catalog();
         
         // Filtri
         if ($request->has('veids_id')) {
@@ -53,6 +51,60 @@ class TransportController extends Controller
 
         return response()->json($query->get()->each($this->exposePublicVehicle(...)))
             ->header('Cache-Control', 'no-store');
+    }
+
+    private function catalog()
+    {
+        return Transportlidzeklis::listed()->withPhotoSummary()->with(['sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()])
+            ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
+            ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()]);
+    }
+
+    private function clientId(Request $request): int
+    {
+        $user = $request->user();
+        abort_unless($user->loma === 'klients' && $user->klients, 403);
+
+        return $user->klients->getKey();
+    }
+
+    public function favorites(Request $request)
+    {
+        $client = $this->clientId($request);
+        $request->validate(['page' => 'sometimes|integer|min:1|max:1000000']);
+        $saved = DB::table('izlase')->select('transportlidzeklis_id')->where('klients_id', $client);
+
+        if (!$request->has('page')) {
+            $result = Transportlidzeklis::listed()->whereIn('transportlidzeklis_id', $saved)->pluck('transportlidzeklis_id');
+        } else {
+            $result = $this->catalog()->whereIn('transportlidzeklis_id', $saved)
+                ->orderByDesc('transportlidzeklis_id')->paginate(12);
+            $result->getCollection()->each($this->exposePublicVehicle(...));
+        }
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function addFavorite(Request $request, int $id)
+    {
+        $client = $this->clientId($request);
+        DB::transaction(function () use ($client, $id) {
+            Transportlidzeklis::listed()->lockForUpdate()->findOrFail($id);
+            DB::table('izlase')->upsert(
+                [['klients_id' => $client, 'transportlidzeklis_id' => $id]],
+                ['klients_id', 'transportlidzeklis_id'], ['transportlidzeklis_id']
+            );
+        }, 3);
+
+        return response()->noContent();
+    }
+
+    public function removeFavorite(Request $request, int $id)
+    {
+        DB::table('izlase')->where('klients_id', $this->clientId($request))
+            ->where('transportlidzeklis_id', $id)->delete();
+
+        return response()->noContent();
     }
 
     public function show($id)

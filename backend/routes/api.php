@@ -45,6 +45,10 @@ Route::middleware(RequireCompletedProfile::class)->group(function () {
 });
 
 Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedEmail::class, RequireCompletedProfile::class])->group(function () {
+    Route::get('/favorites', [TransportController::class, 'favorites']);
+    Route::put('/favorites/{id}', [TransportController::class, 'addFavorite'])->whereNumber('id');
+    Route::delete('/favorites/{id}', [TransportController::class, 'removeFavorite'])->whereNumber('id');
+
     Route::prefix('transport')->group(function () {
         Route::post('/', [TransportController::class, 'store']);
         Route::put('/{id}', [TransportController::class, 'update']);

@@ -2,9 +2,10 @@
   <article class="rental-vehicle" :class="{ 'rental-vehicle--compact': compact, 'is-inactive': vehicle.statuss === 'neaktivs' }">
     <div class="rental-vehicle__visual">
       <VehicleListingPhoto :vehicle="vehicle" />
+      <FavoriteButton class="rental-vehicle__favorite" :id="vehicle.transportlidzeklis_id" />
       <span class="rental-vehicle__status" :class="{ 'is-available': available }"><span aria-hidden="true" />{{ available ? t('map.available') : vehicle.statuss === 'neaktivs' ? t('map.inactive') : t('map.busy') }}</span>
       <button
-        v-if="Number(vehicle.atsauksmju_skaits) > 0"
+        v-if="showReviews && Number(vehicle.atsauksmju_skaits) > 0"
         :aria-label="t('map.reviews')"
         class="rental-vehicle__rating"
         type="button"
@@ -56,6 +57,7 @@
 
 <script setup>
   import { computed } from 'vue'
+  import FavoriteButton from './FavoriteButton.vue'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
   import { useLocale } from '@/stores/locale'
@@ -71,6 +73,7 @@
     canEdit: Boolean,
     compact: Boolean,
     showDetails: { type: Boolean, default: true },
+    showReviews: { type: Boolean, default: true },
     showLocation: { type: Boolean, default: true },
   })
   defineEmits(['details', 'reviews', 'reserve', 'edit', 'select-provider'])
@@ -86,7 +89,8 @@
 .rental-vehicle__visual { --vehicle-photo-ratio: 16 / 10; position: relative; }
 .rental-vehicle--compact .rental-vehicle__visual { --vehicle-photo-height: clamp(150px, 42vw, 190px); }
 .rental-vehicle__notice { color: rgb(var(--v-theme-warning)); font-size: .75rem; }
-.rental-vehicle__status { position: absolute; display: flex; align-items: center; gap: 6px; top: 14px; left: 14px; max-width: calc(100% - 28px); padding: 7px 10px; border: 1px solid var(--er-stroke); border-radius: 999px; background: var(--er-surface); color: var(--er-text-muted); font-size: .7rem; font-weight: 800; box-shadow: var(--er-shadow-sm); }
+.rental-vehicle__favorite { position: absolute; right: 12px; top: 10px; }
+.rental-vehicle__status { position: absolute; display: flex; align-items: center; gap: 6px; top: 14px; left: 14px; max-width: calc(100% - 78px); padding: 7px 10px; border: 1px solid var(--er-stroke); border-radius: 999px; background: var(--er-surface); color: var(--er-text-muted); font-size: .7rem; font-weight: 800; box-shadow: var(--er-shadow-sm); }
 .rental-vehicle__status > span { width: 6px; height: 6px; border-radius: 50%; background: currentcolor; }
 .rental-vehicle__status.is-available { color: var(--er-primary-strong); }
 .rental-vehicle__body { display: flex; flex: 1; flex-direction: column; gap: 10px; padding: 16px; }
