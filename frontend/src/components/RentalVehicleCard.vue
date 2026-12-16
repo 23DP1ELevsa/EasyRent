@@ -19,7 +19,7 @@
           <div v-if="vehicle.veids?.nosaukums" class="rental-vehicle__type">{{ typeLabel(vehicle.veids.nosaukums) }}</div>
           <h3>{{ vehicle.marka }} {{ vehicle.modelis }}</h3>
         </div>
-        <div class="rental-vehicle__price"><strong>{{ price }}</strong> <span>/ {{ t('map.perDay') }}</span></div>
+        <RentalRates v-if="showDetails" class="rental-vehicle__price" :vehicle="vehicle" />
       </div>
       <div v-if="showLocation && provider" class="rental-vehicle__location">
         <button class="rental-vehicle__provider" type="button" @click="$emit('select-provider')">
@@ -31,13 +31,14 @@
         <span v-for="detail in visibleDetails" :key="detail.label"><v-icon size="17">{{ detail.isRegistration ? 'mdi-card-text-outline' : detail.label === t('map.vehicleFields.gearbox') ? 'mdi-car-shift-pattern' : 'mdi-gas-station-outline' }}</v-icon><span><small>{{ detail.label }}</small>{{ detail.value }}</span></span>
         <span class="rental-vehicle__licence"><v-icon size="17">mdi-card-account-details-outline</v-icon><span><small>{{ t('vehicleLicence.category') }}</small>{{ licenceLabel(vehicle.vaditaja_apliecibas_kategorija) }}</span></span>
       </div>
+      <RentalRates v-if="!showDetails" details :vehicle="vehicle" />
       <p v-if="notice" class="rental-vehicle__notice">{{ notice }}</p>
       <div class="rental-vehicle__actions">
         <v-btn v-if="showDetails" rounded="pill" variant="outlined" @click="$emit('details')">{{ t('map.vehicleDetails') }}</v-btn>
         <v-btn
           v-if="canReserve"
           color="primary"
-          :disabled="!available"
+          :disabled="vehicle.statuss !== 'pieejams'"
           rounded="pill"
           @click="$emit('reserve')"
         >{{ t('map.reserve') }}</v-btn>
@@ -59,6 +60,7 @@
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
   import { useLocale } from '@/stores/locale'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
+  import RentalRates from './RentalRates.vue'
 
   const props = defineProps({
     vehicle: { type: Object, required: true },
@@ -72,11 +74,10 @@
     showLocation: { type: Boolean, default: true },
   })
   defineEmits(['details', 'reviews', 'reserve', 'edit', 'select-provider'])
-  const { t, formatPrice, formatRating } = useLocale()
+  const { t, formatRating } = useLocale()
   const { typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
   const notice = computed(() => props.canEdit ? listingNotice(props.vehicle) : '')
   const visibleDetails = computed(() => props.showDetails ? props.details.filter(detail => !detail.isRegistration).slice(0, 2) : props.details)
-  const price = computed(() => formatPrice(props.vehicle.dienas_nomas_cena))
 </script>
 
 <style scoped>

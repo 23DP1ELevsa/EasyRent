@@ -340,6 +340,7 @@
                 type="warning"
                 variant="tonal"
               >
+                <p v-if="deletionBlock.reason === 'wallet_balance'">{{ t('rental.balance_remaining') }}</p>
                 <template v-if="deletionBlock.blocking_reservations_count">
                   <p>{{ copy.deletion.blockedReservations }}</p>
                   <p class="mt-2">{{ t('profile.deletion.reservationCount', { count: deletionBlock.blocking_reservations_count }) }}</p>
@@ -425,6 +426,7 @@
           </v-card-title>
           <v-divider />
           <v-card-text class="pa-6">
+            <p v-if="isClient && wallet != null" class="mb-3 font-weight-bold">{{ t('rental.balance') }} · {{ formatPrice(wallet) }}</p>
             <v-alert
               v-if="isClient && unpaidReservations.length"
               class="mb-4"
@@ -464,6 +466,7 @@
                         </div>
                         <div class="reservation-card-meta text-caption opacity-70">
                           {{ formatDateTime(item.sakuma_laiks) }} - {{ formatDateTime(item.beigu_laiks) }}
+                          <BookingPrice v-if="item.pricing_snapshot" :paid-until="formatDateTime(item.pricing_snapshot.paid_until)" :pricing="item.pricing_snapshot" />
                         </div>
                         <AddressNavigation v-if="isClient && item.pickup_location" class="reservation-card-meta text-caption" v-bind="item.pickup_location" />
                       </div>
@@ -503,6 +506,7 @@
                         </div>
                         <div class="reservation-card-meta text-caption opacity-70">
                           {{ formatDateTime(item.sakuma_laiks) }} - {{ formatDateTime(item.beigu_laiks) }}
+                          <BookingPrice v-if="item.pricing_snapshot" :paid-until="formatDateTime(item.pricing_snapshot.paid_until)" :pricing="item.pricing_snapshot" />
                         </div>
                       </div>
                       <div class="reservation-card-price">
@@ -571,6 +575,7 @@
                         />
                         <div class="reservation-card-meta text-caption opacity-70">
                           {{ formatDateTime(item.sakuma_laiks) }} - {{ formatDateTime(item.beigu_laiks) }}
+                          <BookingPrice v-if="item.pricing_snapshot" :paid-until="formatDateTime(item.pricing_snapshot.paid_until)" :pricing="item.pricing_snapshot" />
                         </div>
                       </div>
                       <div class="reservation-card-price">
@@ -621,6 +626,7 @@
 
 <script setup>
   import AddressNavigation from '@/components/AddressNavigation.vue'
+  import BookingPrice from '@/components/BookingPrice.vue'
   import ReportButton from '@/components/ReportButton.vue'
   import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
   import { computed, onMounted, ref, watch } from 'vue'
@@ -663,6 +669,7 @@
   const errorText = ref('')
   const successText = ref('')
   const fieldErrors = ref({})
+  const wallet = ref(null)
   const reservations = ref([])
   const reservationsLoading = ref(false)
   const reservationsError = ref('')
@@ -1127,6 +1134,10 @@
         return
       }
       reservations.value = data
+      if (isClient.value) {
+        const balance = await apiFetch('/api/rezervacijas/wallet')
+        wallet.value = balance.ok ? (await balance.json()).balance : null
+      }
     } catch (error) {
       reservationsError.value = copy.value.messages.loadReservationsError
     } finally {

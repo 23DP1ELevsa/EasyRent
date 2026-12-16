@@ -78,7 +78,7 @@ class AccountConcurrencyTest extends TestCase
             DB::transaction(function () use ($link, $worker, $path, $headers) {
                 Persona::lockActiveAccounts((int) $link['id']);
                 $worker->start();
-                $reachedLock = $worker->waitUntil(fn ($type, $lines) => str_contains($lines, "WAITING\n"));
+                $reachedLock = $this->reachedLock($worker);
                 $this->assertTrue($reachedLock, $worker->getErrorOutput().$worker->getOutput());
                 $this->assertTrue($worker->isRunning());
                 $this->postJson($path, $link, $headers)->assertOk()->assertJsonStructure(['token', 'persona']);
@@ -136,6 +136,7 @@ class AccountConcurrencyTest extends TestCase
         $this->patchJson("/api/admin/vehicles/$vehicleId/visibility", ['hidden' => false, 'iemesls' => 'Restored'],
             ['Authorization' => 'Bearer '.$adminToken])->assertOk();
         Auth::forgetGuards();
+        $book = $this->quoted($book, ['Authorization' => 'Bearer '.$clientToken]);
         $bookingId = $this->postJson('/api/rezervacijas', $book, ['Authorization' => 'Bearer '.$clientToken])
             ->assertCreated()->json('rezervacija_id');
         $reason = ['duration' => 'indefinite', 'iemesls' => 'Concurrent restriction'];
@@ -209,6 +210,54 @@ class AccountConcurrencyTest extends TestCase
         $this->assertSame([$ids[2]], $vehicle->photos()->pluck('foto_id')->all());
     }
 
+    #[Group('mysql-race')]
+    public function test_overlapping_clients_and_duplicate_payments_are_serialized(): void
+    {
+        $this->migrateDisposableDatabase();
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+        Mail::fake();
+        $owner = $this->account('pakalpojumu_sniedzejs');
+        $category = TransportliedzieklsVeids::create(['nosaukums' => 'Auto', 'tips' => 'auto']);
+        $vehicle = $owner->pakalpojumuSniedzejs()->create([])->transportlidzekli()->create([
+            'veids_id' => $category->getKey(), 'marka' => 'BMW', 'modelis' => '320d',
+            'dienas_nomas_cena' => 40, 'adrese' => 'Rīga', 'statuss' => 'pieejams',
+            'registracijas_numurs' => 'QA-1',
+        ]);
+        $path = '/api/rezervacijas';
+        foreach ([0, 1] as $i) {
+            $account = $this->account('klients');
+            $clients[$i] = $account->klients()->create([]);
+            $tokens[$i] = $account->createToken('test')->plainTextToken;
+            Auth::forgetGuards();
+            $periods[$i] = $this->quoted([
+                'transportlidzeklis_id' => $vehicle->getKey(),
+                'sakuma_laiks' => today()->addDays(2)->addHours($i)->toISOString(),
+                'beigu_laiks' => today()->addDays(2)->addHours(2 + $i)->toISOString(),
+            ], ['Authorization' => 'Bearer '.$tokens[$i]]);
+        }
+        $this->assertConcurrentRequest(
+            ['method' => 'POST', 'path' => $path, 'token' => $tokens[1], 'body' => $periods[1]],
+            function (Process $worker) use ($owner, $tokens, $periods, $path) {
+                Persona::lockActiveAccounts($owner->getKey());
+                $this->startBlockedRequest($worker);
+                $this->withToken($tokens[0])->postJson($path, $periods[0])->assertCreated();
+            }, 409
+        );
+        $this->assertDatabaseCount('rezervacija', 1);
+        $pay = $path.'/'.$vehicle->rezervacijas()->sole()->getKey().'/pay';
+        \App\Support\Wallet::credit($clients[0]->getKey(), 9000, 'test');
+        $this->assertConcurrentRequest(
+            ['method' => 'POST', 'path' => $pay, 'token' => $tokens[0], 'body' => []],
+            function (Process $worker) use ($owner, $tokens, $pay) {
+                Persona::lockActiveAccounts($owner->getKey());
+                $this->startBlockedRequest($worker);
+                $this->withToken($tokens[0])->postJson($pay)->assertOk();
+            }, 409
+        );
+        $this->assertDatabaseCount('maksajums', 1);
+        $this->assertSame(5000, $clients[0]->fresh()->balance_cents);
+    }
+
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void
     {
         $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key')]);
@@ -221,10 +270,24 @@ class AccountConcurrencyTest extends TestCase
         }
     }
 
+    private function reachedLock(Process $worker): bool
+    {
+        // On Windows isRunning() can read the signal before waitUntil's callback.
+        $deadline = microtime(true) + 10;
+        while ($worker->isRunning() && microtime(true) < $deadline) {
+            if (str_contains($worker->getOutput(), 'WAITING')) {
+                return true;
+            }
+            usleep(10000);
+        }
+
+        return false;
+    }
+
     private function startBlockedRequest(Process $worker): void
     {
         $worker->start();
-        $this->assertTrue($worker->waitUntil(fn ($type, $lines) => str_contains($lines, "WAITING\n")),
+        $this->assertTrue($this->reachedLock($worker),
             $worker->getErrorOutput().$worker->getOutput());
         $this->assertTrue($worker->isRunning());
         Auth::forgetGuards();
@@ -246,6 +309,7 @@ class AccountConcurrencyTest extends TestCase
 
     private function assertRace(string $role, bool $deleteFirst): void
     {
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
         // The targeted account is created first, so it is the first lock for both requests.
         $target = $this->account($role);
         $other = $this->account($role === 'klients' ? 'pakalpojumu_sniedzejs' : 'klients');
@@ -273,14 +337,16 @@ class AccountConcurrencyTest extends TestCase
                 'beigu_laiks' => now()->addDays(2)->toISOString(),
             ],
         ];
+        Auth::forgetGuards();
+        $book['body'] = $this->quoted($book['body'], ['Authorization' => 'Bearer '.$book['token']]);
         [$first, $second] = $deleteFirst ? [$delete, $book] : [$book, $delete];
-        $worker = $this->worker($second);
+        $worker = $this->worker($second, ['APP_KEY' => config('app.key'), 'APP_ENV' => 'testing']);
 
         try {
             DB::transaction(function () use ($target, $worker, $first, $deleteFirst) {
                 Persona::lockActiveAccounts($target->getKey());
                 $worker->start();
-                $reachedLock = $worker->waitUntil(fn ($type, $lines) => str_contains($lines, "WAITING\n"));
+                $reachedLock = $this->reachedLock($worker);
                 $this->assertTrue($reachedLock, $worker->getErrorOutput().$worker->getOutput());
                 $this->assertTrue($worker->isRunning(), 'The second request is expected to wait for the first transaction.');
 

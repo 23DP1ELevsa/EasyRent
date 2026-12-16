@@ -11,6 +11,8 @@ class Klients extends Model
     protected $table = 'klients';
     protected $primaryKey = 'klients_id';
 
+    protected $hidden = ['balance_cents'];
+
     protected $fillable = [
         'persona_id',
         'lietotajvards',

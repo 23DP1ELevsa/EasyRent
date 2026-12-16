@@ -23,6 +23,7 @@ class Rezervacija extends Model
         'maksajuma_datums',
         'apmaksas_statuss',
         'transporta_snapshot',
+        'pricing_snapshot',
     ];
 
     protected $casts = [
@@ -33,6 +34,7 @@ class Rezervacija extends Model
         'maksajuma_datums' => 'date',
         'kopa_summa' => 'decimal:2',
         'transporta_snapshot' => 'array',
+        'pricing_snapshot' => 'array',
     ];
 
     public function scopeExpiredUnpaid(Builder $query): void
@@ -45,17 +47,6 @@ class Rezervacija extends Model
     public static function cleanupAvailability(): void
     {
         static::expiredUnpaid()->delete();
-
-        Transportlidzeklis::whereNull('archived_at')->where('statuss', 'aiznemts')
-            ->whereHas('rezervacijas')
-            ->whereDoesntHave('rezervacijas', fn ($query) => $query
-                ->where('apmaksas_statuss', 'apmaksata')->where('beigu_laiks', '>', now()))
-            ->update(['statuss' => 'pieejams']);
-
-        Transportlidzeklis::whereNull('archived_at')->where('statuss', 'pieejams')
-            ->whereHas('rezervacijas', fn ($query) => $query
-                ->where('apmaksas_statuss', 'apmaksata')->where('beigu_laiks', '>', now()))
-            ->update(['statuss' => 'aiznemts']);
     }
 
     public function klients(): BelongsTo

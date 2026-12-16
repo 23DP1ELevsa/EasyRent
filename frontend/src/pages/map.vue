@@ -343,14 +343,8 @@
             :label="copy.vehicleFields.fuel"
             variant="outlined"
           />
-          <v-text-field
-            v-model.number="newVehicle.dienas_nomas_cena"
-            density="compact"
-            :label="copy.vehicleFields.dailyPrice"
-            min="0"
-            type="number"
-            variant="outlined"
-          />
+
+          <RentalPricingFields v-model="newVehicle" />
           <v-select
             v-model="newVehicle.statuss"
             density="compact"
@@ -379,7 +373,7 @@
             block
             class="mt-2"
             color="primary"
-            :disabled="newPhotos.length === 0 || processingNewPhotos || !newVehicle.vaditaja_apliecibas_kategorija"
+            :disabled="newPhotos.length === 0 || processingNewPhotos || !!pricingError(newVehicle) || !newVehicle.vaditaja_apliecibas_kategorija"
             :loading="providerLoading"
             rounded="pill"
             type="submit"
@@ -430,108 +424,7 @@
       </template>
     </RentalDialog>
 
-    <v-dialog max-width="520" :model-value="reservationDialog" @update:model-value="closeReservation">
-      <v-card class="rental-dialog__card">
-        <v-card-title class="font-weight-bold">{{ copy.reservationTitle }}</v-card-title>
-        <v-divider />
-        <v-card-text class="pa-4">
-          <div v-if="activeVehicle">
-            <div class="text-subtitle-2 font-weight-bold mb-2">
-              {{ activeVehicle.marka }} {{ activeVehicle.modelis }}
-            </div>
-            <div class="text-caption opacity-70 mb-3">
-              {{ typeLabel(activeVehicle.veids?.nosaukums) || '—' }} • {{ formatPrice(activeVehicle.dienas_nomas_cena) }} / {{ copy.perDay }}
-            </div>
-          </div>
-          <div class="text-body-2 mb-2">{{ copy.selectPeriod }}</div>
-          <v-row class="reservation-period-fields" dense>
-            <v-col cols="6">
-              <v-menu v-model="startDatePickerMenu" :close-on-content-click="false" location="bottom">
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    density="compact"
-                    :label="copy.startDate"
-                    :model-value="reservationStartDateDisplay"
-                    :placeholder="t('booking.datePlaceholder')"
-                    prepend-inner-icon="mdi-calendar"
-                    readonly
-                    variant="outlined"
-                  />
-                </template>
-                <v-date-picker
-                  class="rental-calendar"
-                  color="primary"
-                  hide-header
-                  :locale="datePickerLocale"
-                  :min="minReservationDate"
-                  :model-value="reservationStartDate"
-                  @update:model-value="onStartDatePicked"
-                />
-              </v-menu>
-            </v-col>
-            <v-col cols="6">
-              <v-select
-                v-model="reservationStartTime"
-                density="compact"
-                :items="availableStartTimeOptions"
-                :label="copy.startTime"
-                variant="outlined"
-              />
-            </v-col>
-            <v-col cols="6">
-              <v-menu v-model="endDatePickerMenu" :close-on-content-click="false" location="bottom">
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    density="compact"
-                    :label="copy.endDate"
-                    :model-value="reservationEndDateDisplay"
-                    :placeholder="t('booking.datePlaceholder')"
-                    prepend-inner-icon="mdi-calendar"
-                    readonly
-                    variant="outlined"
-                  />
-                </template>
-                <v-date-picker
-                  class="rental-calendar"
-                  color="primary"
-                  hide-header
-                  :locale="datePickerLocale"
-                  :min="minReservationDate"
-                  :model-value="reservationEndDate"
-                  @update:model-value="onEndDatePicked"
-                />
-              </v-menu>
-            </v-col>
-            <v-col cols="6">
-              <v-select
-                v-model="reservationEndTime"
-                density="compact"
-                :items="availableEndTimeOptions"
-                :label="copy.endTime"
-                variant="outlined"
-              />
-            </v-col>
-            <v-col cols="12">
-              <div class="text-caption opacity-70">{{ copy.timezone }}: {{ userTimezone }}</div>
-            </v-col>
-          </v-row>
-
-          <div class="reservation-summary mt-2">
-            <div><strong>{{ copy.period }}:</strong> {{ reservationPeriodText }}</div>
-            <div><strong>{{ copy.billableDays }}:</strong> {{ reservationBillableDays }}</div>
-            <div><strong>{{ copy.pricePerDay }}:</strong> {{ formatPrice(activeVehicle?.dienas_nomas_cena) }}</div>
-            <div><strong>{{ copy.total }}:</strong> {{ reservationTotal }}</div>
-          </div>
-        </v-card-text>
-        <v-card-actions class="px-4 pb-4">
-          <v-spacer />
-          <v-btn variant="text" @click="closeReservation">{{ copy.cancel }}</v-btn>
-          <v-btn color="primary" :disabled="!isReservationFormValid" :loading="reservationLoading" @click="createReservation">{{ copy.reserve }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+    <BookingDialog v-if="reservationDialog" :vehicle="activeVehicle" @booked="bookingCreated" @close="reservationDialog = false" />
 
     <v-dialog v-model="paymentDialog" max-width="480" :persistent="paymentLoading">
       <v-card class="rental-dialog__card">
@@ -540,7 +433,8 @@
         <v-card-text class="pa-4">
           <div class="text-body-2">{{ copy.paymentPrompt }}</div>
           <div v-if="pendingReservation" class="payment-amount mt-3">
-            {{ copy.reservationAmount }}: {{ formatPrice(pendingReservation.kopa_summa) }}
+            {{ copy.reservationAmount }} · {{ formatPrice(pendingReservation.kopa_summa) }}
+            <div v-if="pendingReservation.wallet_balance != null">{{ t('rental.balance') }} · {{ formatPrice(pendingReservation.wallet_balance) }}</div>
           </div>
         </v-card-text>
         <v-card-actions class="px-4 pb-4">
@@ -605,14 +499,8 @@
             :label="copy.vehicleFields.fuel"
             variant="outlined"
           />
-          <v-text-field
-            v-model.number="editVehicle.dienas_nomas_cena"
-            density="compact"
-            :label="copy.vehicleFields.dailyPrice"
-            min="0"
-            type="number"
-            variant="outlined"
-          />
+
+          <RentalPricingFields v-model="editVehicle" />
           <v-select
             v-model="editVehicle.statuss"
             density="compact"
@@ -640,7 +528,7 @@
           </v-btn>
           <v-spacer />
           <v-btn variant="text" @click="closeEdit">{{ copy.cancel }}</v-btn>
-          <v-btn color="primary" :disabled="deleteVehicleLoading" :loading="editLoading" @click="saveVehicle">{{ copy.save }}</v-btn>
+          <v-btn color="primary" :disabled="deleteVehicleLoading || !!pricingError(editVehicle)" :loading="editLoading" @click="saveVehicle">{{ copy.save }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -774,12 +662,14 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
+  import BookingDialog from '@/components/BookingDialog.vue'
   import DiscardChanges from '@/components/DiscardChanges.vue'
   import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
   import MapViewSwitch from '@/components/MapViewSwitch.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
   import RentalFilterGroups from '@/components/RentalFilterGroups.vue'
   import RentalPointList from '@/components/RentalPointList.vue'
+  import RentalPricingFields from '@/components/RentalPricingFields.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
   import ReportButton from '@/components/ReportButton.vue'
   import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
@@ -791,15 +681,15 @@
   import { useNotifications } from '@/stores/notifications'
   import { formatPublicAddress, toValidCoordinate } from '@/utils/addressNavigation'
   import { activeRentalFilters, countActiveRentalFilters, createRentalFilters, filterRentalPoints, hasValidPriceRange, pointsInMapBounds, sortRentalVehicles } from '@/utils/rentalFilters'
+  import { isVehicleAvailable, pricingError, pricingFields, pricingPayload } from '@/utils/rentalPricing'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
   import 'leaflet/dist/leaflet.css'
 
   const router = useRouter()
-  const { t, getIntlLocale, getDatePickerLocale, formatPrice, formatRating } = useLocale()
+  const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
   const { attributeLabel, attributeOptions, typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
   const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
   const copy = computed(() => t('map'))
-  const datePickerLocale = computed(() => getDatePickerLocale())
   const intlLocale = computed(() => getIntlLocale())
 
   // Lapas pamatstāvoklis: lietotājs, dati, ielāde un panelis.
@@ -860,220 +750,7 @@
   const filterOptions = computed(() => ({ typeOptions: typeOptions.value, companyOptions: companyOptions.value, gearboxOptions: publicGearboxOptions.value, fuelOptions: publicFuelOptions.value }))
   const sortOptions = computed(() => copy.value.sortOptions)
 
-  // Izveido sākotnējo rezervācijas periodu (no tagad+30min līdz nākamajai dienai).
-  function buildDefaultReservationWindow () {
-    const now = new Date()
-    now.setSeconds(0, 0)
-    now.setMinutes(now.getMinutes() + 30)
-
-    const end = new Date(now)
-    end.setDate(end.getDate() + 1)
-
-    const toDateTimeLocal = value => {
-      const year = value.getFullYear()
-      const month = String(value.getMonth() + 1).padStart(2, '0')
-      const day = String(value.getDate()).padStart(2, '0')
-      const hours = String(value.getHours()).padStart(2, '0')
-      const minutes = String(value.getMinutes()).padStart(2, '0')
-      return `${year}-${month}-${day}T${hours}:${minutes}`
-    }
-
-    return {
-      startAt: toDateTimeLocal(now),
-      endAt: toDateTimeLocal(end),
-    }
-  }
-
-  const defaultReservationWindow = buildDefaultReservationWindow()
-
-  const reservation = ref({
-    startAt: defaultReservationWindow.startAt,
-    endAt: defaultReservationWindow.endAt,
-  })
-
-  function toIsoDateFromDate (value) {
-    const year = value.getFullYear()
-    const month = String(value.getMonth() + 1).padStart(2, '0')
-    const day = String(value.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
-  }
-
-  function toTimeFromDate (value) {
-    const hours = String(value.getHours()).padStart(2, '0')
-    const minutes = String(value.getMinutes()).padStart(2, '0')
-    return `${hours}:${minutes}`
-  }
-
-  function getRoundedCurrentTime () {
-    const now = new Date()
-    now.setSeconds(0, 0)
-    const remainder = now.getMinutes() % 15
-    if (remainder !== 0) {
-      now.setMinutes(now.getMinutes() + (15 - remainder))
-    }
-    return now
-  }
-
-  const minReservationDate = toIsoDateFromDate(new Date())
-
-  const timeOptions = Array.from({ length: 96 }, (_, idx) => {
-    const hours = String(Math.floor(idx / 4)).padStart(2, '0')
-    const minutes = String((idx % 4) * 15).padStart(2, '0')
-    return `${hours}:${minutes}`
-  })
-
-  // Palīgfunkcijas datuma/laika vērtību sadalīšanai un apvienošanai.
-  function splitDateTime (value) {
-    if (!value) return { date: '', time: '00:00' }
-    const [date, time] = value.split('T')
-    return { date: date || '', time: (time || '00:00').slice(0, 5) }
-  }
-
-  function combineDateTime (date, time) {
-    if (!date) return ''
-    return `${date}T${(time || '00:00').slice(0, 5)}`
-  }
-
-  function normalizePickedDate (value) {
-    const raw = Array.isArray(value) ? value[0] : value
-    if (!raw) return ''
-    if (raw instanceof Date) {
-      const year = raw.getFullYear()
-      const month = String(raw.getMonth() + 1).padStart(2, '0')
-      const day = String(raw.getDate()).padStart(2, '0')
-      return `${year}-${month}-${day}`
-    }
-    return String(raw).slice(0, 10)
-  }
-
-  function onStartDatePicked (value) {
-    const isoDate = normalizePickedDate(value)
-    if (!isoDate) return
-    reservationStartDate.value = isoDate
-    startDatePickerMenu.value = false
-  }
-
-  function onEndDatePicked (value) {
-    const isoDate = normalizePickedDate(value)
-    if (!isoDate) return
-    reservationEndDate.value = isoDate
-    endDatePickerMenu.value = false
-  }
-
-  function toDisplayDate (isoDate) {
-    if (!isoDate) return ''
-    const [year, month, day] = isoDate.split('-')
-    if (!year || !month || !day) return ''
-    return `${day}/${month}/${year}`
-  }
-
-  function toIsoDate (displayDate) {
-    if (!displayDate) return ''
-    const value = displayDate.trim().replace(/\./g, '/')
-    const match = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
-    if (!match) return null
-
-    const day = String(Number(match[1])).padStart(2, '0')
-    const month = String(Number(match[2])).padStart(2, '0')
-    const year = match[3]
-    const candidate = `${year}-${month}-${day}`
-    const date = new Date(`${candidate}T00:00:00`)
-
-    if (Number.isNaN(date.getTime())) return null
-    if (date.getFullYear() !== Number(year) || date.getMonth() + 1 !== Number(month) || date.getDate() !== Number(day)) {
-      return null
-    }
-    if (candidate < minReservationDate) return null
-
-    return candidate
-  }
-
-  // Computed lauki sinhronizē rezervācijas no/līdz datumu un laiku ar UI.
-  const reservationStartDate = computed({
-    get: () => splitDateTime(reservation.value.startAt).date,
-    set: value => {
-      const { time } = splitDateTime(reservation.value.startAt)
-      reservation.value.startAt = combineDateTime(value, time)
-    },
-  })
-
-  const reservationStartDateDisplay = computed({
-    get: () => toDisplayDate(reservationStartDate.value),
-    set: value => {
-      if (!value) {
-        reservationStartDate.value = ''
-        return
-      }
-      const isoDate = toIsoDate(value)
-      if (isoDate) {
-        reservationStartDate.value = isoDate
-      }
-    },
-  })
-
-  const reservationStartTime = computed({
-    get: () => splitDateTime(reservation.value.startAt).time,
-    set: value => {
-      const { date } = splitDateTime(reservation.value.startAt)
-      reservation.value.startAt = combineDateTime(date, value)
-    },
-  })
-
-  const reservationEndDate = computed({
-    get: () => splitDateTime(reservation.value.endAt).date,
-    set: value => {
-      const { time } = splitDateTime(reservation.value.endAt)
-      reservation.value.endAt = combineDateTime(value, time)
-    },
-  })
-
-  const reservationEndDateDisplay = computed({
-    get: () => toDisplayDate(reservationEndDate.value),
-    set: value => {
-      if (!value) {
-        reservationEndDate.value = ''
-        return
-      }
-      const isoDate = toIsoDate(value)
-      if (isoDate) {
-        reservationEndDate.value = isoDate
-      }
-    },
-  })
-
-  const reservationEndTime = computed({
-    get: () => splitDateTime(reservation.value.endAt).time,
-    set: value => {
-      const { date } = splitDateTime(reservation.value.endAt)
-      reservation.value.endAt = combineDateTime(date, value)
-    },
-  })
-
-  // Pieejamie laiki tiek ierobežoti pēc šodienas laika un izvēlētā perioda.
-  const minStartTimeToday = computed(() => toTimeFromDate(getRoundedCurrentTime()))
-
-  const availableStartTimeOptions = computed(() => {
-    if (reservationStartDate.value !== minReservationDate) return timeOptions
-    return timeOptions.filter(time => time >= minStartTimeToday.value)
-  })
-
-  const availableEndTimeOptions = computed(() => {
-    let options = timeOptions
-
-    if (reservationEndDate.value === minReservationDate) {
-      options = options.filter(time => time >= minStartTimeToday.value)
-    }
-
-    if (reservationEndDate.value === reservationStartDate.value && reservationStartTime.value) {
-      options = options.filter(time => time > reservationStartTime.value)
-    }
-
-    return options
-  })
-
   const reservationDialog = ref(false)
-  const reservationLoading = ref(false)
-  const reservationError = ref('')
   const activeVehicle = ref(null)
   const pendingReservation = ref(null)
 
@@ -1082,8 +759,6 @@
   const paymentError = ref('')
   const paymentSuccess = ref('')
   const cancelDialog = ref(false)
-  const startDatePickerMenu = ref(false)
-  const endDatePickerMenu = ref(false)
 
   const providerLoading = ref(false)
   const providerError = ref('')
@@ -1108,7 +783,7 @@
   })
 
   const snackbar = ref({ show: false, text: '', color: 'error' })
-  useLoadingState(isWorkspaceLoading, providerLoading, reservationLoading, paymentLoading, editLoading, deleteVehicleLoading, reviewLoading, reviewSaving)
+  useLoadingState(isWorkspaceLoading, providerLoading, paymentLoading, editLoading, deleteVehicleLoading, reviewLoading, reviewSaving)
 
   watch(providerError, value => {
     if (value) notifyError(value)
@@ -1116,10 +791,6 @@
 
   watch(providerSuccess, value => {
     if (value) notifySuccess(value)
-  })
-
-  watch(reservationError, value => {
-    if (value) notifyError(value)
   })
 
   watch(paymentError, value => {
@@ -1181,7 +852,7 @@
       atrumkarba: '-',
       degvielas_veids: '-',
       registracijas_numurs: '',
-      dienas_nomas_cena: null,
+      ...pricingFields(),
       statuss: 'pieejams',
     }
   }
@@ -1192,7 +863,6 @@
   const discardChanges = ref(null)
   let originalEdit
   let originalReview
-  let originalPeriod
 
   function closeProvider () {
     if (providerLoading.value || processingNewPhotos.value) return
@@ -1224,9 +894,6 @@
   function closeReview () {
     closeForm(reviewDialog, reviewForm, originalReview, reviewSaving)
   }
-  function closeReservation () {
-    closeForm(reservationDialog, reservation, originalPeriod, reservationLoading)
-  }
 
   const originalVehicleStatus = ref(null)
   const editNotice = computed(() => listingNotice({
@@ -1237,8 +904,6 @@
   const statusOptions = computed(() => attributeOptions(['pieejams', 'aiznemts', 'neaktivs']))
   const gearboxOptions = computed(() => attributeOptions(['Automāts', 'Mehānika', '-']))
   const fuelOptions = computed(() => attributeOptions(['Benzīns', 'Dīzelis', 'Elektro', '-']))
-
-  const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Riga'
 
   const isClient = computed(() => user.value?.loma === 'klients')
   const isProvider = computed(() => user.value?.loma === 'pakalpojumu_sniedzejs')
@@ -1409,42 +1074,6 @@
 
   const mappablePoints = computed(() => filteredPoints.value.map(point => withResolvedCoordinates(point)))
 
-  const reservationTotal = computed(() => {
-    if (!activeVehicle.value) return '0 €'
-    const days = getBillableDays()
-    const sum = days * Number(activeVehicle.value.dienas_nomas_cena || 0)
-    return formatPrice(sum)
-  })
-
-  const reservationBillableDays = computed(() => getBillableDays())
-
-  const isReservationFormValid = computed(() => {
-    if (!reservation.value.startAt || !reservation.value.endAt) return false
-
-    const { start, end } = getReservationRange()
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false
-    if (end <= start) return false
-    if (start <= new Date()) return false
-    return true
-  })
-
-  const reservationPeriodText = computed(() => {
-    if (!reservation.value.startAt || !reservation.value.endAt) {
-      return t('booking.selectPeriod')
-    }
-    const { start, end } = getReservationRange()
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-      return t('booking.invalidPeriod')
-    }
-    if (start <= new Date()) {
-      return t('booking.startInFuture')
-    }
-    if (end <= start) {
-      return t('booking.endAfterStart')
-    }
-    return `${formatDateTime(start)} → ${formatDateTime(end)}`
-  })
-
   const ownReview = computed(() => {
     if (!clientId.value) return null
     return vehicleReviews.value.find(review => Number(review.klients_id) === Number(clientId.value)) || null
@@ -1467,60 +1096,11 @@
 
   let mapInstance = null
   let markers = []
-  let paymentSuccessTimer = null
   let mapResizeObserver = null
   let mapResizeFrame = null
   let disposed = false
   const geocodeController = new AbortController()
   const attemptedGeocodes = new Set()
-
-  function formatDateTime (value) {
-    const date = value instanceof Date ? value : new Date(value)
-    if (Number.isNaN(date.getTime())) return '—'
-    return new Intl.DateTimeFormat(intlLocale.value, {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      hourCycle: 'h23',
-      timeZone: userTimezone,
-    }).format(date)
-  }
-
-  function formatApiDateTime (value) {
-    const date = value instanceof Date ? value : new Date(value)
-    if (Number.isNaN(date.getTime())) return null
-    return date.toISOString()
-  }
-
-  function getReservationRange () {
-    const start = new Date(reservation.value.startAt)
-    const end = new Date(reservation.value.endAt)
-    return { start, end }
-  }
-
-  function getBillableDays () {
-    if (!isReservationFormValid.value) return 1
-    const { start, end } = getReservationRange()
-    const diffMs = end.getTime() - start.getTime()
-    if (!Number.isFinite(diffMs) || diffMs <= 0) return 1
-    return Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)))
-  }
-
-  function isVehicleAvailable (vehicle) {
-    if (!vehicle) return false
-    if (vehicle.statuss !== 'pieejams') return false
-    const now = new Date()
-    if (!vehicle.rezervacijas || vehicle.rezervacijas.length === 0) return true
-    return !vehicle.rezervacijas.some(res => {
-      const rStart = new Date(res.sakuma_laiks)
-      const rEnd = new Date(res.beigu_laiks)
-      if (Number.isNaN(rStart.getTime()) || Number.isNaN(rEnd.getTime())) return false
-      return rStart <= now && rEnd > now && res.apmaksas_statuss === 'apmaksata'
-    })
-  }
 
   function upsertReservationInTransportState (reservationItem) {
     if (!reservationItem?.transportlidzeklis_id || !reservationItem?.rezervacija_id) return
@@ -1862,62 +1442,15 @@
       return
     }
     activeVehicle.value = vehicle
-    reservationError.value = ''
-    originalPeriod = JSON.stringify(reservation.value)
     reservationDialog.value = true
   }
-
-  // Izveido rezervāciju un pēc tam atver apmaksas izvēli.
-  async function createReservation () {
-    if (!activeVehicle.value || !user.value?.klients?.klients_id) {
-      reservationError.value = copy.value.messages.clientDataMissing
-      return
-    }
-
-    if (!isReservationFormValid.value) {
-      reservationError.value = copy.value.messages.invalidPeriod
-      return
-    }
-
-    reservationLoading.value = true
-    reservationError.value = ''
+  function bookingCreated (result) {
     paymentError.value = ''
     paymentSuccess.value = ''
-
-    try {
-      const { start, end } = getReservationRange()
-      const startApi = formatApiDateTime(start)
-      const endApi = formatApiDateTime(end)
-
-      if (!startApi || !endApi) {
-        reservationError.value = copy.value.invalidReservationTime
-        return
-      }
-
-      const response = await apiFetch(`/api/rezervacijas`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Timezone': userTimezone },
-        body: JSON.stringify({
-          transportlidzeklis_id: activeVehicle.value.transportlidzeklis_id,
-          sakuma_laiks: startApi,
-          beigu_laiks: endApi,
-        }),
-      })
-
-      const result = await response.json()
-      if (!response.ok) {
-        reservationError.value = result?.message || copy.value.messages.createReservationFailed
-        return
-      }
-
-      pendingReservation.value = result
-      reservationDialog.value = false
-      paymentDialog.value = true
-    } catch {
-      reservationError.value = copy.value.messages.createReservationError
-    } finally {
-      reservationLoading.value = false
-    }
+    pendingReservation.value = result
+    upsertReservationInTransportState(result)
+    reservationDialog.value = false
+    paymentDialog.value = true
   }
 
   // Apmaksas darbības atjauno rezervācijas statusu lokālajā stāvoklī.
@@ -1945,14 +1478,7 @@
       upsertReservationInTransportState(result.rezervacija)
       await loadTransport()
 
-      if (paymentSuccessTimer) {
-        clearTimeout(paymentSuccessTimer)
-      }
-      paymentSuccessTimer = setTimeout(() => {
-        paymentDialog.value = false
-        paymentSuccess.value = ''
-        paymentError.value = ''
-      }, 1200)
+      paymentDialog.value = false
     } catch {
       paymentError.value = copy.value.messages.paymentProcessingError
     } finally {
@@ -2016,7 +1542,7 @@
       modelis: vehicle.modelis,
       atrumkarba: vehicle.atrumkarba || '-',
       degvielas_veids: vehicle.degvielas_veids || '-',
-      dienas_nomas_cena: vehicle.dienas_nomas_cena,
+      ...pricingFields(vehicle),
       statuss: vehicle.statuss,
       registracijas_numurs: vehicle.registracijas_numurs,
     }
@@ -2027,6 +1553,10 @@
   }
 
   async function saveVehicle () {
+    if (pricingError(editVehicle.value)) {
+      editError.value = t(pricingError(editVehicle.value))
+      return
+    }
     const category = editVehicle.value.vaditaja_apliecibas_kategorija
     const unpublishing = editVehicle.value.statuss === 'neaktivs' && originalVehicleStatus.value !== 'neaktivs'
     if (!category && !unpublishing) {
@@ -2046,7 +1576,7 @@
           modelis: editVehicle.value.modelis,
           atrumkarba: editVehicle.value.atrumkarba,
           degvielas_veids: editVehicle.value.degvielas_veids,
-          dienas_nomas_cena: editVehicle.value.dienas_nomas_cena,
+          ...pricingPayload(editVehicle.value),
           statuss: editVehicle.value.statuss,
           registracijas_numurs: editVehicle.value.registracijas_numurs,
         }),
@@ -2118,6 +1648,10 @@
   }
 
   async function submitVehicle () {
+    if (pricingError(newVehicle.value)) {
+      providerError.value = t(pricingError(newVehicle.value))
+      return
+    }
     if (providerLoading.value || processingNewPhotos.value || newPhotos.value.length === 0 || !newVehicle.value.vaditaja_apliecibas_kategorija) return
     providerLoading.value = true
     providerError.value = ''
@@ -2131,7 +1665,11 @@
 
     try {
       const body = new FormData()
-      for (const [key, value] of Object.entries(newVehicle.value)) body.append(key, value ?? '')
+      for (const [key, value] of Object.entries({ ...newVehicle.value, ...pricingPayload(newVehicle.value) })) {
+        if (key === 'blocked_dates') {
+          for (const date of value) body.append('blocked_dates[]', date)
+        } else body.append(key, value ?? '')
+      }
       for (const file of newPhotos.value) body.append('photos[]', file)
       body.append('primary_photo_index', newPrimaryPhoto.value)
 
@@ -2384,7 +1922,6 @@
     geocodeController.abort()
     mapResizeObserver?.disconnect()
     cancelAnimationFrame(mapResizeFrame)
-    clearTimeout(paymentSuccessTimer)
     for (const marker of markers) marker.off()
     markers = []
     mapInstance?.off('moveend', updateMapBounds)
@@ -2443,20 +1980,6 @@
   watch([selectedPointVehiclePageCount, isMap, activePoint], ([pageCount, mapMode, point]) => {
     if ((!mapMode || point) && selectedPointVehiclePage.value > pageCount) {
       selectedPointVehiclePage.value = pageCount
-    }
-  })
-
-  watch(availableStartTimeOptions, options => {
-    if (options.length === 0) return
-    if (!options.includes(reservationStartTime.value)) {
-      reservationStartTime.value = options[0]
-    }
-  })
-
-  watch(availableEndTimeOptions, options => {
-    if (options.length === 0) return
-    if (!options.includes(reservationEndTime.value)) {
-      reservationEndTime.value = options[0]
     }
   })
 
@@ -2830,9 +2353,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .map-page :deep(*) { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; } }
 
-.reservation-summary { display: grid; gap: 10px; padding: 20px; border-radius: 18px; background: var(--er-primary-soft); border: 1px solid var(--er-stroke); color: var(--er-text); font-size: .875rem; }
-.reservation-summary > :last-child { border-top: 1px solid var(--er-stroke); padding-top: 12px; font-size: 1.15rem; font-weight: 800; }
-
 .rental-dialog__card :deep(.v-card-title) { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
 .rental-dialog__card :deep(.v-card-title .v-chip) { flex: 0 0 auto; }
 .rental-dialog__card :deep(.v-card-actions) { border-top: 1px solid var(--er-stroke); background: var(--er-panel-soft); }
@@ -2843,21 +2363,15 @@
 .dialog-state { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; padding: 28px 20px; border: 1px dashed var(--er-stroke); border-radius: 18px; background: var(--er-panel-soft); color: var(--er-text-muted); font-size: .875rem; line-height: 1.6; text-align: center; }
 .dialog-state .v-icon { color: var(--er-primary); }
 .payment-amount { padding: 18px; border-radius: 16px; border: 1px solid var(--er-stroke); background: var(--er-primary-soft); color: var(--er-text); opacity: 1 !important; font-family: var(--er-display-font); font-size: 1rem !important; font-weight: 800; }
-.rental-calendar { border: 1px solid var(--er-stroke); border-radius: 20px !important; box-shadow: var(--er-shadow-md); }
-.rental-calendar :deep(.v-date-picker-controls) { padding-inline: 12px; }
-.rental-calendar :deep(.v-date-picker-month) { padding-inline: 6px; }
-.rental-calendar :deep(.v-date-picker-month__days) { grid-template-columns: repeat(7, minmax(0, 1fr)); width: 100%; }
-.rental-calendar :deep(.v-date-picker-month__day) { width: auto; min-width: 0; }
 @media (max-width: 599px) {
  .rental-dialog__card :deep(.v-card-actions) { gap: 8px; }
  .rental-dialog__card :deep(.v-card-actions .v-btn) { font-size: .75rem; flex: 1 1 auto; }
  .rental-dialog__card :deep(.v-card-actions .v-spacer) { display: none; }
  .rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 14px !important; }
- .rental-calendar :deep(.v-date-picker-month__day .v-btn) { width: 32px; height: 32px; }
 }
 
 .provider-panel :deep(.v-form) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
-.provider-photos, .provider-panel :deep(.v-form > .v-btn) { grid-column: 1 / -1; }
+.provider-panel :deep(.pricing), .provider-photos, .provider-panel :deep(.v-form > .v-btn) { grid-column: 1 / -1; }
 .provider-panel :deep(.v-form > .v-btn) { min-height: 44px; }
 .provider-panel :deep(.v-input) { min-width: 0; }
 @media (max-width: 699px) { .provider-panel :deep(.v-form) { grid-template-columns: minmax(0, 1fr); } }

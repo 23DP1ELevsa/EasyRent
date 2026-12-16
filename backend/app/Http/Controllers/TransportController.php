@@ -12,6 +12,7 @@ use App\Models\Rezervacija;
 use App\Models\TransportlidzeklaFoto;
 use App\Models\Transportlidzeklis;
 use App\Support\DrivingLicence;
+use App\Support\RentalSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -118,7 +119,6 @@ class TransportController extends Controller
             'modelis' => ['required', 'string', 'max:50'],
             'atrumkarba' => ['required', 'in:Automāts,Mehānika,-'],
             'degvielas_veids' => ['required', 'in:Benzīns,Dīzelis,Elektro,-'],
-            'dienas_nomas_cena' => ['required', 'numeric', 'min:0'],
             'statuss' => ['required', 'in:pieejams,aiznemts,neaktivs'],
             'registracijas_numurs' => ['required', 'string', 'max:20', 'unique:transportlidzeklis,registracijas_numurs'],
             DrivingLicence::FIELD => ['required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
@@ -127,6 +127,7 @@ class TransportController extends Controller
             'primary_photo_index.*' => __('vehicle.primary_invalid'),
         ]);
 
+        $data += RentalSettings::validated($request);
         $photos = $data['photos'];
         $primaryIndex = (int) ($data['primary_photo_index'] ?? 0);
         if (! isset($photos[$primaryIndex])) {
@@ -174,7 +175,6 @@ class TransportController extends Controller
             'modelis' => ['sometimes', 'string', 'max:50'],
             'atrumkarba' => ['sometimes', 'in:Automāts,Mehānika,-'],
             'degvielas_veids' => ['sometimes', 'in:Benzīns,Dīzelis,Elektro,-'],
-            'dienas_nomas_cena' => ['sometimes', 'numeric', 'min:0'],
             'statuss' => ['sometimes', 'in:pieejams,aiznemts,neaktivs'],
             'registracijas_numurs' => ['sometimes', 'string', 'max:20', 'unique:transportlidzeklis,registracijas_numurs,' . $transport->transportlidzeklis_id . ',transportlidzeklis_id'],
             DrivingLicence::FIELD => ['sometimes', 'required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
@@ -209,6 +209,7 @@ class TransportController extends Controller
             }
         }
 
+        $data += RentalSettings::validated($request, $transport);
         $transport->update($data);
 
         return response()->json($transport->load(['sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()]));

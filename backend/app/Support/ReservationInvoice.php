@@ -34,12 +34,13 @@ class ReservationInvoice
             'recipientType' => $recipientType,
             'invoiceNumber' => $payment->rekins,
             'transactionNumber' => $payment->tranzakcijas_numurs,
-            'amount' => number_format((float) $payment->summa, 2, '.', ' '),
+            'amount' => $payment->summa,
             'paidAt' => $reservation->maksajuma_datums?->format('Y-m-d') ?? $payment->created_at?->format('Y-m-d'),
             'reservationId' => $reservation->getKey(),
             'reservedAt' => $reservation->izveides_datums?->format('Y-m-d H:i'),
-            'startAt' => $reservation->sakuma_laiks->format('Y-m-d H:i'),
-            'endAt' => $reservation->beigu_laiks->format('Y-m-d H:i'),
+            'startAt' => $reservation->sakuma_laiks->setTimezone(RentalPricing::ZONE)->format('Y-m-d H:i P'),
+            'endAt' => $reservation->beigu_laiks->setTimezone(RentalPricing::ZONE)->format('Y-m-d H:i P'),
+            'pricing' => $reservation->pricing_snapshot,
         ] + ($archived === null
             ? self::details($reservation)
             : json_decode(Crypt::decryptString($archived), true, flags: JSON_THROW_ON_ERROR));

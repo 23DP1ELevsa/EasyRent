@@ -217,10 +217,13 @@ class VehicleListingTest extends TestCase
                 ->assertJsonPath('data.0.transportlidzeklis_id', $id);
         }
         $client = $this->account('klients');
-        $reservationId = $this->api($client, 'POST', '/api/rezervacijas', [
+        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
+        $period = [
             'transportlidzeklis_id' => $id, 'sakuma_laiks' => now()->addDays(3)->toISOString(),
             'beigu_laiks' => now()->addDays(4)->toISOString(),
-        ])->assertCreated()->json('rezervacija_id');
+        ];
+        $period['quote_token'] = $this->api($client, 'POST', '/api/rezervacijas/quote', $period)->assertOk()->json('quote_token');
+        $reservationId = $this->api($client, 'POST', '/api/rezervacijas', $period)->assertCreated()->json('rezervacija_id');
         $this->api($this->owner, 'PUT', $path, ['statuss' => 'neaktivs'])->assertOk();
         $this->api($this->owner, 'PUT', $path, ['statuss' => 'pieejams'])->assertUnprocessable()
             ->assertJsonValidationErrors([DrivingLicence::FIELD, 'photos']);

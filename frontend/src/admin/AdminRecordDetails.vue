@@ -19,6 +19,11 @@
       </template>
     </dl>
 
+    <template v-if="section === 'bookings' && row.pricing_snapshot">
+      <RentalRates details :vehicle="row.pricing_snapshot.settings" />
+      <p>{{ label('rental.until') }} · {{ date(row.pricing_snapshot.paid_until) }}</p>
+    </template>
+
     <template v-if="section === 'users' && details">
       <div class="record-links">
         <v-btn v-for="name in related" :key="name" :to="{ path: sectionPath(name), query: { persona_id: row.persona_id } }" variant="tonal" size="small">
@@ -51,6 +56,7 @@
       <v-btn v-if="row.sniedzejs?.persona?.persona_id" size="small" variant="tonal" :to="{ path: sectionPath('users'), query: { q: row.sniedzejs.persona.persona_id } }">
         {{ label('owner') }} #{{ row.sniedzejs.persona.persona_id }}
       </v-btn>
+      <RentalRates details :vehicle="row" />
       <VehiclePhotos :key="row.transportlidzeklis_id" :vehicle-id="row.transportlidzeklis_id" admin />
     </template>
 
@@ -71,6 +77,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import RentalRates from '@/components/RentalRates.vue'
 import VehiclePhotos from '@/components/VehiclePhotos.vue'
 import { stateColor, useAdminFormat } from './format'
 import { sections, sectionPath } from './sections'

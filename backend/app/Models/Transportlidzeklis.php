@@ -22,6 +22,12 @@ class Transportlidzeklis extends Model
         'atrumkarba',
         'degvielas_veids',
         'dienas_nomas_cena',
+        'hourly_rental_enabled',
+        'hourly_price',
+        'max_hourly_duration',
+        'daily_pricing_type',
+        'daily_return_time',
+        'blocked_dates',
         'adrese',
         'statuss',
         'registracijas_numurs',
@@ -30,6 +36,10 @@ class Transportlidzeklis extends Model
 
     protected $casts = [
         'dienas_nomas_cena' => 'decimal:2',
+        'hourly_rental_enabled' => 'boolean',
+        'hourly_price' => 'decimal:2',
+        'max_hourly_duration' => 'integer',
+        'blocked_dates' => 'array',
         'archived_at' => 'datetime',
         'moderation_hidden_at' => 'datetime',
     ];

@@ -59,6 +59,8 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
 
     Route::prefix('rezervacijas')->group(function () {
         Route::get('/', [RezervacijaController::class, 'index']);
+        Route::post('/quote', [RezervacijaController::class, 'quote']);
+        Route::get('/wallet', [RezervacijaController::class, 'wallet']);
         Route::post('/', [RezervacijaController::class, 'store']);
         Route::post('/{id}/pay', [RezervacijaController::class, 'pay']);
         Route::get('/{id}/invoice', [RezervacijaController::class, 'invoice'])->whereNumber('id');

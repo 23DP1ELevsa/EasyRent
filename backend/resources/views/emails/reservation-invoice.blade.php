@@ -117,7 +117,11 @@
             </tr>
             <tr>
                 <td class="invoice-label" style="padding:10px 12px;border:1px solid #dbe3f0;background:#f8fafc;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;"><strong>{{ __('invoice.amount') }}</strong></td>
-                <td class="invoice-value" style="padding:10px 12px;border:1px solid #dbe3f0;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">{{ $amount }} EUR</td>
+                <td class="invoice-value" style="padding:10px 12px;border:1px solid #dbe3f0;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">{{ $amount }} EUR
+                    @if ($pricing)
+                        <br>{{ __('rental.'.$pricing['unit']) }} · {{ $pricing['units'] }} × {{ $pricing['unit_price'] }} EUR
+                        <br>{{ __('rental.until') }} · {{ \Carbon\CarbonImmutable::parse($pricing['paid_until'])->setTimezone('Europe/Riga')->format('Y-m-d H:i P') }}
+                    @endif</td>
             </tr>
             <tr>
                 <td class="invoice-label" style="padding:10px 12px;border:1px solid #dbe3f0;background:#f8fafc;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;"><strong>{{ __('invoice.paidAt') }}</strong></td>

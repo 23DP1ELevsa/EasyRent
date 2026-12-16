@@ -119,6 +119,7 @@ h1, h2, h3, h4, h5, h6,
 .v-field__overlay { background: transparent !important; }
 .v-field--variant-outlined .v-field__outline { color: var(--er-stroke-strong); opacity: 1; --v-field-border-opacity: 1; }
 .v-field--focused .v-field__outline { color: var(--er-primary); }
+.v-dialog .v-field__outline .v-field-label--floating { color: var(--er-text) !important; opacity: 1; }
 .v-field--error .v-field__outline { color: rgb(var(--v-theme-error)); }
 .v-field__input, .v-field__prepend-inner, .v-field__append-inner, .v-label { color: var(--er-text); }
 .v-field__input::placeholder { color: var(--er-text-muted); opacity: 1; }

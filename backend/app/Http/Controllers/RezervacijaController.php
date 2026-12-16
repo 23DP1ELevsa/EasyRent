@@ -12,6 +12,9 @@ use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
 use App\Support\ReservationInvoice;
+use App\Support\RentalAvailability;
+use App\Support\RentalPricing;
+use App\Support\Wallet;
 use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
@@ -38,7 +41,7 @@ class RezervacijaController extends Controller
 
     private function parseClientDateTime(string $value, Request $request): Carbon
     {
-        return Carbon::parse($value, $this->resolveClientTimezone($request))->utc();
+        return Carbon::parse($value, $this->resolveClientTimezone($request))->utc()->startOfSecond();
     }
 
     public function index(Request $request)
@@ -110,53 +113,90 @@ class RezervacijaController extends Controller
         return response()->json($reservations)->header('Cache-Control', 'no-store');
     }
 
-    public function store(Request $request)
+    public function wallet(Request $request)
     {
-        Rezervacija::cleanupAvailability();
-
-        $klients = $this->resolveAuthorizedClient($request);
-        if ($klients instanceof \Illuminate\Http\JsonResponse) {
-            return $klients;
+        $client = $this->resolveAuthorizedClient($request);
+        if (! $client instanceof Klients) {
+            return $client;
         }
 
+        return response()->json(['balance' => RentalPricing::euros($client->fresh()->balance_cents)])
+            ->header('Cache-Control', 'no-store');
+    }
+
+    public function quote(Request $request, RentalPricing $pricing)
+    {
+        return $this->prepareBooking($request, $pricing, false);
+    }
+
+    public function store(Request $request, RentalPricing $pricing)
+    {
+        return $this->prepareBooking($request, $pricing, true);
+    }
+
+    private function prepareBooking(Request $request, RentalPricing $pricing, bool $confirm)
+    {
+        $klients = $this->resolveAuthorizedClient($request);
+        if (! $klients instanceof Klients) {
+            return $klients;
+        }
+        $instant = ['required', 'string', 'date', 'regex:/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\d:\d\d)?$/D'];
         $data = $request->validate([
             'transportlidzeklis_id' => ['required', 'integer', 'exists:transportlidzeklis,transportlidzeklis_id'],
-            'sakuma_laiks' => ['required', 'date'],
-            'beigu_laiks' => ['required', 'date', 'after:sakuma_laiks'],
-        ]);
+            'sakuma_laiks' => $instant,
+            'beigu_laiks' => $instant,
+            'quote_token' => ['sometimes', 'string', 'size:64'],
+        ], ['sakuma_laiks.*' => __('rental.time'), 'beigu_laiks.*' => __('rental.time')]);
 
         $start = $this->parseClientDateTime($data['sakuma_laiks'], $request);
         $end = $this->parseClientDateTime($data['beigu_laiks'], $request);
 
-        return $this->withLockedVehicle($request->user(), $klients, $data['transportlidzeklis_id'], function (Transportlidzeklis $transport) use ($klients, $start, $end) {
-            abort_if($transport->archived_at || $transport->moderation_hidden_at || $transport->statuss !== 'pieejams', 409, __('app.vehicleUnavailable'));
-            abort_if($start->lessThanOrEqualTo(Carbon::now()), 422, __('app.bookingStartInFuture'));
-            abort_if($end->lessThanOrEqualTo($start), 422, __('app.bookingEndAfterStart'));
+        return $this->withLockedVehicle($request->user(), $klients, $data['transportlidzeklis_id'],
+            function (Transportlidzeklis $transport) use ($klients, $start, $end, $pricing, $data, $confirm) {
+                abort_if($start <= now(), 422, __('app.bookingStartInFuture'));
+                abort_if($end <= $start, 422, __('app.bookingEndAfterStart'));
+                RentalAvailability::check($transport, $start, $end);
 
-            $conflict = $transport->rezervacijas()->where('sakuma_laiks', '<', $end)->where('beigu_laiks', '>', $start)->exists();
-            abort_if($conflict, 409, __('app.vehicleTimeConflict'));
+                $quote = $pricing->quote($transport, $start, $end);
+                $adjacent = $quote['unit'] === 'hour' && $transport->rezervacijas()
+                    ->where('klients_id', $klients->getKey())
+                    ->where(fn ($q) => $q->where('beigu_laiks', $start)->orWhere('sakuma_laiks', $end))
+                    ->whereNot(fn ($q) => $q->expiredUnpaid())->exists();
+                $token = hash_hmac('sha256', json_encode([
+                    $klients->getKey(), $transport->getKey(), $start->timestamp, $end->timestamp, $quote, $adjacent,
+                ], JSON_THROW_ON_ERROR), config('app.key'));
 
-            $days = max(1, (int) ceil($start->diffInSeconds($end) / 86400));
-            $reservation = $transport->rezervacijas()->create([
-                'klients_id' => $klients->getKey(),
-                'sakuma_laiks' => $start,
-                'beigu_laiks' => $end,
-                'rezervacijas_datums' => Carbon::today(),
-                'izveides_datums' => Carbon::now(),
-                'kopa_summa' => $days * $transport->dienas_nomas_cena,
-                'apmaksas_statuss' => 'neapmaksata',
-                'transporta_snapshot' => $transport->bookingSnapshot(),
-            ]);
+                if (! $confirm || ! hash_equals($token, $data['quote_token'] ?? '')) {
+                    $result = $quote + ['quote_token' => $token, 'adjacent' => $adjacent];
+                    if ($confirm) {
+                        $result['message'] = __('rental.changed');
+                    }
 
-            $reservation->load([
-                'transportlidzeklis.veids',
-                'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
-                'transportlidzeklis.sniedzejs.persona',
-            ]);
-            $reservation->transportlidzeklis->makeHidden('adrese');
+                    return response()->json($result, $confirm ? 409 : 200)->header('Cache-Control', 'no-store');
+                }
 
-            return response()->json($reservation, 201);
-        }, newRental: true);
+                $reservation = $transport->rezervacijas()->create([
+                    'klients_id' => $klients->getKey(),
+                    'sakuma_laiks' => $start,
+                    'beigu_laiks' => $end,
+                    'rezervacijas_datums' => Carbon::today(),
+                    'izveides_datums' => Carbon::now(),
+                    'kopa_summa' => $quote['total'],
+                    'pricing_snapshot' => $quote,
+                    'apmaksas_statuss' => 'neapmaksata',
+                    'transporta_snapshot' => $transport->bookingSnapshot(),
+                ]);
+
+                $reservation->setAttribute('wallet_balance', RentalPricing::euros($klients->fresh()->balance_cents));
+                $reservation->load([
+                    'transportlidzeklis.veids',
+                    'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
+                    'transportlidzeklis.sniedzejs.persona',
+                ]);
+                $reservation->transportlidzeklis->makeHidden('adrese');
+
+                return response()->json($reservation, 201);
+            }, newRental: true);
     }
 
     public function pay(Request $request, $id)
@@ -174,10 +214,10 @@ class RezervacijaController extends Controller
         [$rezervacija, $maksajums] = $this->withLockedVehicle($request->user(), $klients, $reservation->transportlidzeklis_id, function (Transportlidzeklis $transport) use ($id) {
             $reservation = $transport->rezervacijas()->lockForUpdate()->findOrFail($id);
             abort_if($reservation->apmaksas_statuss === 'apmaksata', 409, __('app.bookingAlreadyPaid'));
-            abort_if($transport->archived_at || $transport->moderation_hidden_at, 409, __('app.vehicleUnavailable'));
             abort_if($reservation->maksajumi()->exists(), 409, __('app.bookingPaymentExists'));
             abort_if(now()->greaterThanOrEqualTo($reservation->sakuma_laiks), 409, __('app.bookingPaymentExpired'));
 
+            RentalAvailability::check($transport, $reservation->sakuma_laiks, $reservation->beigu_laiks, $reservation);
             $payment = $reservation->maksajumi()->create([
                 'summa' => $reservation->kopa_summa,
                 'statuss' => 'apstiprinats',
@@ -186,9 +226,7 @@ class RezervacijaController extends Controller
             ]);
 
             $reservation->update(['apmaksas_statuss' => 'apmaksata', 'maksajuma_datums' => Carbon::today()]);
-            if ($transport->statuss === 'pieejams') {
-                $transport->update(['statuss' => 'aiznemts']);
-            }
+            Wallet::debit($reservation->klients_id, $payment);
             ReservationInvoice::archive($reservation, $payment);
 
             return [$reservation, $payment];

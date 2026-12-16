@@ -198,7 +198,18 @@ function bookingResponse (pathname, { method, postData }) {
     }
     return reservations
   }
+  if (pathname === '/api/rezervacijas/quote') {
+    const period = JSON.parse(postData)
+    return {
+      quote_token: 'a'.repeat(64), unit: 'day', units: 1, unit_price: '20.00',
+      paid_until: period.beigu_laiks, total: '20.00', duration_seconds: 86_400,
+    }
+  }
+  if (pathname === '/api/rezervacijas/wallet') {
+    return { balance: '100.00' }
+  }
   if (pathname === '/api/rezervacijas' && method === 'POST') {
+    assert.equal(JSON.parse(postData).quote_token, 'a'.repeat(64))
     latestBooking = {
       ...JSON.parse(postData),
       rezervacija_id: ++bookingSequence,
@@ -1040,6 +1051,13 @@ try {
       return fetch(path, options)
     }
   })()`)
+  await input('.provider-panel .pricing input[inputmode=decimal]', '50')
+  await click('.provider-panel .pricing .v-switch .v-label')
+  await input('.provider-panel .pricing .v-text-field:nth-child(3) input', '15')
+  await input('.provider-panel .pricing input[inputmode=numeric]', '4')
+  assert.ok(await evaluate('document.querySelector(".provider-panel button[type=submit]").disabled'))
+  await input('.provider-panel .pricing input[inputmode=numeric]', '3')
+  await waitFor('document.querySelector(".provider-panel .examples")?.textContent.includes("45")')
   await click('.provider-panel button[type=submit]')
   await waitFor('window.listingForm && !document.querySelector(".photo-picker__grid")')
   const listingForm = await evaluate('window.listingForm')
@@ -1114,9 +1132,12 @@ try {
   assert.deepEqual(writes.map(write => [write.method, write.path]), [
     ['POST', '/api/transport'],
     ['PUT', '/api/transport/1'],
+    ['POST', '/api/rezervacijas/quote'],
     ['POST', '/api/rezervacijas'],
     ['POST', '/api/rezervacijas/301/pay'],
+    ['POST', '/api/rezervacijas/quote'],
     ['POST', '/api/rezervacijas'],
+    ['POST', '/api/rezervacijas/quote'],
     ['POST', '/api/rezervacijas'],
     ['DELETE', '/api/rezervacijas/303'],
   ])

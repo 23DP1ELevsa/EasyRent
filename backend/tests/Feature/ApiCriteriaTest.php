@@ -113,11 +113,12 @@ class ApiCriteriaTest extends TestCase
 
         Sanctum::actingAs($client);
 
-        $reservationResponse = $this->postJson('/api/rezervacijas', [
+        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
+        $reservationResponse = $this->postJson('/api/rezervacijas', $this->quoted([
             'transportlidzeklis_id' => $vehicle->transportlidzeklis_id,
             'sakuma_laiks' => Carbon::now()->addDay()->toISOString(),
             'beigu_laiks' => Carbon::now()->addDays(3)->toISOString(),
-        ]);
+        ]));
 
         $reservationResponse
             ->assertCreated()
@@ -175,11 +176,12 @@ class ApiCriteriaTest extends TestCase
 
         Mail::fake();
         Sanctum::actingAs($client);
-        $booking = $this->postJson('/api/rezervacijas', [
+        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
+        $booking = $this->postJson('/api/rezervacijas', $this->quoted([
             'transportlidzeklis_id' => $vehicle->getKey(),
             'sakuma_laiks' => now()->addDay()->toISOString(),
             'beigu_laiks' => now()->addDays(2)->toISOString(),
-        ])->assertCreated()->assertJsonMissingPath('transportlidzeklis.adrese')
+        ]))->assertCreated()->assertJsonMissingPath('transportlidzeklis.adrese')
             ->assertJsonMissingPath('transportlidzeklis.sniedzejs.dzivokla_numurs');
         $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location');
 

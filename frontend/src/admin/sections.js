@@ -44,7 +44,7 @@ export const sections = {
       id('transportlidzeklis_id'), column('marka', 'vehicle', 'vehicle', 'marka', row => row),
       party('owner', 'owner', row => row.sniedzejs?.persona), column('veids', 'category', 'text', null, row => row.veids?.nosaukums),
       column('vaditaja_apliecibas_kategorija', 'vehicleLicence.category', 'licence'),
-      state('statuss', 'availability', 'statuss'), state('visibility', 'visibility', null, visibility), money('dienas_nomas_cena', 'price'),
+      state('statuss', 'availability', 'statuss'), state('visibility', 'visibility', null, visibility), column('dienas_nomas_cena', 'price', 'rates', 'dienas_nomas_cena', row => row),
     ],
   },
   categories: {
@@ -60,7 +60,7 @@ export const sections = {
     columns: [
       id('rezervacija_id'), column('vehicle', 'vehicle', 'vehicle', null, row => row.transporta_snapshot ?? row.transportlidzeklis),
       party('client', 'client', row => row.klients?.persona), party('provider', 'provider', row => row.transportlidzeklis?.sniedzejs?.persona),
-      date('sakuma_laiks', 'start'), date('beigu_laiks', 'end'), money('kopa_summa', 'amount'),
+      date('sakuma_laiks', 'start'), date('beigu_laiks', 'end'), money('kopa_summa', 'amount'), column('pricing_snapshot', 'rental.rate', 'tariff'),
       state('apmaksas_statuss', 'status', 'apmaksas_statuss'), column('invoice', 'invoice', 'text', null, row => row.maksajumi?.map(item => item.rekins).filter(Boolean).join(', ')),
     ],
   },

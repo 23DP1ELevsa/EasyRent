@@ -72,6 +72,7 @@ class AdministrationTest extends TestCase
         $admin = $this->account('administrators');
         [$client, $owner, $vehicle] = $this->rental();
         $bookingId = $this->book($client, $vehicle)->assertCreated()->json('rezervacija_id');
+        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
         $payment = $this->api($client, 'POST', "/api/rezervacijas/$bookingId/pay")->assertOk()->json('maksajums');
 
         $users = $this->api($admin, 'GET', '/api/admin/users?verified=1&status=active&role=klients&sort=epasts&direction=asc&per_page=1')
@@ -157,6 +158,7 @@ class AdministrationTest extends TestCase
         $admin = $this->account('administrators');
         [$client, $owner, $vehicle] = $this->rental();
         $bookingId = $this->book($client, $vehicle)->assertCreated()->json('rezervacija_id');
+        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
         $payment = $this->api($client, 'POST', "/api/rezervacijas/$bookingId/pay")->assertOk()->json('maksajums');
         $this->api($client, 'GET', "/api/rezervacijas/$bookingId/invoice")->assertOk();
         $token = $owner->createToken('legacy')->plainTextToken;
@@ -397,10 +399,16 @@ class AdministrationTest extends TestCase
 
     private function book(Persona $client, Transportlidzeklis $vehicle, int $days = 3): TestResponse
     {
-        return $this->api($client, 'POST', '/api/rezervacijas', [
+        $period = [
             'transportlidzeklis_id' => $vehicle->getKey(),
             'sakuma_laiks' => now()->addDays($days)->toISOString(), 'beigu_laiks' => now()->addDays($days + 1)->toISOString(),
-        ]);
+        ];
+        $quote = $this->api($client, 'POST', '/api/rezervacijas/quote', $period);
+        if ($quote->isOk()) {
+            $period['quote_token'] = $quote->json('quote_token');
+        }
+
+        return $this->api($client, 'POST', '/api/rezervacijas', $period);
     }
 
     private function api(?Persona $user, string $method, string $url, array $body = [], ?string $token = null): TestResponse

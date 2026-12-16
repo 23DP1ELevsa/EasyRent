@@ -1,0 +1,23 @@
+<template>
+  <div>
+    {{ t('rental.' + pricing.unit) }} · {{ pricing.units }} × {{ formatPrice(pricing.unit_price) }}
+    <br>{{ t('rental.until') }} · {{ paidUntil }}
+    <details class="mt-1">
+      <summary>{{ t('rental.terms') }}</summary>
+      <RentalRates details :vehicle="pricing.settings" />
+    </details>
+  </div>
+</template>
+<script setup>
+  import { useLocale } from '@/stores/locale'
+  import RentalRates from './RentalRates.vue'
+
+  defineProps({
+    pricing: { type: Object, required: true },
+    paidUntil: { type: String, required: true },
+  })
+  const { t, formatPrice } = useLocale()
+</script>
+<style scoped>
+summary { cursor: pointer; font-weight: 700; }
+</style>

@@ -127,6 +127,12 @@ class AccountDeletionController extends Controller
             $result['blocking_payments_count'] = $pendingPayments;
         }
 
+        if ($persona->loma === 'klients' && $persona->klients()->value('balance_cents') > 0) {
+            $result['can_delete'] = false;
+            $result['reason'] = 'wallet_balance';
+            $result['message'] = __('rental.balance_remaining');
+        }
+
         return $result;
     }
 

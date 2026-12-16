@@ -5,7 +5,7 @@ import { personName, vehicleName } from './sections'
 export function useAdminFormat () {
   const { t, getIntlLocale, formatPrice } = useLocale()
   const { licenceLabel } = useVehicleLabels()
-  const label = (key, params) => t(/^(vehicleLicence|vehiclePhotos)\./.test(key) ? key : `admin.${key}`, params)
+  const label = (key, params) => t(/^(vehicleLicence|vehiclePhotos|rental)\./.test(key) ? key : `admin.${key}`, params)
   const status = value => label(`values.${value}`)
   const number = value => new Intl.NumberFormat(getIntlLocale()).format(value ?? 0)
   const date = (value, time = true) => {
@@ -23,6 +23,15 @@ export function useAdminFormat () {
       case 'date': return date(value)
       case 'number': return number(value)
       case 'id': return `#${value}`
+      case 'rates': {
+        return [
+          formatPrice(value.dienas_nomas_cena) + '/' + t('map.perDay'),
+          value.hourly_rental_enabled && formatPrice(value.hourly_price) + '/' + t('rental.perHour'),
+        ].filter(Boolean).join(' · ')
+      }
+      case 'tariff': {
+        return t('rental.' + value.unit) + ' · ' + value.units + ' × ' + formatPrice(value.unit_price)
+      }
       case 'money': return formatPrice(value)
       case 'person': return personName(value) || (value.persona_id ? `#${value.persona_id}` : '—')
       case 'vehicle': return vehicleName(value) || '—'
