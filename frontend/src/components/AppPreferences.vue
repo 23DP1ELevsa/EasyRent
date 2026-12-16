@@ -4,7 +4,7 @@
       <v-btn
         v-bind="props"
         :aria-label="t('app.settings')"
-        class="map-settings"
+        class="app-settings"
         icon="mdi-cog-outline"
         size="44"
         :title="t('app.settings')"
@@ -45,7 +45,7 @@
           :aria-pressed="mode === themeMode"
           :data-mode="mode"
           type="button"
-          @click="$emit('theme', mode)"
+          @click="applyTheme(mode)"
         >
           <v-icon :icon="mode === 'light' ? 'mdi-weather-sunny' : 'mdi-weather-night'" size="20" />
           {{ t(`app.theme.${mode}`) }}
@@ -57,17 +57,16 @@
 </template>
 
 <script setup>
-  import { ref } from 'vue'
+  import { inject, ref } from 'vue'
   import { useLocale } from '@/stores/locale'
 
-  defineProps({ themeMode: { type: String, required: true } })
-  defineEmits(['theme'])
+  const { themeMode, applyTheme } = inject('easyRentAppearance')
   const { t, locale, supportedLanguages, setLocale } = useLocale()
   const open = ref(false)
 </script>
 
 <style scoped>
-.map-settings { color: var(--er-night-text); }
+.app-settings { color: inherit; }
 .preferences { padding: 14px 20px 20px; }
 header { display: flex; align-items: center; justify-content: space-between; }
 h2 { font-size: 1.3rem; }

@@ -29,6 +29,8 @@ export default {
   },
   app: {
     loading: 'Загрузка…',
+    discardPrompt: 'Удалить несохранённые изменения?',
+    discard: 'Удалить',
     settings: 'Настройки',
     appearance: 'Оформление',
     brandSubtitle: 'Аренда транспорта в Латвии',

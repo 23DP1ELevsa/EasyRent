@@ -479,21 +479,16 @@ async function input (selector, value) {
   await delay(250)
 }
 async function changeLanguage (locale) {
-  if (await evaluate('!!document.querySelector(".map-settings")')) {
-    await changeMapSetting(`[lang="${locale}"]`)
-    assert.equal(await evaluate('localStorage.getItem("easy-rent-locale")'), locale)
-    return
-  }
-  const index = ['lv', 'ru', 'en'].indexOf(locale)
-  await evaluate(`document.querySelectorAll('.language-switch button')[${index}].click()`)
+  await changeSetting(`[lang="${locale}"]`)
+  assert.equal(await evaluate('localStorage.getItem("easy-rent-locale")'), locale)
   await waitFor(`document.documentElement.lang === '${locale}'`)
 }
-async function changeMapSetting (selector) {
-  await click('.map-settings')
+async function changeSetting (selector) {
+  await click('.app-settings')
   await click(`.preferences button${selector}`)
   assert.ok(await evaluate(`document.querySelector('.preferences button${selector}').getAttribute('aria-pressed') === 'true'`))
   await key('Escape')
-  assert.ok(await evaluate('document.activeElement.matches(".map-settings")'))
+  assert.ok(await evaluate('document.activeElement.matches(".app-settings")'))
 }
 async function key (value, extra = {}) {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: value, code: value, ...extra })
@@ -573,7 +568,7 @@ async function checkProviderColors () {
 }
 async function noOverflow () {
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'No page horizontal overflow')
-  assert.ok(await evaluate(`[...document.querySelectorAll('.slide-over-body, .browse-controls, .results-scroll')].filter(el => el.getClientRects().length).every(el => el.scrollWidth <= el.clientWidth + 1)`), 'No panel horizontal overflow')
+  assert.ok(await evaluate(`[...document.querySelectorAll('.rental-panel-body, .browse-controls, .results-scroll')].filter(el => el.getClientRects().length).every(el => el.scrollWidth <= el.clientWidth + 1)`), 'No panel horizontal overflow')
 }
 
 try {
@@ -593,8 +588,8 @@ try {
   const switchToMap = '.map-view-switch [data-view="map"]'
   const switchToList = '.map-view-switch [data-view="list"]'
   const searchResults = '.results-heading p'
-  const applyFilters = '.slide-over-footer button[type=submit]'
-  const draftReset = '.slide-over-footer .v-btn:first-child'
+  const applyFilters = '.rental-panel-footer button[type=submit]'
+  const draftReset = '.rental-panel-footer .v-btn:first-child'
   const mapWidth = (await bounds('.map-canvas')).width
   assert.equal((await bounds('.map-workspace')).width, 420)
   assert.ok(await evaluate('!document.querySelector(".rental-filters")'), 'Detailed filters stay out of the results')
@@ -710,8 +705,8 @@ try {
   assert.ok(await evaluate('!!document.querySelector(".gallery-viewport.is-zoomed")'))
   await key('Escape')
   await click('.toolbar-filter')
-  await click('.rental-slide-over .licence-options button:nth-child(3)')
-  await click('.rental-slide-over .licence-options button:nth-child(6)')
+  await click('.rental-dialog .licence-options button:nth-child(3)')
+  await click('.rental-dialog .licence-options button:nth-child(6)')
   assert.match(await evaluate(`document.querySelector('${applyFilters}').textContent`), /Show results \(3\)/)
   assert.equal(await evaluate(`document.querySelectorAll('${listingCards}').length`), 12, 'Licence choices stay in the draft')
   await click(applyFilters)
@@ -757,10 +752,10 @@ try {
   assert.equal(columns, 4)
   await screenshot('desktop-list')
   await click('.toolbar-filter')
-  await waitFor('!!document.querySelector(".rental-slide-over.v-overlay--active")')
-  const modal = await bounds('.rental-slide-over .v-overlay__content')
+  await waitFor('!!document.querySelector(".rental-dialog.v-overlay--active")')
+  const modal = await bounds('.rental-dialog .v-overlay__content')
   assert.ok(Math.abs(modal.x + modal.width / 2 - 720) < 2 && Math.abs(modal.y + modal.height / 2 - 500) < 2, 'Filters are centered')
-  await input('.rental-slide-over input', 'Honda')
+  await input('.rental-dialog input', 'Honda')
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 12, 'Draft is not applied')
   assert.match(await evaluate(`document.querySelector('${applyFilters}').textContent`), /Show results \(1\)/)
   await screenshot('desktop-filters')
@@ -768,13 +763,13 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 12)
   assert.ok(await evaluate('document.activeElement.closest(".toolbar-filter") !== null'), 'Focus returns to filter trigger')
   await click('.toolbar-filter')
-  assert.equal(await evaluate('document.querySelector(".rental-slide-over input").value'), 'Honda', 'Dismissal preserves the unapplied draft')
-  await input('.rental-slide-over input', 'Honda')
+  assert.equal(await evaluate('document.querySelector(".rental-dialog input").value'), 'Honda', 'Dismissal preserves the unapplied draft')
+  await input('.rental-dialog input', 'Honda')
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 20, y: 300, button: 'left', clickCount: 1 })
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 20, y: 300, button: 'left', clickCount: 1 })
-  await waitFor('!document.querySelector(".rental-slide-over.v-overlay--active")', 'Outside click cancels')
+  await waitFor('!document.querySelector(".rental-dialog.v-overlay--active")', 'Outside click cancels')
   await click('.toolbar-filter')
-  await input('.rental-slide-over input', 'Honda')
+  await input('.rental-dialog input', 'Honda')
   await click(applyFilters)
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 1)
   await click(switchToMap)
@@ -788,7 +783,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".list-catalog .rental-vehicle").length'), 1, 'Draft reset stays local')
   await click(applyFilters)
   await click('.toolbar-filter')
-  await input('.rental-slide-over input', 'No matching vehicle')
+  await input('.rental-dialog input', 'No matching vehicle')
   await click(applyFilters)
   assert.ok(await evaluate('document.querySelector(".list-catalog .dialog-state").textContent.includes("No results")'))
   await click('.list-catalog .dialog-state .v-btn')
@@ -815,12 +810,12 @@ try {
   await send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await screenshot('mobile-list')
   await click('.toolbar-filter')
-  assert.equal(await evaluate('Math.round(document.querySelector(".rental-slide-over .v-overlay__content").getBoundingClientRect().width)'), 390)
+  assert.equal(await evaluate('Math.round(document.querySelector(".rental-dialog .v-overlay__content").getBoundingClientRect().width)'), 390)
   await noOverflow()
   await screenshot('mobile-filters')
-  await input('.rental-slide-over input', 'Toyota')
+  await input('.rental-dialog input', 'Toyota')
   await resize(390, 500)
-  assert.ok(await evaluate('document.querySelector(".slide-over-footer").getBoundingClientRect().bottom <= innerHeight + 1'), 'Footer stays visible with reduced viewport height')
+  assert.ok(await evaluate('document.querySelector(".rental-panel-footer").getBoundingClientRect().bottom <= innerHeight + 1'), 'Footer stays visible with reduced viewport height')
   await noOverflow()
   await resize(390, 844)
   await evaluate(`(() => {
@@ -830,15 +825,15 @@ try {
     })
     visualViewport.dispatchEvent(new Event('resize'))
   })()`)
-  await waitFor('document.querySelector(".slide-over-footer").getBoundingClientRect().bottom <= 423', 'Filter actions clear an overlaid keyboard')
+  await waitFor('document.querySelector(".rental-panel-footer").getBoundingClientRect().bottom <= 423', 'Filter actions clear an overlaid keyboard')
   await evaluate(`(() => {
     delete visualViewport.height
     delete visualViewport.offsetTop
     visualViewport.dispatchEvent(new Event('resize'))
   })()`)
-  await evaluate('document.querySelector(".slide-over-header .v-btn").focus()')
+  await evaluate('document.querySelector(".rental-panel-header .v-btn").focus()')
   await key('Tab', { modifiers: 8 })
-  assert.ok(await evaluate('!!document.activeElement.closest(".slide-over-card")'), 'Focus stays in modal')
+  assert.ok(await evaluate('!!document.activeElement.closest(".rental-panel-card")'), 'Focus stays in modal')
   await key('Escape')
   await click(switchToMap)
   const sheet = state => `document.querySelector('.browse-layout').dataset.sheet === '${state}'`
@@ -846,7 +841,7 @@ try {
   await click('.sheet-step:last-child')
   assert.ok(await evaluate(sheet('half')))
   await click('.mobile-menu-toggle')
-  await waitFor('!!document.querySelector(".drawer.v-navigation-drawer--active .drawer-preferences .v-select")', 'Language and theme controls are available from the mobile menu')
+  await waitFor('!!document.querySelector(".drawer.v-navigation-drawer--active .drawer-links")', 'Mobile navigation opens')
   await key('Escape')
   assert.ok(await evaluate('document.activeElement.matches(".mobile-menu-toggle") && !document.querySelector(".drawer.v-navigation-drawer--active")'))
   await click('.map-actions button:last-child')
@@ -898,12 +893,14 @@ try {
     return marker.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
   })()`
   assert.ok(await evaluate(selectedMarkerVisible))
+  await click('.marker-point[title="Rental 1"]')
+  await waitFor('document.querySelectorAll(".map-workspace .rental-vehicle").length === 6')
   const halfResults = (await bounds('.results-scroll')).height
   await swipeSheet(-80)
   await waitFor(sheet('expanded'), 'Swipe up expands the results')
   assert.ok((await bounds('.results-scroll')).height > halfResults)
   await delay(350)
-  assert.ok(await evaluate(selectedMarkerVisible), 'The expanded sheet leaves the selected marker visible')
+  assert.ok(await evaluate('document.querySelector(".map-viewport").inert && document.querySelector(".map-workspace").offsetHeight > innerHeight * 0.8'), 'Full results own the viewport below navigation')
   await screenshot('mobile-map-expanded')
   const scroll = await bounds('.results-scroll')
   const start = { x: 120, y: scroll.y + scroll.height - 70 }
@@ -914,9 +911,10 @@ try {
   }
   await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await waitFor('document.querySelector(".results-scroll").scrollTop > 0', 'The list scrolls separately from the map')
-  assert.ok(await evaluate(sheet('expanded')) && await evaluate(selectedMarkerVisible))
+  assert.ok(await evaluate(sheet('expanded')))
   await swipeSheet(80)
   await waitFor(sheet('half'), 'Swipe down restores the half state')
+  assert.ok(await evaluate(selectedMarkerVisible))
   await swipeSheet(80)
   await waitFor(sheet('collapsed'), 'Swipe down makes the map fully interactive')
   await click('.sheet-step:last-child')
@@ -929,7 +927,7 @@ try {
   const dimensions = [[320, 568], [360, 800], [390, 844], [412, 915], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1440, 1000], [1920, 1080], [2560, 1440], [844, 390]]
   for (const theme of ['light', 'dark']) {
     if (await evaluate('document.documentElement.dataset.theme') !== theme) {
-      await changeMapSetting(`[data-mode="${theme}"]`)
+      await changeSetting(`[data-mode="${theme}"]`)
       assert.equal(await evaluate('localStorage.getItem("theme-mode")'), theme)
     }
     for (const locale of ['lv', 'ru', 'en']) {
@@ -956,7 +954,7 @@ try {
       }
     }
   }
-  await changeMapSetting('[data-mode="light"]')
+  await changeSetting('[data-mode="light"]')
 
   transportFixture = 'pagination'
   await resize(1440, 1000)
@@ -1001,6 +999,8 @@ try {
   await evaluate('window.dispatchEvent(new CustomEvent(\'user-updated\', { detail: { persona_id: 1, loma: \'pakalpojumu_sniedzejs\', pakalpojumu_sniedzejs: { sniedzejs_id: 1 }, sniedzejs: { sniedzejs_id: 1 } } }))')
   await waitFor('!!document.querySelector(".toolbar-add")')
   await click('.toolbar-add')
+  const providerModal = await bounds('.rental-dialog .v-overlay__content')
+  assert.ok(Math.abs(providerModal.x + providerModal.width / 2 - 720) < 2)
   assert.equal(await evaluate('document.querySelectorAll(".provider-panel form").length'), 1, 'Providers only see the vehicle form')
   assert.equal(await evaluate('document.querySelectorAll(".provider-panel .v-select").length'), 5, 'The form includes a licence select')
   assert.ok(await evaluate('document.querySelector(".provider-panel button[type=submit]").disabled'))
@@ -1027,6 +1027,9 @@ try {
   assert.ok(await evaluate('document.querySelector(".photo-picker__grid button[aria-pressed=true]")'))
   assert.ok((await bounds('.provider-panel .v-text-field:last-of-type .v-field')).height < 64, 'The photo section leaves registration input at its normal height')
   await screenshot('provider-panel')
+  await key('Escape')
+  await clickDialogButton('Discard unsaved changes?', 'Cancel')
+  await waitFor('!!document.querySelector(".photo-picker__grid img")')
   await evaluate(`(() => {
     const fetch = window.fetch
     window.fetch = (path, options) => {
@@ -1043,7 +1046,7 @@ try {
   assert.deepEqual({ ...listingForm, bytes: undefined }, { category: 'B', main: '0', type: 'image/jpeg', bytes: undefined })
   assert.ok(listingForm.bytes > 0 && listingForm.bytes < 1536 * 1024)
   assert.match(writes.at(-1).contentType, /^multipart\/form-data; boundary=/)
-  await key('Escape')
+  await waitFor('!document.querySelector(".provider-panel")')
   await click('.list-catalog .rental-vehicle:first-child .rental-vehicle__actions .v-btn:last-child')
   assert.ok(await evaluate('document.querySelector(".v-dialog.v-overlay--active").textContent.includes("Edit vehicle")'), 'Owner edit action')
   assert.equal(await evaluate('document.querySelectorAll(".v-dialog.v-overlay--active .v-select").length'), 5)
@@ -1080,7 +1083,7 @@ try {
   await key('Escape')
   await evaluate('window.dispatchEvent(new CustomEvent(\'user-updated\', { detail: null }))')
   assert.ok(await evaluate('!document.querySelector(".toolbar-add")'), 'Provider action hidden from guest')
-  await changeMapSetting('[data-mode="dark"]')
+  await changeSetting('[data-mode="dark"]')
   assert.equal(await evaluate('document.documentElement.dataset.theme'), 'dark')
   await screenshot('desktop-dark')
   for (const [locale, type, zoomLabel, directions, opening, copying] of [
@@ -1097,7 +1100,7 @@ try {
     assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('${navigationMenu}')).backgroundColor`), lightMenuBackground)
     await key('Escape')
     await click('.toolbar-filter')
-    assert.ok(await evaluate(`document.querySelector('.slide-over-card').textContent.includes(${JSON.stringify(type)})`))
+    assert.ok(await evaluate(`document.querySelector('.rental-panel-card').textContent.includes(${JSON.stringify(type)})`))
     assert.equal(await evaluate('document.querySelector(".leaflet-control-zoom-in").getAttribute("aria-label")'), zoomLabel)
     await noOverflow()
     await screenshot(`filters-${locale}-dark`)
@@ -1587,12 +1590,11 @@ try {
   await waitFor('document.querySelector(".admin-sidebar").classList.contains("v-navigation-drawer--active")')
   await click('.admin-navigation a[href="/admin/reports"]')
   await waitFor('location.pathname === "/admin/reports" && document.querySelector(".table-empty")?.textContent.includes("No records")')
-  await click('.admin-bar button[aria-label="Language"]')
-  await evaluate('[...document.querySelectorAll(".v-overlay .v-list-item")].find(item => item.textContent.includes("Русский")).click()')
+  await changeLanguage('ru')
   await waitFor('document.documentElement.lang === "ru" && document.querySelector(".admin-content h1")?.textContent === "Жалобы"')
   await noOverflow()
   const themeBefore = await evaluate('document.documentElement.dataset.theme')
-  await click('.admin-bar button:nth-last-child(2)')
+  await changeSetting(themeBefore === 'dark' ? '[data-mode="light"]' : '[data-mode="dark"]')
   await waitFor(`document.documentElement.dataset.theme !== ${JSON.stringify(themeBefore)}`)
   await screenshot('admin-mobile-ru')
   await click('.admin-bar button:last-child')

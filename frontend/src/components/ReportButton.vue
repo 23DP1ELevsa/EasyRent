@@ -1,6 +1,7 @@
 <template>
   <v-btn v-if="targetId" size="small" variant="text" prepend-icon="mdi-flag-outline" @click="open">{{ label('reportAction') }}</v-btn>
-  <v-dialog v-model="dialog" :persistent="saving" max-width="500">
+  <DiscardChanges ref="discardChanges" />
+  <v-dialog :model-value="dialog" :persistent="saving" max-width="500" @update:model-value="closeReport">
     <v-card>
       <v-form @submit.prevent="submit">
         <v-card-title>{{ label('reportAction') }}</v-card-title>
@@ -12,7 +13,7 @@
           <TurnstileCaptcha v-if="dialog && captchaEnabled" ref="captcha" v-model="captchaToken" action="report" />
         </v-card-text>
         <v-card-actions class="justify-end">
-          <v-btn :disabled="saving" variant="text" @click="dialog = false">{{ label('cancel') }}</v-btn>
+          <v-btn :disabled="saving" variant="text" @click="closeReport">{{ label('cancel') }}</v-btn>
           <v-btn :disabled="description.trim().length < 10 || !captchaReady" :loading="saving" color="primary" type="submit">{{ label('confirm') }}</v-btn>
         </v-card-actions>
       </v-form>
@@ -24,6 +25,7 @@
 import { computed, ref } from 'vue'
 import { useAdminFormat } from '@/admin/format'
 import { reportReasons } from '@/admin/sections'
+import DiscardChanges from '@/components/DiscardChanges.vue'
 import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
 import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
 import { useLocale } from '@/stores/locale'
@@ -40,6 +42,17 @@ const description = ref('')
 const reason = ref('other')
 const error = ref('')
 const saving = ref(false)
+
+const discardChanges = ref(null)
+
+function closeReport () {
+  if (saving.value) return
+  if (description.value || reason.value !== 'other') {
+    discardChanges.value.request(() => {
+      dialog.value = false
+    })
+  } else dialog.value = false
+}
 
 function open () {
   description.value = ''

@@ -1,7 +1,6 @@
 <template>
   <div ref="mapPage" class="map-page" :style="mapViewportStyle">
     <div
-      ref="browseLayout"
       class="browse-layout"
       :class="{ 'is-list': !isMap, 'is-mobile': isMobile, 'is-sidebar-collapsed': isMap && !isMobile && !sidebarOpen }"
       :data-sheet="isMap && isMobile ? visibleSheet : undefined"
@@ -70,7 +69,7 @@
         </Teleport>
       </header>
 
-      <div v-show="isMap" ref="mapViewport" class="map-viewport">
+      <div v-show="isMap" ref="mapViewport" class="map-viewport" :inert="isMobile && visibleSheet === 'expanded'">
         <div id="map" :aria-label="copy.mapView" class="map-canvas" role="region" />
         <Teleport v-if="markerPopup" :to="markerPopup.target">
           <strong>{{ markerPopup.point.name }}</strong>
@@ -117,7 +116,7 @@
             ref="sheetHandle"
             aria-controls="rental-results"
             :aria-expanded="visibleSheet !== 'collapsed'"
-            :aria-label="`${visibleSheet === 'expanded' ? copy.collapseResults : copy.expandResults} · ${sheetTitle}`"
+            :aria-label="`${visibleSheet === 'expanded' ? copy.mapView : copy.expandResults} · ${sheetTitle}`"
             class="sheet-handle"
             type="button"
             @click="toggleSheet"
@@ -125,11 +124,10 @@
             @keydown.up.prevent="stepSheet(1)"
             @pointercancel="cancelSheetDrag"
             @pointerdown="startSheetDrag"
-            @pointermove="moveSheet"
             @pointerup="finishSheetDrag"
           >
             <span aria-hidden="true" class="sheet-grip" />
-            <span v-if="visibleSheet === 'collapsed'" class="sheet-title">{{ sheetTitle }}</span>
+            <span class="sheet-title">{{ visibleSheet === 'expanded' ? copy.mapView : visibleSheet === 'collapsed' ? sheetTitle : activePoint ? copy.expandResults : copy.rentalPoints }}</span>
           </button>
           <button
             :aria-label="copy.expandResults"
@@ -215,7 +213,8 @@
               >{{ copy.addVehicle }}</v-btn>
             </div>
 
-            <div v-if="isWorkspaceLoading" class="dialog-state" role="status">
+            <div v-if="isMap && isMobile && visibleSheet === 'collapsed'" hidden />
+            <div v-else-if="isWorkspaceLoading" class="dialog-state" role="status">
               <v-progress-circular color="primary" indeterminate size="22" />{{ copy.loading }}
             </div>
             <div v-else-if="errorText" class="dialog-state" role="alert">
@@ -281,9 +280,9 @@
       </section>
     </div>
 
-    <RentalSlideOver
+    <DiscardChanges ref="discardChanges" />
+    <RentalDialog
       v-model="filtersOpen"
-      centered
       :is-mobile="isMobile"
       return-focus=".toolbar-filter"
       :style="dialogViewportStyle"
@@ -305,15 +304,16 @@
           {{ t('map.showResults', { count: draftResultCount }) }}
         </v-btn>
       </template>
-    </RentalSlideOver>
-    <RentalSlideOver
+    </RentalDialog>
+    <RentalDialog
       v-if="isProvider"
-      v-model="providerDialog"
       :is-mobile="isMobile"
+      :model-value="providerDialog"
       return-focus=".toolbar-add"
       :style="dialogViewportStyle"
       :title="copy.addVehicle"
-      width="540"
+      width="680"
+      @update:model-value="closeProvider"
     >
       <div class="provider-panel">
         <v-form @submit.prevent="submitVehicle">
@@ -388,40 +388,49 @@
           </v-btn>
         </v-form>
       </div>
-    </RentalSlideOver>
+    </RentalDialog>
 
-    <v-dialog max-width="600" :model-value="!!detailVehicle" @update:model-value="value => { if (!value) detailVehicle = null }">
-      <v-card v-if="detailVehicle" class="rental-dialog__card">
-        <v-card-title>{{ copy.vehicleDetails }}</v-card-title>
-        <v-card-text>
-          <RentalVehicleCard
-            :available="isVehicleAvailable(detailVehicle)"
-            :can-edit="isProvider && isOwnVehicle(detailVehicle)"
-            :can-reserve="isClient || !user"
-            :details="buildVehicleDetails(detailVehicle)"
-            :provider="vehicleProviders.get(detailVehicle.transportlidzeklis_id)"
-            :show-details="false"
-            :vehicle="detailVehicle"
-            @details="detailVehicle = null"
-            @edit="openEditVehicle(detailVehicle); detailVehicle = null"
-            @reserve="openReservation(detailVehicle); detailVehicle = null"
-            @reviews="openReviews(detailVehicle); detailVehicle = null"
-            @select-provider="selectPoint(vehicleProviders.get(detailVehicle.transportlidzeklis_id)?.id); detailVehicle = null"
-          />
-          <v-btn
-            block
-            class="mt-3"
-            prepend-icon="mdi-star-outline"
-            variant="text"
-            @click="openReviews(detailVehicle); detailVehicle = null"
-          >{{ copy.reviews }}</v-btn>
-          <v-btn block class="mt-2" variant="tonal" @click="openCompany(vehicleProviders.get(detailVehicle.transportlidzeklis_id)?.id)">{{ copy.viewProvider }}</v-btn>
-        </v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="detailVehicle = null">{{ copy.close }}</v-btn></v-card-actions>
-      </v-card>
-    </v-dialog>
+    <RentalDialog
+      :is-mobile="isMobile"
+      :model-value="!!detailVehicle"
+      :title="copy.vehicleDetails"
+      width="600"
+      @update:model-value="detailVehicle = null"
+    >
+      <template v-if="detailVehicle">
+        <RentalVehicleCard
+          :available="isVehicleAvailable(detailVehicle)"
+          :can-edit="isProvider && isOwnVehicle(detailVehicle)"
+          :can-reserve="isClient || !user"
+          :details="buildVehicleDetails(detailVehicle)"
+          :provider="vehicleProviders.get(detailVehicle.transportlidzeklis_id)"
+          :show-details="false"
+          :vehicle="detailVehicle"
+          @details="detailVehicle = null"
+          @edit="openEditVehicle(detailVehicle); detailVehicle = null"
+          @reserve="openReservation(detailVehicle); detailVehicle = null"
+          @reviews="openReviews(detailVehicle); detailVehicle = null"
+          @select-provider="selectPoint(vehicleProviders.get(detailVehicle.transportlidzeklis_id)?.id); detailVehicle = null"
+        />
+        <v-btn
+          block
+          class="mt-3"
+          min-height="46"
+          prepend-icon="mdi-star-outline"
+          variant="text"
+          @click="openReviews(detailVehicle); detailVehicle = null"
+        >{{ copy.reviews }}</v-btn>
+        <v-btn
+          block
+          class="mt-2"
+          min-height="46"
+          variant="tonal"
+          @click="openCompany(vehicleProviders.get(detailVehicle.transportlidzeklis_id)?.id)"
+        >{{ copy.viewProvider }}</v-btn>
+      </template>
+    </RentalDialog>
 
-    <v-dialog v-model="reservationDialog" max-width="520">
+    <v-dialog max-width="520" :model-value="reservationDialog" @update:model-value="closeReservation">
       <v-card class="rental-dialog__card">
         <v-card-title class="font-weight-bold">{{ copy.reservationTitle }}</v-card-title>
         <v-divider />
@@ -518,13 +527,13 @@
         </v-card-text>
         <v-card-actions class="px-4 pb-4">
           <v-spacer />
-          <v-btn variant="text" @click="reservationDialog = false">{{ copy.cancel }}</v-btn>
+          <v-btn variant="text" @click="closeReservation">{{ copy.cancel }}</v-btn>
           <v-btn color="primary" :disabled="!isReservationFormValid" :loading="reservationLoading" @click="createReservation">{{ copy.reserve }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="paymentDialog" max-width="480">
+    <v-dialog v-model="paymentDialog" max-width="480" :persistent="paymentLoading">
       <v-card class="rental-dialog__card">
         <v-card-title class="font-weight-bold">{{ copy.paymentTitle }}</v-card-title>
         <v-divider />
@@ -543,7 +552,7 @@
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="cancelDialog" max-width="420">
+    <v-dialog v-model="cancelDialog" max-width="420" :persistent="paymentLoading">
       <v-card class="rental-dialog__card">
         <v-card-title class="font-weight-bold">{{ copy.confirmTitle }}</v-card-title>
         <v-divider />
@@ -558,7 +567,7 @@
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="editDialog" max-width="520">
+    <v-dialog max-width="520" :model-value="editDialog" @update:model-value="closeEdit">
       <v-card class="rental-dialog__card">
         <v-card-title class="font-weight-bold">{{ copy.editVehicleTitle }}</v-card-title>
         <v-divider />
@@ -630,7 +639,7 @@
             {{ copy.delete }}
           </v-btn>
           <v-spacer />
-          <v-btn variant="text" @click="editDialog = false">{{ copy.cancel }}</v-btn>
+          <v-btn variant="text" @click="closeEdit">{{ copy.cancel }}</v-btn>
           <v-btn color="primary" :disabled="deleteVehicleLoading" :loading="editLoading" @click="saveVehicle">{{ copy.save }}</v-btn>
         </v-card-actions>
       </v-card>
@@ -654,7 +663,7 @@
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="reviewDialog" max-width="760">
+    <v-dialog max-width="760" :model-value="reviewDialog" @update:model-value="closeReview">
       <v-card class="rental-dialog__card">
         <v-card-title class="font-weight-bold d-flex align-center justify-space-between">
           <div>
@@ -752,7 +761,7 @@
         <v-card-actions class="px-4 pb-4">
           <v-spacer />
           <v-btn v-if="!user" variant="text" @click="router.push(AUTH_ROUTE)">{{ copy.login }}</v-btn>
-          <v-btn color="primary" variant="text" @click="reviewDialog = false">{{ copy.close }}</v-btn>
+          <v-btn color="primary" variant="text" @click="closeReview">{{ copy.close }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -765,11 +774,12 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
+  import DiscardChanges from '@/components/DiscardChanges.vue'
   import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
   import MapViewSwitch from '@/components/MapViewSwitch.vue'
+  import RentalDialog from '@/components/RentalDialog.vue'
   import RentalFilterGroups from '@/components/RentalFilterGroups.vue'
   import RentalPointList from '@/components/RentalPointList.vue'
-  import RentalSlideOver from '@/components/RentalSlideOver.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
   import ReportButton from '@/components/ReportButton.vue'
   import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
@@ -810,7 +820,6 @@
   const providerDialog = ref(false)
   const sheetPositions = ['collapsed', 'half', 'expanded']
   const sheetPosition = ref('collapsed')
-  const browseLayout = ref(null)
   const visualViewport = window.visualViewport
   const keyboardViewport = shallowRef(null)
   const visibleSheet = computed(() => keyboardViewport.value && !filtersOpen.value && !providerDialog.value ? 'collapsed' : sheetPosition.value)
@@ -1180,6 +1189,45 @@
   const newPhotos = ref([])
   const newPrimaryPhoto = ref(0)
   const processingNewPhotos = ref(false)
+  const discardChanges = ref(null)
+  let originalEdit
+  let originalReview
+  let originalPeriod
+
+  function closeProvider () {
+    if (providerLoading.value || processingNewPhotos.value) return
+    if (newPhotos.value.length > 0 || JSON.stringify(newVehicle.value) !== JSON.stringify(blankVehicle())) {
+      discardChanges.value.request(() => {
+        newVehicle.value = blankVehicle()
+        newPhotos.value = []
+        newPrimaryPhoto.value = 0
+        providerDialog.value = false
+      })
+    } else providerDialog.value = false
+  }
+
+  function closeForm (dialog, form, original, busy) {
+    if (busy.value) return
+    if (JSON.stringify(form.value) === original) {
+      dialog.value = false
+      return
+    }
+    discardChanges.value.request(() => {
+      form.value = JSON.parse(original)
+      dialog.value = false
+    })
+  }
+
+  function closeEdit () {
+    closeForm(editDialog, editVehicle, originalEdit, editLoading)
+  }
+  function closeReview () {
+    closeForm(reviewDialog, reviewForm, originalReview, reviewSaving)
+  }
+  function closeReservation () {
+    closeForm(reservationDialog, reservation, originalPeriod, reservationLoading)
+  }
+
   const originalVehicleStatus = ref(null)
   const editNotice = computed(() => listingNotice({
     ...editVehicle.value,
@@ -1563,7 +1611,8 @@
 
   function toggleSheet (event) {
     if (ignoreHandleClick && event.detail > 0) return
-    stepSheet(visibleSheet.value === 'expanded' ? -1 : 1)
+    if (visibleSheet.value === 'expanded') sheetPosition.value = 'collapsed'
+    else stepSheet(1)
   }
 
   function startSheetDrag (event) {
@@ -1571,17 +1620,6 @@
     ignoreHandleClick = false
     sheetDrag = { pointerId: event.pointerId, y: event.clientY, time: event.timeStamp }
     event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function moveSheet (event) {
-    if (sheetDrag?.pointerId !== event.pointerId) return
-    const delta = sheetDrag.y - event.clientY
-    if (Math.abs(delta) > 5 || ignoreHandleClick) {
-      // Keep high-frequency pointer updates off the component render path.
-      browseLayout.value.style.setProperty('--sheet-offset', `${delta}px`)
-      browseLayout.value.style.transition = 'none'
-      ignoreHandleClick = true
-    }
   }
 
   function finishSheetDrag (event) {
@@ -1596,8 +1634,6 @@
 
   function cancelSheetDrag () {
     sheetDrag = null
-    browseLayout.value?.style.removeProperty('--sheet-offset')
-    browseLayout.value?.style.removeProperty('transition')
   }
 
   function requestLocation (onSuccess) {
@@ -1670,7 +1706,7 @@
     selectedPointVehiclePage.value = 1
     if (isMap.value) {
       if (isMobile.value) {
-        if (sheetPosition.value === 'collapsed') sheetPosition.value = 'half'
+        if (sheetPosition.value === 'collapsed') sheetPosition.value = window.innerHeight < 500 ? 'expanded' : 'half'
       } else {
         sidebarOpen.value = true
       }
@@ -1740,6 +1776,7 @@
 
       vehicleReviews.value = Array.isArray(result?.atsauksmes) ? result.atsauksmes : []
       resetReviewForm()
+      originalReview = JSON.stringify(reviewForm.value)
     } catch {
       reviewError.value = copy.value.messages.reviewLoadError
       vehicleReviews.value = []
@@ -1752,6 +1789,9 @@
     reviewVehicle.value = vehicle
     reviewSuccess.value = ''
     reviewError.value = ''
+    vehicleReviews.value = []
+    resetReviewForm()
+    originalReview = JSON.stringify(reviewForm.value)
     reviewDialog.value = true
     await loadVehicleReviews(vehicle.transportlidzeklis_id)
   }
@@ -1823,6 +1863,7 @@
     }
     activeVehicle.value = vehicle
     reservationError.value = ''
+    originalPeriod = JSON.stringify(reservation.value)
     reservationDialog.value = true
   }
 
@@ -1979,6 +2020,7 @@
       statuss: vehicle.statuss,
       registracijas_numurs: vehicle.registracijas_numurs,
     }
+    originalEdit = JSON.stringify(editVehicle.value)
     originalVehicleStatus.value = vehicle.statuss
     editError.value = ''
     editDialog.value = true
@@ -2101,6 +2143,7 @@
         return
       }
 
+      providerDialog.value = false
       providerSuccess.value = copy.value.messages.vehicleAdded
       newVehicle.value = blankVehicle()
       newPhotos.value = []
@@ -2151,10 +2194,9 @@
     const selected = activePoint.value
     mapInstance.invalidateSize({ pan: true, animate: false, debounceMoveend: true })
     if (isMobile.value && selected?.hasCoords) {
-      const narrowStrip = mapViewport.value.clientHeight < 110
       mapInstance.panInside([selected.lat, selected.lng], {
-        paddingTopLeft: narrowStrip ? [112, 22] : [66, 26],
-        paddingBottomRight: narrowStrip ? [112, 38] : [66, 44],
+        paddingTopLeft: [66, 26],
+        paddingBottomRight: [66, 44],
         animate: false,
       })
     }
@@ -2380,6 +2422,9 @@
   })
   watch(viewMode, async mode => {
     filtersOpen.value = false
+    if (mode === 'map' && isMobile.value && sheetPosition.value === 'expanded') {
+      sheetPosition.value = selectedPoint.value ? 'half' : 'collapsed'
+    }
     cancelSheetDrag()
     await nextTick()
     if (resultsScroll.value) resultsScroll.value.scrollTop = 0
@@ -2722,14 +2767,14 @@
 .is-mobile[data-sheet] .location-profile { justify-self: start; }
 .is-mobile[data-sheet] {
   --sheet-peek: calc(60px + env(safe-area-inset-bottom));
-  /* Keep the toolbar, both control stacks and attribution clear of the expanded sheet. */
-  --sheet-max: max(var(--sheet-peek), 100% - 180px);
-  --sheet-size: min(max(52%, 268px), var(--sheet-max) - 48px);
-  grid-template-rows: auto minmax(0, 1fr) clamp(var(--sheet-peek), var(--sheet-size) + var(--sheet-offset, 0px), var(--sheet-max));
-  transition: grid-template-rows .24s cubic-bezier(.2, .8, .3, 1);
+  --preview-height: min(max(48%, 268px), 100% - 180px);
+  grid-template-rows: auto minmax(0, 1fr) var(--preview-height);
 }
-.is-mobile[data-sheet='collapsed'] { --sheet-size: var(--sheet-peek); }
-.is-mobile[data-sheet='expanded'] { --sheet-size: var(--sheet-max); }
+.is-mobile[data-sheet='collapsed'] { grid-template-rows: auto minmax(0, 1fr) var(--sheet-peek); }
+.is-mobile[data-sheet='expanded'] .sheet-handle { color: var(--er-secondary); background: var(--er-primary-soft); }
+.is-mobile[data-sheet='expanded'] .sheet-grip { display: none; }
+.is-mobile[data-sheet='expanded'] .results-scroll { animation: reveal-results .16s ease-out; }
+@keyframes reveal-results { from { opacity: .6; transform: translateY(10px); } }
 .is-mobile[data-sheet] .map-viewport { grid-area: 2 / 1; }
 .is-mobile[data-sheet] .map-workspace {
   z-index: 1;
@@ -2737,6 +2782,7 @@
   border-radius: var(--er-radius-lg) var(--er-radius-lg) 0 0;
   box-shadow: var(--er-shadow-lg);
 }
+.is-mobile[data-sheet='expanded'] .map-workspace { grid-row: 2 / 4; border-radius: 0; }
 .is-mobile[data-sheet] .results-scroll { overscroll-behavior: none; }
 .is-mobile[data-sheet] .results-heading h2 { font-size: 1.1rem; }
 .is-mobile .active-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
@@ -2780,10 +2826,7 @@
 .is-mobile .map-actions { inset-inline: max(10px, env(safe-area-inset-left)) auto; inset-block-end: 20px; }
 .is-mobile :deep(.leaflet-control-zoom) { margin: 0 max(10px, env(safe-area-inset-right)) 4px 0 !important; }
 @media (max-height: 500px) {
-  .is-mobile[data-sheet='half'] { --sheet-size: (var(--sheet-max) + var(--sheet-peek)) / 2; }
-  .is-mobile[data-sheet='expanded'] .map-actions { flex-direction: row; }
-  .is-mobile[data-sheet='expanded'] :deep(.leaflet-control-zoom) { display: flex; }
-  .is-mobile[data-sheet='expanded'] { --sheet-max: max(var(--sheet-peek), 100% - 136px); }
+  .is-mobile[data-sheet] { --preview-height: max(var(--sheet-peek), 100% - 180px); }
 }
 @media (prefers-reduced-motion: reduce) { .map-page :deep(*) { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; } }
 

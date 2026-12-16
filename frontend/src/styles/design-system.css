@@ -87,7 +87,7 @@
 }
 
 html, body, #app { min-height: 100%; }
-html { background: var(--er-bg); scroll-behavior: smooth; scroll-padding-top: 140px; }
+html { background: var(--er-bg); scroll-behavior: smooth; scroll-padding-top: 80px; }
 body { margin: 0; background: var(--er-bg); color: var(--er-text); font-family: var(--er-body-font); }
 *, *::before, *::after { box-sizing: border-box; }
 img { max-width: 100%; }

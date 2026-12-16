@@ -6,38 +6,9 @@
       class="appbar"
       :class="{ 'appbar--home': route.path === HOME_ROUTE }"
       flat
-      :height="route.path === MAP_ROUTE ? 56 : (mdAndUp ? 128 : 112)"
+      :height="route.path === MAP_ROUTE ? 56 : (mdAndUp ? 72 : 60)"
     >
       <div class="appbar__inner">
-        <div v-if="route.path !== MAP_ROUTE" class="utility-bar">
-          <div class="utility-controls">
-            <v-btn
-              :aria-label="themeToggleLabel"
-              class="theme-toggle"
-              icon
-              size="small"
-              variant="text"
-              @click="toggleTheme"
-            >
-              <v-icon size="19">{{ themeIcon }}</v-icon>
-            </v-btn>
-            <div :aria-label="t('app.language.select')" class="language-switch">
-              <button
-                v-for="language in supportedLanguages"
-                :key="language.code"
-                :aria-label="language.nativeName"
-                :aria-pressed="language.code === locale"
-                :class="{ 'is-active': language.code === locale }"
-                type="button"
-                @click="setLocale(language.code)"
-              >
-                <span aria-hidden="true">{{ language.flag }}</span>
-                {{ language.code.toUpperCase() }}
-              </button>
-            </div>
-          </div>
-          <span class="utility-tagline d-none d-sm-flex"><v-icon size="15">mdi-map-marker-outline</v-icon>{{ t('app.brandSubtitle') }}</span>
-        </div>
         <div class="navigation-bar">
           <RouterLink aria-label="EasyRent" class="brand-wrap" :to="profileLocked ? PROFILE_ROUTE : HOME_ROUTE" @click="scrollToTop"><BrandLogo /></RouterLink>
           <nav :aria-label="t('app.nav.menu')" class="desktop-nav d-none d-md-flex">
@@ -80,7 +51,7 @@
               variant="flat"
             >{{ t('app.auth.loginRegister') }}<v-icon end size="18">mdi-arrow-right</v-icon></v-btn>
           </nav>
-          <MapPreferences v-if="route.path === MAP_ROUTE" :theme-mode="themeMode" @theme="applyTheme" />
+          <AppPreferences />
           <v-btn
             ref="mobileMenuButton"
             :aria-expanded="drawer"
@@ -143,20 +114,6 @@
         </template>
         <v-list-item v-else-if="!profileLocked" :href="AUTH_ROUTE" prepend-icon="mdi-login" :title="t('app.auth.loginRegister')" />
       </v-list>
-      <div class="drawer-preferences">
-        <div class="drawer-language__label">{{ t('app.language.select') }}</div>
-        <v-select
-          v-model="mobileLocale"
-          :aria-label="t('app.language.selectAria')"
-          density="comfortable"
-          hide-details
-          item-title="nativeName"
-          item-value="code"
-          :items="supportedLanguages"
-          variant="outlined"
-        />
-        <v-btn class="mt-4" :prepend-icon="themeIcon" variant="text" @click="toggleTheme">{{ themeToggleLabel }}</v-btn>
-      </div>
     </v-navigation-drawer>
 
     <RouterView v-if="administration" />
@@ -183,9 +140,9 @@
   import { useRoute, useRouter } from 'vue-router'
   import { useDisplay, useTheme, useLocale as useVuetifyLocale } from 'vuetify'
   import AppFooter from '@/components/AppFooter.vue'
+  import AppPreferences from '@/components/AppPreferences.vue'
   import BrandLogo from '@/components/BrandLogo.vue'
   import LoadingScreen from '@/components/LoadingScreen.vue'
-  import MapPreferences from '@/components/MapPreferences.vue'
   import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
   import { clearAuthSession, getStoredUser, googlePending, logoutRequest, syncCurrentUser } from '@/services/auth'
   import { useLoading } from '@/stores/loading'
@@ -198,7 +155,7 @@
   const theme = useTheme()
   const { isLoading } = useLoading()
   const { mdAndUp } = useDisplay()
-  const { locale, supportedLanguages, setLocale, t } = useLocale()
+  const { locale, t } = useLocale()
   const { current: vuetifyLocale } = useVuetifyLocale()
   watch(locale, language => {
     document.documentElement.lang = language
@@ -221,12 +178,6 @@
   const user = ref(null)
   const profileLocked = computed(() => user.value?.profile_completed === false || googlePending.value?.purpose === 'role')
   const themeMode = ref('light')
-  const mobileLocale = computed({
-    get: () => locale.value,
-    set: value => setLocale(value),
-  })
-  const themeIcon = computed(() => themeMode.value === 'dark' ? 'mdi-weather-sunny' : 'mdi-weather-night')
-  const themeToggleLabel = computed(() => themeMode.value === 'dark' ? t('app.theme.light') : t('app.theme.dark'))
   const themeModeClass = computed(() => `theme-${themeMode.value}`)
   const { notificationState, notifyError, setNotificationVisible } = useNotifications()
   const notificationVisible = computed({
@@ -241,11 +192,7 @@
     localStorage.setItem('theme-mode', themeMode.value)
   }
 
-  function toggleTheme () {
-    applyTheme(themeMode.value === 'dark' ? 'light' : 'dark')
-  }
-
-  provide('easyRentAppearance', { themeMode, toggleTheme })
+  provide('easyRentAppearance', { themeMode, applyTheme })
 
   function syncUserFromStorage () {
     user.value = getStoredUser()
@@ -366,20 +313,13 @@
 .appbar--home { background: transparent !important; }
 .appbar .v-toolbar__content { align-items: stretch; }
 .appbar__inner { width: 100%; max-width: var(--er-content-width); margin: 0 auto; padding: 0 20px; }
-.utility-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 44px; border-bottom: 1px solid var(--er-night-border); }
-.utility-controls { display: flex; align-items: center; gap: 8px; }
-.utility-tagline { align-items: center; gap: 8px; color: var(--er-night-muted); font-size: .75rem; }
-.utility-tagline .v-icon { color: var(--er-primary); }
-.language-switch { display: flex; gap: 4px; }
-.language-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; color: var(--er-night-muted); font-size: .75rem; font-weight: 700; transition: color .18s, background .18s; }
-.language-switch button:hover, .language-switch .is-active { color: var(--er-night-text); background: rgb(255 255 255 / 12%); }
-.navigation-bar { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 84px; }
+.navigation-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 72px; }
 .brand-wrap { display: inline-flex; text-decoration: none; border-radius: 4px; flex-shrink: 0; }
 .desktop-nav { align-items: center; gap: 32px; font-size: .875rem; font-weight: 600; }
 .nav-link { text-decoration: none; color: var(--er-night-text); padding-block: 12px; transition: color .18s; }
 .nav-link:hover, .nav-link.is-active { color: var(--er-primary); }
 .auth-btn { padding-inline: 22px !important; height: 42px !important; }
-.theme-toggle, .mobile-menu-toggle, .profile-menu-btn { color: var(--er-night-text) !important; }
+.mobile-menu-toggle, .profile-menu-btn { color: var(--er-night-text) !important; }
 .profile-menu-btn { padding-inline: 12px !important; }
 .profile-menu-btn.is-active { color: var(--er-primary) !important; }
 .profile-menu-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
@@ -387,20 +327,17 @@
 html:has(.app-shell--map) { overflow: hidden; }
 .app-shell--map .app-main { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
 .app-shell--map .navigation-bar { height: 56px; gap: 6px; }
-.app-shell--map .brand-wrap { margin-inline-end: auto; }
-.app-shell--map .desktop-nav { margin-inline-end: 14px; }
-.app-shell--map .mobile-menu-toggle { width: 44px; height: 44px; }
+.navigation-bar .brand-wrap { margin-inline-end: auto; }
+.navigation-bar .desktop-nav { margin-inline-end: 14px; }
+.navigation-bar .mobile-menu-toggle { width: 44px; height: 44px; }
 .app-shell--map .brand-logo { gap: 5px; }
 .app-shell--map .brand-logo__word { font-size: 22px; }
 .app-shell--map .auth-btn { height: 44px !important; }
-.app-shell--map .drawer-preferences .v-btn { min-height: 44px; }
 .app-shell--home .app-main { padding-top: 0 !important; }
 .drawer { --er-text: var(--er-night-text); --er-text-muted: var(--er-night-muted); --er-surface: var(--er-night); --er-stroke: var(--er-night-border); --er-stroke-strong: rgb(255 255 255 / 24%); background: var(--er-night) !important; color: var(--er-night-text) !important; }
 .drawer-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 28px 20px; }
 .drawer-links { margin: 12px; background: transparent !important; border: 0 !important; }
 .drawer-links .v-list-item { margin-block: 4px; border-radius: 12px; min-height: 48px; }
-.drawer-preferences { padding: 20px; border-top: 1px solid var(--er-night-border); }
-.drawer-language__label { margin-bottom: 12px; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--er-night-muted); font-weight: 700; }
 .app-notification { z-index: 2400 !important; }
 .app-notification .v-snackbar__wrapper { background: transparent; box-shadow: none; }
 .app-notification__content { padding: 0 !important; }
@@ -409,9 +346,10 @@ html:has(.app-shell--map) { overflow: hidden; }
 .app-notification__body.is-error > .v-icon { color: rgb(var(--v-theme-error)); }
 .app-notification__body.is-warning > .v-icon { color: rgb(var(--v-theme-warning)); }
 .app-notification__text { min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 959px) { .navigation-bar { height: 68px; } .utility-bar { height: 44px; } }
 @media (max-width: 959px) {
-  .app-shell--map .appbar__inner { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+  .navigation-bar { height: 60px; }
+  .navigation-bar .brand-wrap + .desktop-nav { margin: 0; }
+  .appbar__inner { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
 }
-@media (max-width: 359px) { .appbar__inner { padding-inline: 16px; } .language-switch button { padding-inline: 8px; } }
+@media (max-width: 359px) { .appbar__inner { padding-inline: 16px; } }
 </style>

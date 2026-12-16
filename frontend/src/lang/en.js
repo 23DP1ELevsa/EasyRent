@@ -29,6 +29,8 @@ export default {
   },
   app: {
     loading: 'Loading…',
+    discardPrompt: 'Discard unsaved changes?',
+    discard: 'Discard',
     settings: 'Settings',
     appearance: 'Appearance',
     brandSubtitle: 'Vehicle rental in Latvia',

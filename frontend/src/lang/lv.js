@@ -29,6 +29,8 @@ export default {
   },
   app: {
     loading: 'Ielādē…',
+    discardPrompt: 'Atmest nesaglabātās izmaiņas?',
+    discard: 'Atmest',
     settings: 'Iestatījumi',
     appearance: 'Izskats',
     brandSubtitle: 'Transporta noma Latvijā',

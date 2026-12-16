@@ -21,16 +21,7 @@
       <v-btn v-if="!mdAndUp" :aria-label="label('navigation')" :aria-expanded="drawer" icon="mdi-menu" @click="drawer = !drawer" />
       <div class="admin-bar__section"><v-icon :icon="definition.icon" size="18" />{{ label(section) }}</div>
       <v-spacer />
-      <v-menu location="bottom end">
-        <template #activator="{ props }">
-          <v-btn v-bind="props" size="small" variant="text" :aria-label="t('app.language.select')">{{ locale.toUpperCase() }}</v-btn>
-        </template>
-        <v-list density="compact">
-          <v-list-item v-for="language in supportedLanguages" :key="language.code" :title="language.nativeName"
-            :active="locale === language.code" @click="setLocale(language.code)" />
-        </v-list>
-      </v-menu>
-      <v-btn :aria-label="t(dark ? 'app.theme.light' : 'app.theme.dark')" :icon="dark ? 'mdi-weather-sunny' : 'mdi-weather-night'" size="small" @click="toggleTheme" />
+      <AppPreferences />
       <v-btn :aria-label="t('app.auth.logout')" icon="mdi-logout" size="small" @click="logout" />
     </v-app-bar>
 
@@ -155,7 +146,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import AdminDashboard from '@/admin/AdminDashboard.vue'
@@ -165,16 +156,15 @@ import { durations, reportReasons, restrictionTypes, sections, sectionPath } fro
 import BrandLogo from '@/components/BrandLogo.vue'
 import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE } from '@/router/paths'
 import { apiFetch, logoutRequest } from '@/services/auth'
+import AppPreferences from '@/components/AppPreferences.vue'
 import { useLocale } from '@/stores/locale'
 
 const route = useRoute()
 const router = useRouter()
 const { mdAndUp } = useDisplay()
-const { t, locale, setLocale, supportedLanguages } = useLocale()
+const { t, locale } = useLocale()
 const { label, status, format } = useAdminFormat()
 const drawer = ref(false)
-const { themeMode, toggleTheme } = inject('easyRentAppearance')
-const dark = computed(() => themeMode.value === 'dark')
 const section = computed(() => Object.hasOwn(sections, route.params.section) ? route.params.section : 'dashboard')
 const definition = computed(() => sections[section.value])
 const days = ref(30)
