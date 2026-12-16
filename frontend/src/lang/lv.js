@@ -169,6 +169,8 @@ export default {
     failed: 'Neizdevās izpildīt pieprasījumu. Mēģiniet vēlreiz.',
   },
   auth: {
+    showPassword: 'Rādīt paroli',
+    hidePassword: 'Paslēpt paroli',
     title: 'Autorizācija',
     tabs: { login: 'Pieslēgties', register: 'Reģistrēties' },
     fields: {

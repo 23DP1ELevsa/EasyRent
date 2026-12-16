@@ -65,14 +65,12 @@
               type="email"
               variant="outlined"
             />
-            <v-text-field
+            <PasswordField
               v-model="linkPassword"
               autocomplete="current-password"
               :error-messages="linkPasswordError"
               :label="t('google.password')"
               required
-              type="password"
-              variant="outlined"
             />
             <v-btn
               block
@@ -140,14 +138,12 @@
                 type="email"
                 variant="outlined"
               />
-              <v-text-field
+              <PasswordField
                 v-model="login.password"
                 autocomplete="current-password"
                 class="mb-4"
                 :label="copy.fields.password"
                 prepend-inner-icon="mdi-lock-outline"
-                type="password"
-                variant="outlined"
               />
 
               <RouterLink class="auth-recovery-link" :to="FORGOT_PASSWORD_ROUTE">
@@ -306,28 +302,24 @@
                 </template>
 
                 <v-col cols="12" md="6">
-                  <v-text-field
+                  <PasswordField
                     v-model="reg.password"
                     autocomplete="new-password"
                     class="mb-3"
                     :label="copy.fields.password"
                     prepend-inner-icon="mdi-lock-outline"
                     :rules="passwordRules"
-                    type="password"
-                    variant="outlined"
                   />
                 </v-col>
 
                 <v-col cols="12" md="6">
-                  <v-text-field
+                  <PasswordField
                     v-model="reg.password_confirmation"
                     autocomplete="new-password"
                     class="mb-4"
                     :label="copy.fields.passwordConfirmation"
                     prepend-inner-icon="mdi-lock-check-outline"
                     :rules="passwordConfirmRules"
-                    type="password"
-                    variant="outlined"
                   />
                 </v-col>
 
@@ -362,6 +354,7 @@
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import AccountBlockNotice from '@/components/AccountBlockNotice.vue'
+  import PasswordField from '@/components/PasswordField.vue'
   import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
   import { apiFetch, blockedLogin, clearAuthSession, googlePending, setAuthSession } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'

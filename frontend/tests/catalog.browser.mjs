@@ -1474,6 +1474,16 @@ try {
   await input(newPassword, password)
   await click(recoverySubmit)
   assert.match(await evaluate('document.querySelector(".recovery-card").innerText'), /Passwords do not match/)
+  const resetFields = '.recovery-card input[autocomplete=new-password]'
+  const passwordTypes = () => evaluate(`Array.from(document.querySelectorAll('${resetFields}'), field => field.type)`)
+  assert.deepEqual(await passwordTypes(), ['password', 'password'])
+  await click('.recovery-card button[aria-label="Show password"]')
+  assert.deepEqual(await passwordTypes(), ['text', 'password'])
+  await evaluate('document.querySelector(\'.recovery-card button[aria-label="Hide password"]\').focus()')
+  await key(' ', { code: 'Space', windowsVirtualKeyCode: 32 })
+  assert.deepEqual(await passwordTypes(), ['password', 'password'])
+  assert.equal(await evaluate(`document.querySelector('${resetFields}').value`), password)
+  assert.match(await evaluate('document.querySelector(".recovery-card").innerText'), /Passwords do not match/)
   assert.ok(!writes.some(write => write.path === '/api/auth/reset-password'))
   await screenshot('reset-password-mobile')
 

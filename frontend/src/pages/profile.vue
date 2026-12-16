@@ -283,15 +283,14 @@
 
                 <v-row class="mb-8" dense>
                   <v-col cols="12">
-                    <v-text-field
+                    <PasswordField
                       v-model="form.password"
+                      autocomplete="new-password"
                       density="compact"
                       :error="!!fieldErrors.password"
                       :error-messages="fieldErrors.password ? [fieldErrors.password] : []"
                       :label="copy.fields.newPassword"
                       :rules="passwordRules"
-                      type="password"
-                      variant="outlined"
                     />
                   </v-col>
                 </v-row>
@@ -382,14 +381,12 @@
                       :label="t('profile.deletion.phraseLabel', { phrase: copy.deletion.phrase })"
                       variant="outlined"
                     />
-                    <v-text-field
+                    <PasswordField
                       v-if="deletionCheck?.confirmation_method === 'password'"
                       v-model="deletionPassword"
                       autocomplete="current-password"
                       :disabled="deletingAccount"
                       :label="copy.deletion.password"
-                      type="password"
-                      variant="outlined"
                     />
                     <v-alert v-else-if="deletionCheck?.google_confirmed" type="success" variant="tonal">
                       {{ copy.deletion.googleConfirmed }}
@@ -609,6 +606,7 @@
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
+  import PasswordField from '@/components/PasswordField.vue'
   import PaymentTimer from '@/components/PaymentTimer.vue'
   import ReportButton from '@/components/ReportButton.vue'
   import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'

@@ -93,6 +93,8 @@ export default {
     failed: 'Не удалось выполнить запрос. Попробуйте ещё раз.',
   },
   auth: {
+    showPassword: 'Показать пароль',
+    hidePassword: 'Скрыть пароль',
     title: 'Авторизация', tabs: { login: 'Войти', register: 'Регистрация' },
     fields: { email: 'Э-почта', password: 'Пароль', fullName: 'Имя Фамилия', phone: 'Телефон', role: 'Роль', username: 'Имя пользователя', iban: 'Номер банковского счёта (IBAN)', registrationNumber: 'Регистрационный номер', street: 'Улица', houseNumber: 'Номер дома', apartmentNumber: 'Номер квартиры (необязательно)', city: 'Город', postalCode: 'Почтовый индекс', passwordConfirmation: 'Пароль ещё раз' },
     actions: { login: 'Войти', register: 'Зарегистрироваться' }, roles: { client: 'Клиент', provider: 'Поставщик услуг' }, placeholders: { phone: '+371 26123456', iban: 'LV00ABCD1234567890123' },

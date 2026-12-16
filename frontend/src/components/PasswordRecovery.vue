@@ -41,24 +41,20 @@
             @update:model-value="serverField = ''"
           />
           <template v-if="reset">
-            <v-text-field
+            <PasswordField
               v-model="password"
               autocomplete="new-password"
               class="mb-2"
               :error-messages="fieldError('password')"
               :label="t('passwordRecovery.newPassword')"
-              type="password"
-              variant="outlined"
               @update:model-value="serverField = ''"
             />
-            <v-text-field
+            <PasswordField
               v-model="confirmation"
               autocomplete="new-password"
               class="mb-2"
               :error-messages="fieldError('confirmation')"
               :label="t('auth.fields.passwordConfirmation')"
-              type="password"
-              variant="outlined"
               @update:model-value="serverField = ''"
             />
           </template>
@@ -92,6 +88,7 @@
 <script setup>
   import { computed, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
+  import PasswordField from '@/components/PasswordField.vue'
   import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
   import { AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, RESET_PASSWORD_ROUTE } from '@/router/paths'
   import { apiFetch, syncCurrentUser } from '@/services/auth'
