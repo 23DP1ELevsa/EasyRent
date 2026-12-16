@@ -23,7 +23,7 @@ final class RentalAvailability
         $conflict = $vehicle->rezervacijas()
             ->when($existing, fn ($query) => $query->whereKeyNot($existing->getKey()))
             ->where('sakuma_laiks', '<', $end)->where('beigu_laiks', '>', $start)
-            ->whereNot(fn ($query) => $query->expiredUnpaid())
+            ->blocking()
             ->lockForUpdate()->first(['rezervacija_id']);
         abort_if($conflict, 409, __('app.vehicleTimeConflict'));
     }
@@ -33,7 +33,7 @@ final class RentalAvailability
         if (! $dates) {
             return;
         }
-        $conflict = $vehicle->rezervacijas()->whereNot(fn ($query) => $query->expiredUnpaid())
+        $conflict = $vehicle->rezervacijas()->blocking()
             ->where(function ($query) use ($dates) {
                 foreach ($dates as $date) {
                     $day = CarbonImmutable::parse($date, RentalPricing::ZONE);

@@ -263,26 +263,7 @@
         </section>
       </div>
 
-      <BookingDialog v-if="reservationDialog" :vehicle="activeVehicle" @booked="bookingCreated" @close="reservationDialog = false" />
-
-      <v-dialog v-model="paymentDialog" max-width="480">
-        <v-card class="rental-dialog__card">
-          <v-card-title class="font-weight-bold">{{ copy.paymentTitle }}</v-card-title>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <div class="text-body-2">{{ copy.paymentPrompt }}</div>
-            <div v-if="pendingReservation" class="payment-amount mt-3">
-              {{ copy.reservationAmount }} · {{ formatPrice(pendingReservation.kopa_summa) }}
-              <div v-if="pendingReservation.wallet_balance != null">{{ t('rental.balance') }} · {{ formatPrice(pendingReservation.wallet_balance) }}</div>
-            </div>
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-spacer />
-            <v-btn :disabled="paymentLoading" variant="text" @click="payLater">{{ copy.payLater }}</v-btn>
-            <v-btn color="primary" :loading="paymentLoading" @click="confirmPayment">{{ copy.payNow }}</v-btn>
-          </v-card-actions>
-        </v-card>
-      </v-dialog>
+      <BookingFlow ref="bookingFlow" @finished="updateAvailability(transportItems, $event)" />
 
       <v-dialog v-model="editDialog" max-width="520">
         <v-card class="rental-dialog__card">
@@ -483,7 +464,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AddressNavigation from '@/components/AddressNavigation.vue'
-import BookingDialog from '@/components/BookingDialog.vue'
+import BookingFlow from '@/components/BookingFlow.vue'
 import DrivingLicenceFilters from '@/components/DrivingLicenceFilters.vue'
 import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
 import RentalPricingFields from '@/components/RentalPricingFields.vue'
@@ -497,7 +478,7 @@ import { useLoadingState } from '@/stores/loading'
 import { useLocale } from '@/stores/locale'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
-import { isVehicleAvailable, pricingError, pricingFields, pricingPayload } from '@/utils/rentalPricing'
+import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
 
 const route = useRoute()
@@ -515,14 +496,7 @@ const transportTypesLoading = ref(false)
 const errorText = ref('')
 const transportItems = ref([])
 const transportTypes = ref([])
-const reservationDialog = ref(false)
-const activeVehicle = ref(null)
-const pendingReservation = ref(null)
-
-const paymentDialog = ref(false)
-const paymentLoading = ref(false)
-const paymentError = ref('')
-const paymentSuccess = ref('')
+const bookingFlow = ref(null)
 const editDialog = ref(false)
 const editLoading = ref(false)
 const editError = ref('')
@@ -547,15 +521,7 @@ const reviewForm = ref({
 })
 
 const snackbar = ref({ show: false, text: '', color: 'error' })
-useLoadingState(loading, transportTypesLoading, paymentLoading, editLoading, deleteVehicleLoading, reviewLoading, reviewSaving)
-
-watch(paymentError, value => {
-  if (value) notifyError(value)
-})
-
-watch(paymentSuccess, value => {
-  if (value) notifySuccess(value)
-})
+useLoadingState(loading, transportTypesLoading, editLoading, deleteVehicleLoading, reviewLoading, reviewSaving)
 
 watch(editError, value => {
   if (value) notifyError(value)
@@ -809,32 +775,6 @@ function resetReviewForm() {
   }
 }
 
-function upsertReservationInTransportState(reservationItem) {
-  if (!reservationItem?.transportlidzeklis_id || !reservationItem?.rezervacija_id) return
-
-  transportItems.value = transportItems.value.map(vehicle => {
-    if (vehicle.transportlidzeklis_id !== reservationItem.transportlidzeklis_id) {
-      return vehicle
-    }
-
-    const currentReservations = Array.isArray(vehicle.rezervacijas) ? vehicle.rezervacijas : []
-    const existingIndex = currentReservations.findIndex(
-      item => item.rezervacija_id === reservationItem.rezervacija_id
-    )
-
-    if (existingIndex >= 0) {
-      const updatedReservations = [...currentReservations]
-      updatedReservations[existingIndex] = {
-        ...updatedReservations[existingIndex],
-        ...reservationItem,
-      }
-      return { ...vehicle, rezervacijas: updatedReservations }
-    }
-
-    return { ...vehicle, rezervacijas: [...currentReservations, reservationItem] }
-  })
-}
-
 function openReservation(vehicle) {
   if (!user.value) {
     snackbar.value = { show: true, text: copy.value.loginToReserve, color: 'error' }
@@ -847,8 +787,7 @@ function openReservation(vehicle) {
     return
   }
 
-  activeVehicle.value = vehicle
-  reservationDialog.value = true
+  bookingFlow.value.open(vehicle)
 }
 
 function openEditVehicle(vehicle) {
@@ -1064,54 +1003,6 @@ function resetVehicleSorting() {
   }
 }
 
-function bookingCreated (result) {
-  paymentError.value = ''
-  paymentSuccess.value = ''
-  pendingReservation.value = result
-  upsertReservationInTransportState(result)
-  reservationDialog.value = false
-  paymentDialog.value = true
-}
-
-async function confirmPayment() {
-  if (!pendingReservation.value || !user.value?.klients?.klients_id) return
-
-  paymentLoading.value = true
-  paymentError.value = ''
-  paymentSuccess.value = ''
-
-  // Apstrādā rezervācijas apmaksu un sinhronizē lokālos datus.
-  try {
-    const response = await apiFetch(`/api/rezervacijas/${pendingReservation.value.rezervacija_id}/pay`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    })
-
-    const result = await response.json()
-    if (!response.ok) {
-      paymentError.value = result?.message || t('map.messages.paymentFailed')
-      return
-    }
-
-    paymentSuccess.value = t('map.messages.paymentSuccess')
-    pendingReservation.value = result.rezervacija
-    upsertReservationInTransportState(result.rezervacija)
-    await loadTransport()
-
-    paymentDialog.value = false
-  } catch {
-    paymentError.value = t('map.messages.paymentProcessingError')
-  } finally {
-    paymentLoading.value = false
-  }
-}
-
-function payLater() {
-  paymentError.value = ''
-  paymentSuccess.value = ''
-  paymentDialog.value = false
-}
-
 async function loadTransport({ quiet = false } = {}) {
   if (!Number.isFinite(companyId.value) || companyId.value <= 0) {
     errorText.value = copy.value.invalidId
@@ -1259,7 +1150,6 @@ onMounted(() => {
 .rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 18px !important; }
 .dialog-state { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; padding: 28px 20px; border: 1px dashed var(--er-stroke); border-radius: 18px; background: var(--er-panel-soft); color: var(--er-text-muted); font-size: .875rem; line-height: 1.6; text-align: center; }
 .dialog-state .v-icon { color: var(--er-primary); }
-.payment-amount { padding: 18px; border-radius: 16px; border: 1px solid var(--er-stroke); background: var(--er-primary-soft); color: var(--er-text); opacity: 1 !important; font-family: var(--er-display-font); font-size: 1rem !important; font-weight: 800; }
 @media (max-width: 599px) {
  .rental-dialog__card :deep(.v-card-actions) { gap: 8px; }
  .rental-dialog__card :deep(.v-card-actions .v-btn) { font-size: .75rem; min-height: 40px; flex: 1 1 auto; }

@@ -65,6 +65,22 @@ export function priceExamples (v) {
   return rows
 }
 
+export function updateAvailability (vehicles, booking) {
+  if (!booking) {
+    return
+  }
+  const vehicle = vehicles.find(item => item.transportlidzeklis_id === booking.transportlidzeklis_id)
+  if (!vehicle) {
+    return
+  }
+  const periods = (vehicle.rezervacijas || []).filter(item => item.rezervacija_id !== booking.rezervacija_id)
+  if (['confirmed', 'pending_payment'].includes(booking.reservation_status)) {
+    const { rezervacija_id, apmaksas_statuss, sakuma_laiks, beigu_laiks, expires_at } = booking
+    periods.push({ rezervacija_id, apmaksas_statuss, sakuma_laiks, beigu_laiks, expires_at })
+  }
+  vehicle.rezervacijas = periods
+}
+
 const riga = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Riga' })
 export function isVehicleAvailable (vehicle) {
   if (vehicle?.statuss !== 'pieejams') {
@@ -74,6 +90,6 @@ export function isVehicleAvailable (vehicle) {
   if (vehicle.blocked_dates?.length && vehicle.blocked_dates.includes(riga.format(now))) {
     return false
   }
-  return !vehicle.rezervacijas?.some(item => item.apmaksas_statuss === 'apmaksata'
+  return !vehicle.rezervacijas?.some(item => (item.apmaksas_statuss === 'apmaksata' || new Date(item.expires_at) > now)
     && new Date(item.sakuma_laiks) <= now && now < new Date(item.beigu_laiks))
 }

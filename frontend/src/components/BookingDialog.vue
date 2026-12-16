@@ -63,7 +63,7 @@
           <v-progress-linear v-if="loading" color="primary" indeterminate />
           <v-alert v-if="problem || (error && !quote)" density="compact" type="error" variant="tonal">
             {{ problem || error }}
-            <v-btn v-if="error && !quote" size="small" variant="text" @click="retry++">{{ t('rental.retry') }}</v-btn>
+            <v-btn v-if="error && !quote && !pendingId" size="small" variant="text" @click="retry++">{{ t('rental.retry') }}</v-btn>
           </v-alert>
           <div v-if="quote" class="summary mt-3">
             <div>{{ t('rental.duration') }} <b>{{ duration }}</b></div>
@@ -71,6 +71,7 @@
             <div>{{ t(quote.unit === 'hour' ? 'rental.hourPrice' : 'map.pricePerDay') }} <b>{{ quote.units }} × {{ formatPrice(quote.unit_price) }}</b></div>
             <div>{{ t('rental.until') }} <b>{{ formatDate(quote.paid_until) }}</b></div>
             <small v-if="new Date(quote.paid_until) > end">{{ t('rental.cutoff') }}</small>
+            <small v-if="quote.hold_minutes">{{ t('payment.window', { minutes: quote.hold_minutes }) }}</small>
           </div>
           <v-alert
             v-if="quote?.adjacent"
@@ -86,7 +87,11 @@
       <v-card-actions class="px-4 pb-4">
         <v-spacer />
         <v-btn :disabled="saving" @click="close">{{ t('map.cancel') }}</v-btn>
+        <v-btn v-if="pendingId" color="primary" variant="flat" @click="emit('booked', pendingId)">
+          {{ t('payment.resume') }}
+        </v-btn>
         <v-btn
+          v-else
           color="primary"
           :disabled="!quote"
           :loading="saving"
@@ -111,6 +116,7 @@
   const { t, getIntlLocale, formatPrice } = useLocale()
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const quote = ref(null)
+  const pendingId = ref(null)
   const loading = ref(false)
   const saving = ref(false)
   const error = ref('')
@@ -189,6 +195,7 @@
 
   watch([start, end, retry], (_, __, cleanup) => {
     quote.value = null
+    pendingId.value = null
     error.value = ''
     loading.value = !problem.value
     if (problem.value) return
@@ -200,7 +207,10 @@
         const result = await response.json()
         if (signal.aborted) return
         if (response.ok && result.quote_token) quote.value = result
-        else error.value = result.message || t('map.messages.createReservationFailed')
+        else {
+          pendingId.value = result.pending_id
+          error.value = result.message || t('map.messages.createReservationFailed')
+        }
       } catch {
         if (!signal.aborted) error.value = t('map.messages.createReservationError')
       } finally {
@@ -219,8 +229,9 @@
     try {
       const response = await request(true)
       const result = await response.json()
-      if (response.ok) emit('booked', result)
+      if (response.ok) emit('booked', result.rezervacija_id)
       else {
+        pendingId.value = result.pending_id
         quote.value = response.status === 409 && result.quote_token ? result : null
         error.value = result.message || t('map.messages.createReservationFailed')
       }

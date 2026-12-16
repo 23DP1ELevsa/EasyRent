@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class Rezervacija extends Model
 {
@@ -24,6 +25,7 @@ class Rezervacija extends Model
         'apmaksas_statuss',
         'transporta_snapshot',
         'pricing_snapshot',
+        'expires_at',
     ];
 
     protected $casts = [
@@ -35,18 +37,68 @@ class Rezervacija extends Model
         'kopa_summa' => 'decimal:2',
         'transporta_snapshot' => 'array',
         'pricing_snapshot' => 'array',
+        'expires_at' => 'immutable_datetime',
+        'expired_at' => 'immutable_datetime',
+        'cancelled_at' => 'immutable_datetime',
     ];
 
-    public function scopeExpiredUnpaid(Builder $query): void
+    // The existing ENUM describes payment. Derive the booking state so a late
+    // scheduler can never make an expired hold payable or block availability.
+    public function getReservationStatusAttribute(): string
     {
-        $query->where('apmaksas_statuss', 'neapmaksata')
-            ->where('sakuma_laiks', '<=', now())
-            ->whereDoesntHave('maksajumi');
+        return match (true) {
+            $this->apmaksas_statuss === 'apmaksata' => 'confirmed',
+            $this->cancelled_at !== null => 'cancelled',
+            $this->expired_at !== null || ($this->expires_at ?? $this->sakuma_laiks) <= now() => 'expired',
+            default => 'pending_payment',
+        };
     }
 
-    public static function cleanupAvailability(): void
+    public function scopeUnsettled(Builder $query): void
     {
-        static::expiredUnpaid()->delete();
+        $query->where('apmaksas_statuss', 'neapmaksata')
+            ->whereNull('cancelled_at')->whereNull('expired_at');
+    }
+
+    public function scopePendingPayment(Builder $query): void
+    {
+        $now = now();
+        $query->unsettled()->where(fn ($q) => $q->where('expires_at', '>', $now)
+            ->orWhere(fn ($legacy) => $legacy->whereNull('expires_at')->where('sakuma_laiks', '>', $now)));
+    }
+
+    public function scopeBlocking(Builder $query): void
+    {
+        $query->where(fn ($q) => $q->where('apmaksas_statuss', 'apmaksata')
+            ->orWhere(fn ($hold) => $hold->pendingPayment())
+            // Older, externally pending payments still require reconciliation.
+            ->orWhere(fn ($legacy) => $legacy->unsettled()->whereNull('expires_at')->whereHas('maksajumi')));
+    }
+
+    public function scopeDue(Builder $query): void
+    {
+        $now = now();
+        $query->unsettled()->where(fn ($q) => $q->where('expires_at', '<=', $now)
+            ->orWhere(fn ($legacy) => $legacy->whereNull('expires_at')->where('sakuma_laiks', '<=', $now)
+                ->whereDoesntHave('maksajumi')));
+    }
+
+    public function expireIfDue(): int
+    {
+        return static::whereKey($this->getKey())->due()
+            ->update(['expired_at' => DB::raw('COALESCE(expires_at, sakuma_laiks)')]);
+    }
+
+    public static function expireDue(): int
+    {
+        // Scan the expiry index without locks. Write by primary key, like pay
+        // and cancel, and recheck the predicate after waiting for the row.
+        $count = 0;
+        foreach (static::due()->select('rezervacija_id')->lazyById(200) as $candidate) {
+            $count += DB::transaction(fn () => $candidate->expireIfDue(), 3);
+        }
+
+        return $count;
     }
 
     public function klients(): BelongsTo

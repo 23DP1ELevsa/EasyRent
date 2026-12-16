@@ -108,7 +108,7 @@ class AccountDeletionTest extends TestCase
             ]);
         }
         $this->getJson('/api/transport')->assertOk();
-        $this->assertDatabaseCount('rezervacija', 1);
+        $this->assertDatabaseCount('rezervacija', 2);
         $this->assertModelExists($payment);
     }
 

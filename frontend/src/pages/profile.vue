@@ -15,11 +15,11 @@
         </div>
         <div v-if="showReservationsSection" class="profile-stat-grid">
           <div class="metric-pill">
-            <strong>{{ loma === 'klients' ? activeReservations.length : providerActiveReservations.length }}</strong>
+            <strong>{{ activeReservations.length }}</strong>
             <span>{{ loma === 'klients' ? copy.stats.activePaid : copy.stats.bookedNow }}</span>
           </div>
           <div class="metric-pill">
-            <strong>{{ loma === 'klients' ? unpaidReservations.length : providerPendingReservations.length }}</strong>
+            <strong>{{ unpaidReservations.length }}</strong>
             <span>{{ loma === 'klients' ? copy.stats.unpaid : copy.stats.awaitingPayment }}</span>
           </div>
           <div class="metric-pill">
@@ -511,32 +511,23 @@
                       </div>
                       <div class="reservation-card-price">
                         <div class="reservation-card-amount font-weight-bold">{{ formatPrice(item.kopa_summa) }}</div>
-                        <v-chip color="warning" size="small" variant="tonal">{{ copy.reservations.unpaidStatus }}</v-chip>
+                        <v-chip color="warning" size="small" variant="tonal">{{ copy.stats.awaitingPayment }}</v-chip>
+                        <PaymentTimer
+                          v-if="item.deadline && !route.query.payment"
+                          :deadline="item.deadline"
+                          @sync="refreshPending(item)"
+                        />
                       </div>
                     </div>
 
-                    <template v-if="isClient">
-                      <div class="reservation-card-actions">
-                        <v-btn
-                          color="primary"
-                          :loading="payingReservationId === item.rezervacija_id"
-                          size="small"
-                          variant="flat"
-                          @click="payReservation(item.rezervacija_id)"
-                        >
-                          {{ copy.reservations.payNow }}
-                        </v-btn>
-                        <v-btn
-                          color="error"
-                          :loading="cancellingReservationId === item.rezervacija_id"
-                          size="small"
-                          variant="text"
-                          @click="openCancelDialog(item.rezervacija_id)"
-                        >
-                          {{ copy.reservations.cancelReservation }}
-                        </v-btn>
-                      </div>
-                    </template>
+                    <div v-if="isClient" class="reservation-card-actions">
+                      <v-btn color="primary" variant="flat" @click="bookingFlow.resume(item.rezervacija_id)">
+                        {{ t('payment.resume') }}
+                      </v-btn>
+                      <v-btn color="error" variant="text" @click="bookingFlow.resume(item.rezervacija_id, true)">
+                        {{ copy.reservations.cancelReservation }}
+                      </v-btn>
+                    </div>
                   </v-card-text>
                 </v-card>
               </div>
@@ -580,10 +571,11 @@
                       </div>
                       <div class="reservation-card-price">
                         <div class="reservation-card-amount font-weight-bold">{{ formatPrice(item.kopa_summa) }}</div>
-                        <v-chip color="info" size="small" variant="tonal">{{ copy.reservations.historyDone }}</v-chip>
-                        <v-chip :color="item.apmaksas_statuss === 'apmaksata' ? 'success' : 'warning'" size="small" variant="tonal">
-                          {{ item.apmaksas_statuss === 'apmaksata' ? copy.reservations.paid : copy.reservations.unpaidStatus }}
-                        </v-chip>
+                        <template v-if="item.apmaksas_statuss === 'apmaksata'">
+                          <v-chip color="info" size="small" variant="tonal">{{ copy.reservations.historyDone }}</v-chip>
+                          <v-chip color="success" size="small" variant="tonal">{{ copy.reservations.paid }}</v-chip>
+                        </template>
+                        <span v-else class="text-body-2">{{ t(item.reservation_status === 'cancelled' ? 'payment.cancelled' : 'payment.expiredLabel') }}</span>
                         <v-btn v-if="item.invoice_available" size="small" variant="text" @click="downloadInvoice(item.rezervacija_id)">{{ copy.invoice.download }}</v-btn>
                       </div>
                     </div>
@@ -602,20 +594,7 @@
               </div>
             </template>
 
-            <v-dialog v-model="cancelDialog" max-width="440">
-              <v-card class="profile-confirmation">
-                <v-card-title class="font-weight-bold">{{ copy.confirm.title }}</v-card-title>
-                <v-divider />
-                <v-card-text class="pa-4">
-                  {{ copy.confirm.cancelReservation }}
-                </v-card-text>
-                <v-card-actions class="px-4 pb-4">
-                  <v-spacer />
-                  <v-btn :disabled="cancellingReservationId !== null" variant="text" @click="cancelDialog = false">{{ copy.confirm.no }}</v-btn>
-                  <v-btn color="error" :loading="cancellingReservationId !== null" @click="cancelReservation">{{ copy.confirm.yesCancel }}</v-btn>
-                </v-card-actions>
-              </v-card>
-            </v-dialog>
+            <BookingFlow v-if="isClient" ref="bookingFlow" @finished="loadReservations(currentClientId)" />
 
           </v-card-text>
         </v-card>
@@ -625,18 +604,21 @@
 </template>
 
 <script setup>
-  import AddressNavigation from '@/components/AddressNavigation.vue'
-  import BookingPrice from '@/components/BookingPrice.vue'
-  import ReportButton from '@/components/ReportButton.vue'
-  import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
   import { computed, onMounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
+  import AddressNavigation from '@/components/AddressNavigation.vue'
+  import BookingFlow from '@/components/BookingFlow.vue'
+  import BookingPrice from '@/components/BookingPrice.vue'
+  import PaymentTimer from '@/components/PaymentTimer.vue'
+  import ReportButton from '@/components/ReportButton.vue'
+  import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
   import { accountHome, AUTH_ROUTE, emailVerificationRoute, HOME_ROUTE } from '@/router/paths'
   import { apiFetch, clearAuthSession, getStoredUser, googlePending, logoutRequest, setAuthSession } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
   import { useLoadingState } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
+  import { paymentDeadline } from '@/utils/paymentTime'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
 
   const router = useRouter()
@@ -673,12 +655,8 @@
   const reservations = ref([])
   const reservationsLoading = ref(false)
   const reservationsError = ref('')
-  const reservationsSuccess = ref('')
   const reservationHistoryPage = ref(1)
-  const payingReservationId = ref(null)
-  const cancellingReservationId = ref(null)
-  const cancelDialog = ref(false)
-  const pendingCancelReservationId = ref(null)
+  const bookingFlow = ref(null)
   const currentClientId = ref(null)
   const geocodeLoading = ref(false)
   const geocodeError = ref('')
@@ -701,7 +679,7 @@
       deletionPassword.value = ''
     }
   })
-  useLoadingState(loading, reservationsLoading, geocodeLoading, () => payingReservationId.value !== null, () => cancellingReservationId.value !== null)
+  useLoadingState(loading, reservationsLoading, geocodeLoading)
   const initialProviderAddress = ref({
     iela: '',
     majas_numurs: '',
@@ -724,10 +702,6 @@
 
   watch(reservationsError, value => {
     if (value) notifyError(value)
-  })
-
-  watch(reservationsSuccess, value => {
-    if (value) notifySuccess(value)
   })
 
   const email = ref('')
@@ -889,43 +863,13 @@
     v => !v || hasSpecialCharacter(v) || copy.value.validation.passwordSpecial,
   ]
 
-  const unpaidReservations = computed(() => {
-    const now = new Date()
-    return reservations.value.filter(item => item.apmaksas_statuss !== 'apmaksata' && new Date(item.sakuma_laiks) > now)
-  })
-
-  const providerPendingReservations = computed(() => {
-    const now = new Date()
-    return reservations.value.filter(item => {
-      const end = new Date(item.beigu_laiks)
-      return item.apmaksas_statuss !== 'apmaksata' && !Number.isNaN(end.getTime()) && end >= now
-    })
-  })
-
-  const activeReservations = computed(() => {
-    const now = new Date()
-    return reservations.value.filter(item => {
-      if (item.apmaksas_statuss !== 'apmaksata') return false
-      const end = new Date(item.beigu_laiks)
-      return !Number.isNaN(end.getTime()) && end >= now
-    })
-  })
-
-  const providerActiveReservations = computed(() => {
-    const now = new Date()
-    return reservations.value.filter(item => {
-      if (item.apmaksas_statuss !== 'apmaksata') return false
-      const end = new Date(item.beigu_laiks)
-      return !Number.isNaN(end.getTime()) && end >= now
-    })
-  })
-
+  const unpaidReservations = computed(() => reservations.value.filter(item => item.reservation_status === 'pending_payment'))
+  const activeReservations = computed(() => reservations.value.filter(item =>
+    item.apmaksas_statuss === 'apmaksata' && new Date(item.beigu_laiks) > new Date(),
+  ))
   const reservationHistory = computed(() => {
-    const now = new Date()
-    return reservations.value.filter(item => {
-      const end = new Date(item.beigu_laiks)
-      return !Number.isNaN(end.getTime()) && end < now
-    })
+    const current = new Set([...activeReservations.value, ...unpaidReservations.value])
+    return reservations.value.filter(item => !current.has(item))
   })
 
   const reservationHistoryPageSize = 5
@@ -940,8 +884,8 @@
   })
 
   const showReservationsSection = computed(() => !!persona.value && !profileIncomplete.value && (isClient.value || isProvider.value))
-  const visibleActiveReservations = computed(() => isProvider.value ? providerActiveReservations.value : activeReservations.value)
-  const visiblePendingReservations = computed(() => isProvider.value ? providerPendingReservations.value : unpaidReservations.value)
+  const visibleActiveReservations = activeReservations
+  const visiblePendingReservations = unpaidReservations
   const reservationsSubtitle = computed(() => isProvider.value ? copy.value.reservations.providerSubtitle : copy.value.reservations.subtitle)
   const activeReservationsTitle = computed(() => isProvider.value ? copy.value.reservations.providerActiveTitle : copy.value.reservations.activeTitle)
   const pendingReservationsTitle = computed(() => isProvider.value ? copy.value.reservations.providerPendingTitle : copy.value.reservations.unpaidTitle)
@@ -1133,76 +1077,47 @@
         reservationsError.value = data?.message || copy.value.messages.loadReservationsFailed
         return
       }
-      reservations.value = data
+      reservations.value = data.map(item => withDeadline(item))
       if (isClient.value) {
         const balance = await apiFetch('/api/rezervacijas/wallet')
         wallet.value = balance.ok ? (await balance.json()).balance : null
       }
-    } catch (error) {
+    } catch {
       reservationsError.value = copy.value.messages.loadReservationsError
     } finally {
       reservationsLoading.value = false
     }
   }
 
-  // Veic neapmaksātas rezervācijas apmaksu.
-  async function payReservation (rezervacijaId) {
-    if (!currentClientId.value || !rezervacijaId) return
-    payingReservationId.value = rezervacijaId
-    reservationsError.value = ''
-    reservationsSuccess.value = ''
+  function withDeadline (item) {
+    if (item.reservation_status === 'pending_payment') item.deadline = paymentDeadline(item)
+    return item
+  }
+
+  let refreshing = false
+  async function refreshPending (item) {
+    if (refreshing || route.query.payment || reservationsLoading.value) return
+    refreshing = true
     try {
-      const response = await apiFetch(`/api/rezervacijas/${rezervacijaId}/pay`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      })
+      const path = '/api/rezervacijas'
+      const response = await apiFetch(isClient.value ? path + '/' + item.rezervacija_id : path, { cache: 'no-store' })
+      if (!response.ok) throw new Error(copy.value.messages.loadReservationsError)
       const data = await response.json()
-      if (!response.ok) {
-        reservationsError.value = data?.message || copy.value.validation.payReservationFailed
-        return
+      if (route.query.payment || reservationsLoading.value || !reservations.value.includes(item)) return
+      if (isClient.value) {
+        wallet.value = data.wallet_balance
+        if (data.reservation_status === 'confirmed') await loadReservations(currentClientId.value)
+        else Object.assign(item, withDeadline(data))
+      } else {
+        reservations.value = data.map(booking => withDeadline(booking))
       }
-      reservationsSuccess.value = copy.value.messages.reservationPaid
-      await loadReservations(currentClientId.value)
     } catch {
-      reservationsError.value = copy.value.validation.payReservationError
+      reservationsError.value = copy.value.messages.loadReservationsError
     } finally {
-      payingReservationId.value = null
+      refreshing = false
     }
   }
 
-  function openCancelDialog (rezervacijaId) {
-    pendingCancelReservationId.value = rezervacijaId
-    cancelDialog.value = true
-  }
-
-  // Atceļ izvēlēto rezervāciju un atjauno sarakstu.
-  async function cancelReservation () {
-    const rezervacijaId = pendingCancelReservationId.value
-    if (!currentClientId.value || !rezervacijaId) return
-    cancellingReservationId.value = rezervacijaId
-    reservationsError.value = ''
-    reservationsSuccess.value = ''
-    try {
-      const response = await apiFetch(`/api/rezervacijas/${rezervacijaId}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-      })
-      const data = await response.json()
-      if (!response.ok) {
-        reservationsError.value = data?.message || copy.value.messages.cancelReservationFailed
-        return
-      }
-
-      reservations.value = reservations.value.filter(item => item.rezervacija_id !== rezervacijaId)
-      reservationsSuccess.value = copy.value.messages.reservationCanceled
-    } catch {
-      reservationsError.value = copy.value.messages.cancelReservationError
-    } finally {
-      cancellingReservationId.value = null
-      pendingCancelReservationId.value = null
-      cancelDialog.value = false
-    }
-  }
   function formatDateTime (value) {
     if (!value) return '—'
     const date = new Date(value)

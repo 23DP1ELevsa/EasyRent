@@ -46,8 +46,6 @@ class RezervacijaController extends Controller
 
     public function index(Request $request)
     {
-        Rezervacija::cleanupAvailability();
-
         $persona = $request->user();
 
         if (!$persona) {
@@ -77,7 +75,7 @@ class RezervacijaController extends Controller
                 return $sniedzejs;
             }
 
-            $query->whereHas('transportlidzeklis', function ($transportQuery) use ($sniedzejs) {
+            $query->blocking()->whereHas('transportlidzeklis', function ($transportQuery) use ($sniedzejs) {
                 $transportQuery->where('sniedzejs_id', $sniedzejs->sniedzejs_id);
             });
         } else {
@@ -85,6 +83,10 @@ class RezervacijaController extends Controller
         }
 
         $reservations = $query->get()->each(function (Rezervacija $reservation) {
+            $reservation->append('reservation_status');
+            if ($reservation->apmaksas_statuss === 'neapmaksata') {
+                $reservation->setAttribute('server_time', now()->toISOString());
+            }
             foreach ([$reservation->klients, $reservation->transportlidzeklis?->sniedzejs] as $party) {
                 if ($party?->persona?->trashed()) {
                     $party->setAttribute('persona_deleted', true);
@@ -124,6 +126,42 @@ class RezervacijaController extends Controller
             ->header('Cache-Control', 'no-store');
     }
 
+    public function show(Request $request, int $id)
+    {
+        $client = $this->resolveAuthorizedClient($request);
+        if (! $client instanceof Klients) {
+            return $client;
+        }
+
+        return DB::transaction(function () use ($client, $id) {
+            // Wait for a concurrent payment before reporting a terminal state.
+            $reservation = $client->rezervacijas()->lockForUpdate()->findOrFail($id);
+            if ($reservation->reservation_status === 'expired' && ! $reservation->expired_at) {
+                $reservation->expireIfDue();
+                $reservation->refresh();
+            }
+
+            return $this->checkout($reservation, $client);
+        }, 3);
+    }
+
+    private function checkout(Rezervacija $reservation, Klients $client, int $status = 200)
+    {
+        $reservation->load([
+            'transportlidzeklis' => fn ($vehicle) => $vehicle->withPhotoSummary(),
+            'transportlidzeklis.veids',
+            'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
+            'transportlidzeklis.sniedzejs.persona:persona_id,vards,uzvards',
+        ]);
+        $vehicle = $reservation->transportlidzeklis;
+        $vehicle->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
+        $vehicle->unsetRelation('primaryPhoto')->makeHidden('adrese');
+        $reservation->setAttribute('wallet_balance', RentalPricing::euros($client->fresh()->balance_cents));
+        $reservation->setAttribute('server_time', now()->toISOString());
+
+        return response()->json($reservation->append('reservation_status'), $status)->header('Cache-Control', 'no-store');
+    }
+
     public function quote(Request $request, RentalPricing $pricing)
     {
         return $this->prepareBooking($request, $pricing, false);
@@ -155,19 +193,34 @@ class RezervacijaController extends Controller
             function (Transportlidzeklis $transport) use ($klients, $start, $end, $pricing, $data, $confirm) {
                 abort_if($start <= now(), 422, __('app.bookingStartInFuture'));
                 abort_if($end <= $start, 422, __('app.bookingEndAfterStart'));
+                // The client account lock also serializes requests for different vehicles.
+                $pending = $klients->rezervacijas()->pendingPayment()
+                    ->when(! $confirm, fn ($q) => $q->where('transportlidzeklis_id', $transport->getKey())
+                        ->where('sakuma_laiks', '<', $end)->where('beigu_laiks', '>', $start))
+                    ->lockForUpdate()->first(['rezervacija_id']);
+                if ($pending) {
+                    return response()->json([
+                        'message' => __('rental.pending'), 'pending_id' => $pending->getKey(),
+                    ], 409)->header('Cache-Control', 'no-store');
+                }
+
+                $minutes = config('rental.hold_minutes');
+                abort_if($start < now()->startOfSecond()->addMinutes($minutes), 422, __('rental.lead_time', ['minutes' => $minutes]));
                 RentalAvailability::check($transport, $start, $end);
 
                 $quote = $pricing->quote($transport, $start, $end);
                 $adjacent = $quote['unit'] === 'hour' && $transport->rezervacijas()
                     ->where('klients_id', $klients->getKey())
                     ->where(fn ($q) => $q->where('beigu_laiks', $start)->orWhere('sakuma_laiks', $end))
-                    ->whereNot(fn ($q) => $q->expiredUnpaid())->exists();
+                    ->blocking()->exists();
+                // A captured confirmation cannot recreate a cancelled or expired hold.
                 $token = hash_hmac('sha256', json_encode([
                     $klients->getKey(), $transport->getKey(), $start->timestamp, $end->timestamp, $quote, $adjacent,
+                    $klients->rezervacijas()->max('rezervacija_id'), $minutes,
                 ], JSON_THROW_ON_ERROR), config('app.key'));
 
                 if (! $confirm || ! hash_equals($token, $data['quote_token'] ?? '')) {
-                    $result = $quote + ['quote_token' => $token, 'adjacent' => $adjacent];
+                    $result = $quote + ['quote_token' => $token, 'adjacent' => $adjacent, 'hold_minutes' => $minutes];
                     if ($confirm) {
                         $result['message'] = __('rental.changed');
                     }
@@ -175,48 +228,62 @@ class RezervacijaController extends Controller
                     return response()->json($result, $confirm ? 409 : 200)->header('Cache-Control', 'no-store');
                 }
 
+                $attempts = $klients->rezervacijas()->where('transportlidzeklis_id', $transport->getKey())
+                    ->where('apmaksas_statuss', 'neapmaksata')->whereNotNull('expires_at')
+                    ->where('izveides_datums', '>', now()->subHour())->count();
+                abort_if($attempts >= config('rental.unpaid_per_vehicle_hour'), 429, __('rental.too_many_holds'));
+
+                $created = now()->startOfSecond();
+                $expires = $created->copy()->addMinutes($minutes);
+                abort_if($start < $expires, 422, __('rental.lead_time', ['minutes' => $minutes]));
                 $reservation = $transport->rezervacijas()->create([
                     'klients_id' => $klients->getKey(),
                     'sakuma_laiks' => $start,
                     'beigu_laiks' => $end,
-                    'rezervacijas_datums' => Carbon::today(),
-                    'izveides_datums' => Carbon::now(),
+                    'rezervacijas_datums' => $created->toDateString(),
+                    'izveides_datums' => $created,
+                    'expires_at' => $expires,
                     'kopa_summa' => $quote['total'],
                     'pricing_snapshot' => $quote,
                     'apmaksas_statuss' => 'neapmaksata',
                     'transporta_snapshot' => $transport->bookingSnapshot(),
                 ]);
 
-                $reservation->setAttribute('wallet_balance', RentalPricing::euros($klients->fresh()->balance_cents));
-                $reservation->load([
-                    'transportlidzeklis.veids',
-                    'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
-                    'transportlidzeklis.sniedzejs.persona',
-                ]);
-                $reservation->transportlidzeklis->makeHidden('adrese');
-
-                return response()->json($reservation, 201);
+                return $this->checkout($reservation, $klients, 201);
             }, newRental: true);
     }
 
-    public function pay(Request $request, $id)
+    private function withPendingReservation(Request $request, int $id, bool $paying, Closure $operation)
     {
-        Rezervacija::cleanupAvailability();
-
         $klients = $this->resolveAuthorizedClient($request);
-        if ($klients instanceof \Illuminate\Http\JsonResponse) {
+        if (! $klients instanceof Klients) {
             return $klients;
         }
 
         $reservation = Rezervacija::findOrFail($id);
-        abort_unless((int) $reservation->klients_id === (int) $klients->getKey(), 403, __('app.bookingPayForbidden'));
+        abort_unless((int) $reservation->klients_id === (int) $klients->getKey(), 403,
+            __($paying ? 'app.bookingPayForbidden' : 'app.bookingCancelForbidden'));
 
-        [$rezervacija, $maksajums] = $this->withLockedVehicle($request->user(), $klients, $reservation->transportlidzeklis_id, function (Transportlidzeklis $transport) use ($id) {
-            $reservation = $transport->rezervacijas()->lockForUpdate()->findOrFail($id);
-            abort_if($reservation->apmaksas_statuss === 'apmaksata', 409, __('app.bookingAlreadyPaid'));
-            abort_if($reservation->maksajumi()->exists(), 409, __('app.bookingPaymentExists'));
-            abort_if(now()->greaterThanOrEqualTo($reservation->sakuma_laiks), 409, __('app.bookingPaymentExpired'));
+        return $this->withLockedVehicle($request->user(), $klients, $reservation->transportlidzeklis_id,
+            function (Transportlidzeklis $transport) use ($id, $klients, $operation) {
+                $reservation = $transport->rezervacijas()->where('klients_id', $klients->getKey())->lockForUpdate()->findOrFail($id);
+                $status = $reservation->reservation_status;
+                abort_if($status === 'confirmed', 409, __('app.bookingAlreadyPaid'));
+                abort_if($status === 'cancelled', 409, __('app.bookingCanceled'));
+                abort_if($reservation->maksajumi()->exists(), 409, __('app.bookingPaymentExists'));
+                if ($status === 'expired') {
+                    $reservation->expireIfDue();
 
+                    return response()->json(['message' => __('app.bookingPaymentExpired'), 'reservation_status' => $status], 409);
+                }
+
+                return $operation($transport, $reservation);
+            }, newRental: $paying);
+    }
+
+    public function pay(Request $request, int $id)
+    {
+        $result = $this->withPendingReservation($request, $id, true, function (Transportlidzeklis $transport, Rezervacija $reservation) {
             RentalAvailability::check($transport, $reservation->sakuma_laiks, $reservation->beigu_laiks, $reservation);
             $payment = $reservation->maksajumi()->create([
                 'summa' => $reservation->kopa_summa,
@@ -225,16 +292,24 @@ class RezervacijaController extends Controller
                 'rekins' => sprintf('ER-%s-%d', now()->format('YmdHis'), $reservation->getKey()),
             ]);
 
-            $reservation->update(['apmaksas_statuss' => 'apmaksata', 'maksajuma_datums' => Carbon::today()]);
             Wallet::debit($reservation->klients_id, $payment);
             ReservationInvoice::archive($reservation, $payment);
+            // A wait for the wallet or invoice must not push the debit past
+            // the deadline. Failure rolls back all writes, including the ledger.
+            $confirmed = Rezervacija::whereKey($reservation->getKey())->pendingPayment()
+                ->update(['apmaksas_statuss' => 'apmaksata', 'maksajuma_datums' => Carbon::today()]);
+            abort_unless($confirmed === 1, 409, __('app.bookingPaymentExpired'));
 
-            return [$reservation, $payment];
-        }, newRental: true);
+            return [$reservation->fresh(), $payment];
+        });
+        if (! is_array($result)) {
+            return $result;
+        }
+        [$rezervacija, $maksajums] = $result;
         $this->sendReservationInvoiceEmails($rezervacija, $maksajums);
 
         return response()->json([
-            'rezervacija' => $rezervacija->refresh(),
+            'rezervacija' => $rezervacija->withoutRelations()->append('reservation_status'),
             'maksajums' => $maksajums,
         ]);
     }
@@ -259,24 +334,13 @@ class RezervacijaController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, $id)
+    public function destroy(Request $request, int $id)
     {
-        Rezervacija::cleanupAvailability();
+        return $this->withPendingReservation($request, $id, false, function (Transportlidzeklis $transport, Rezervacija $reservation) {
+            $cancelled = Rezervacija::whereKey($reservation->getKey())->pendingPayment()->update(['cancelled_at' => now()]);
+            abort_unless($cancelled === 1, 409, __('app.bookingPaymentExpired'));
 
-        $klients = $this->resolveAuthorizedClient($request);
-        if ($klients instanceof \Illuminate\Http\JsonResponse) {
-            return $klients;
-        }
-
-        $reservation = Rezervacija::findOrFail($id);
-        abort_unless((int) $reservation->klients_id === (int) $klients->getKey(), 403, __('app.bookingCancelForbidden'));
-
-        return $this->withLockedVehicle($request->user(), $klients, $reservation->transportlidzeklis_id, function (Transportlidzeklis $transport) use ($id) {
-            $reservation = $transport->rezervacijas()->lockForUpdate()->findOrFail($id);
-            abort_if($reservation->apmaksas_statuss === 'apmaksata' || $reservation->maksajumi()->exists(), 409, __('app.bookingHasPayment'));
-            $reservation->delete();
-
-            return response()->json(['message' => __('app.bookingCanceled')]);
+            return response()->json(['message' => __('app.bookingCanceled'), 'reservation_status' => 'cancelled']);
         });
     }
 

@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Persona;
+use App\Models\Rezervacija;
+use App\Support\Wallet;
 use App\Support\AdminChanges;
 use App\Models\TransportliedzieklsVeids;
 use Illuminate\Support\Facades\Auth;
@@ -258,6 +260,70 @@ class AccountConcurrencyTest extends TestCase
         $this->assertSame(5000, $clients[0]->fresh()->balance_cents);
     }
 
+    #[Group('mysql-race')]
+    public function test_same_client_across_providers_and_expiry_against_payment(): void
+    {
+        $this->migrateDisposableDatabase();
+        $this->freezeSecond();
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+        Mail::fake();
+        $client = $this->account('klients');
+        $wallet = $client->klients()->create([]);
+        Wallet::credit($wallet->getKey(), 9000, 'deposit');
+        $token = $client->createToken('test')->plainTextToken;
+        $category = TransportliedzieklsVeids::create(['nosaukums' => 'Auto', 'tips' => 'auto']);
+        $path = '/api/rezervacijas';
+        foreach ([0, 1] as $i) {
+            $vehicle = $this->account('pakalpojumu_sniedzejs')->pakalpojumuSniedzejs()->create([])->transportlidzekli()->create([
+                'veids_id' => $category->getKey(), 'marka' => 'BMW', 'modelis' => '320d',
+                'dienas_nomas_cena' => 40, 'adrese' => 'Rīga', 'statuss' => 'pieejams', 'registracijas_numurs' => "QA-$i",
+            ]);
+            $periods[$i] = $this->quoted([
+                'transportlidzeklis_id' => $vehicle->getKey(),
+                'sakuma_laiks' => now()->addDay()->toISOString(), 'beigu_laiks' => now()->addDays(2)->toISOString(),
+            ], ['Authorization' => 'Bearer '.$token]);
+        }
+        $this->assertConcurrentRequest(
+            ['method' => 'POST', 'path' => $path, 'token' => $token, 'body' => $periods[1]],
+            function (Process $worker) use ($client, $token, $path, $periods) {
+                Persona::lockActiveAccounts($client->getKey());
+                $this->startBlockedRequest($worker);
+                $this->withToken($token)->postJson($path, $periods[0])->assertCreated();
+            }, 409
+        );
+        $first = Rezervacija::sole();
+        $this->assertConcurrentRequest(
+            ['method' => 'POST', 'path' => "$path/{$first->getKey()}/pay", 'token' => $token, 'body' => []],
+            function (Process $worker) use ($first) {
+                Rezervacija::lockForUpdate()->findOrFail($first->getKey());
+                $this->startBlockedRequest($worker);
+                $this->travelTo($first->expires_at);
+                $this->assertSame(1, Rezervacija::expireDue());
+            }, 409
+        );
+        $this->assertDatabaseEmpty('maksajums');
+        $this->assertSame(9000, $wallet->fresh()->balance_cents);
+
+        $this->withToken($token);
+        unset($periods[0]['quote_token']);
+        $id = $this->postJson($path, $this->quoted($periods[0]))
+            ->assertCreated()->json('rezervacija_id');
+        $second = Rezervacija::findOrFail($id);
+        $this->travelTo($second->expires_at->subSecond());
+        $this->assertConcurrentRequest(
+            ['expire_at' => $second->expires_at->toISOString()],
+            function (Process $worker) use ($id, $token, $path) {
+                Rezervacija::lockForUpdate()->findOrFail($id);
+                $this->startBlockedRequest($worker);
+                $this->withToken($token)->postJson("$path/$id/pay")->assertOk();
+            }, 0
+        );
+        $this->assertSame('confirmed', $second->fresh()->reservation_status);
+        $this->assertNull($second->fresh()->expired_at);
+        $this->assertDatabaseCount('maksajums', 1);
+        $this->assertSame(5000, $wallet->fresh()->balance_cents);
+    }
+
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void
     {
         $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key')]);
@@ -384,11 +450,17 @@ class AccountConcurrencyTest extends TestCase
             Illuminate\Support\Facades\DB::connection()->beforeExecuting(function ($sql) use ($data) {
                 $accountLock = str_contains($sql, 'from `persona`') && str_ends_with($sql, 'for update');
                 $vehicleWrite = ($data['wait_for_vehicle'] ?? false) && str_starts_with($sql, 'update `transportlidzeklis`');
-                if ($accountLock || $vehicleWrite) {
+                $expiry = isset($data['expire_at']) && str_starts_with($sql, 'update `rezervacija`');
+                if ($accountLock || $vehicleWrite || $expiry) {
                     echo "WAITING\n";
                     flush();
                 }
             });
+            if (isset($data['expire_at'])) {
+                Illuminate\Support\Carbon::setTestNow($data['expire_at']);
+                echo 'STATUS='.App\Models\Rezervacija::expireDue();
+                exit;
+            }
             $server = [
                 'HTTP_ACCEPT' => 'application/json',
                 'CONTENT_TYPE' => 'application/json',

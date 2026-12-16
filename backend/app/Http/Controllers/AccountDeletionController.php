@@ -116,7 +116,7 @@ class AccountDeletionController extends Controller
     {
         $reservations = $this->reservations($persona);
         $count = (clone $reservations)->where('beigu_laiks', '>', now())
-            ->whereNot(fn ($query) => $query->expiredUnpaid())->count();
+            ->blocking()->count();
         $pendingPayments = $reservations->whereHas('maksajumi', fn ($query) => $query->where('statuss', 'gaida'))->count();
 
         $result = ['can_delete' => $count === 0 && $pendingPayments === 0, 'blocking_reservations_count' => $count];

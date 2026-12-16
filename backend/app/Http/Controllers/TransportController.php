@@ -22,8 +22,6 @@ class TransportController extends Controller
 {
     public function index(Request $request)
     {
-        Rezervacija::cleanupAvailability();
-
         $categories = $request->validate([
             'licence_categories' => ['sometimes', 'array', 'list', 'max:'.count(DrivingLicence::CATEGORIES)],
             'licence_categories.*' => ['required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
@@ -59,8 +57,6 @@ class TransportController extends Controller
 
     public function show($id)
     {
-        Rezervacija::cleanupAvailability();
-
         $transport = Transportlidzeklis::listed()->withPhotoSummary()->with([
             'sniedzejs.persona',
             'veids',
@@ -217,8 +213,6 @@ class TransportController extends Controller
 
     public function destroy(Request $request, $id)
     {
-        Rezervacija::cleanupAvailability();
-
         return DB::transaction(fn () => $this->destroyForProvider($request, $id), 3);
     }
 
@@ -240,7 +234,7 @@ class TransportController extends Controller
         }
 
         $hasActiveReservations = Rezervacija::where('transportlidzeklis_id', $transport->transportlidzeklis_id)
-            ->where('beigu_laiks', '>', now())
+            ->blocking()->where('beigu_laiks', '>', now())
             ->exists();
 
         if ($hasActiveReservations) {
@@ -269,8 +263,8 @@ class TransportController extends Controller
 
     private function availability(): \Closure
     {
-        return fn ($query) => $query->where('beigu_laiks', '>', now())
-            ->select('rezervacija_id', 'transportlidzeklis_id', 'sakuma_laiks', 'beigu_laiks', 'apmaksas_statuss');
+        return fn ($query) => $query->blocking()->where('beigu_laiks', '>', now())
+            ->select('rezervacija_id', 'transportlidzeklis_id', 'sakuma_laiks', 'beigu_laiks', 'apmaksas_statuss', 'expires_at');
     }
 
     private function buildProviderAddress(PakalpojumuSniedzejs $provider): string

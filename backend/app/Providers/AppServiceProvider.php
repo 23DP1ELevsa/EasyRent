@@ -25,6 +25,10 @@ class AppServiceProvider extends ServiceProvider
     {
         Password::defaults(fn () => Password::min(8)->mixedCase()->symbols());
 
+        RateLimiter::for('reservation-holds', fn (Request $request) => [
+            Limit::perMinute(8)->by('client:'.$request->user()->getKey()),
+            Limit::perMinute(60)->by('ip:'.$request->ip()),
+        ]);
         RateLimiter::for('password-login-ip', fn (Request $request) => Limit::perMinutes(10, 50)->by($request->ip()));
         RateLimiter::for('password-reset-request', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
         RateLimiter::for('password-reset-submit', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));

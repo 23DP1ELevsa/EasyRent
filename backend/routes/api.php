@@ -59,12 +59,13 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
 
     Route::prefix('rezervacijas')->group(function () {
         Route::get('/', [RezervacijaController::class, 'index']);
-        Route::post('/quote', [RezervacijaController::class, 'quote']);
+        Route::post('/quote', [RezervacijaController::class, 'quote'])->middleware('throttle:60,1,quotes');
         Route::get('/wallet', [RezervacijaController::class, 'wallet']);
-        Route::post('/', [RezervacijaController::class, 'store']);
-        Route::post('/{id}/pay', [RezervacijaController::class, 'pay']);
+        Route::post('/', [RezervacijaController::class, 'store'])->middleware('throttle:reservation-holds');
+        Route::get('/{id}', [RezervacijaController::class, 'show'])->whereNumber('id');
+        Route::post('/{id}/pay', [RezervacijaController::class, 'pay'])->whereNumber('id')->middleware('throttle:15,1,pay');
         Route::get('/{id}/invoice', [RezervacijaController::class, 'invoice'])->whereNumber('id');
-        Route::delete('/{id}', [RezervacijaController::class, 'destroy']);
+        Route::delete('/{id}', [RezervacijaController::class, 'destroy'])->whereNumber('id');
     });
 
     Route::post('/reports', [ReportController::class, 'store'])->middleware(['throttle:5,1', VerifyTurnstile::class.':report']);

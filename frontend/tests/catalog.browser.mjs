@@ -174,7 +174,18 @@ function catalogResponse (method) {
   return { responseCode: 200, result: vehicles }
 }
 
+function bookingFixture (pathname, request) {
+  const result = bookingResponse(pathname, request)
+  return { result, responseCode: result.pending_id ? 409 : 200 }
+}
+
 function bookingResponse (pathname, { method, postData }) {
+  if (pathname === '/api/rezervacijas/wallet') {
+    return { balance: '100.00' }
+  }
+  if (method === 'GET' && pathname === `/api/rezervacijas/${bookingSequence}`) {
+    return { ...latestBooking, server_time: new Date().toISOString() }
+  }
   if (method === 'GET') {
     const reservations = [{
       rezervacija_id: 1, apmaksas_statuss: 'apmaksata', kopa_summa: '99.98', invoice_available: true,
@@ -192,9 +203,13 @@ function bookingResponse (pathname, { method, postData }) {
       }
       reservations.push(
         { ...upcoming, rezervacija_id: 2, apmaksas_statuss: 'apmaksata', pickup_location: pickupAddress },
-        { ...upcoming, rezervacija_id: 3, apmaksas_statuss: 'neapmaksata', pickup_location: pickupAddress },
+        { ...upcoming, rezervacija_id: 3, apmaksas_statuss: 'neapmaksata', pickup_location: pickupAddress,
+          reservation_status: 'pending_payment', server_time: new Date().toISOString(), expires_at: new Date(Date.now() + 120_000).toISOString() },
         { ...upcoming, rezervacija_id: 4, apmaksas_statuss: 'apmaksata' },
       )
+    }
+    if (latestBooking) {
+      reservations.push({ ...latestBooking, server_time: new Date().toISOString() })
     }
     return reservations
   }
@@ -205,13 +220,18 @@ function bookingResponse (pathname, { method, postData }) {
       paid_until: period.beigu_laiks, total: '20.00', duration_seconds: 86_400,
     }
   }
-  if (pathname === '/api/rezervacijas/wallet') {
-    return { balance: '100.00' }
-  }
   if (pathname === '/api/rezervacijas' && method === 'POST') {
     assert.equal(JSON.parse(postData).quote_token, 'a'.repeat(64))
+    if (latestBooking?.reservation_status === 'pending_payment') {
+      return { pending_id: latestBooking.rezervacija_id, message: 'Continue payment' }
+    }
     latestBooking = {
       ...JSON.parse(postData),
+      transportlidzeklis: vehicles.find(item => item.transportlidzeklis_id === JSON.parse(postData).transportlidzeklis_id),
+      wallet_balance: '100.00',
+      pricing_snapshot: bookingResponse('/api/rezervacijas/quote', { method, postData }),
+      expires_at: new Date(Date.now() + 900_000).toISOString(),
+      reservation_status: 'pending_payment',
       rezervacija_id: ++bookingSequence,
       kopa_summa: '20.00',
       apmaksas_statuss: 'neapmaksata',
@@ -219,11 +239,12 @@ function bookingResponse (pathname, { method, postData }) {
     return latestBooking
   }
   if (pathname === `/api/rezervacijas/${bookingSequence}/pay` && method === 'POST') {
-    latestBooking = { ...latestBooking, apmaksas_statuss: 'apmaksata' }
+    latestBooking = { ...latestBooking, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed' }
     return { rezervacija: latestBooking }
   }
   if (pathname === `/api/rezervacijas/${bookingSequence}` && method === 'DELETE') {
     latestBooking = null
+    return { reservation_status: 'cancelled' }
   }
   return {}
 }
@@ -418,7 +439,7 @@ socket.addEventListener('message', async event => {
           responseCode = 204
         }
       } else if (/^\/api\/rezervacijas(?:\/|$)/.test(url.pathname)) {
-        result = bookingResponse(url.pathname, request)
+        ;({ result, responseCode } = bookingFixture(url.pathname, request))
       } else if (url.pathname === '/api/profile/99') {
         signIn.lastProfile = JSON.parse(request.postData)
         signIn.persona = { ...signIn.persona, ...signIn.lastProfile, profile_completed: true, profile_missing_fields: [] }
@@ -1077,25 +1098,32 @@ try {
   assert.equal(JSON.parse(writes.at(-1).body).vaditaja_apliecibas_kategorija, 'B')
   assert.ok(await evaluate(`![...document.querySelectorAll('${listingCards}:nth-child(7) .rental-vehicle__actions button')].some(button => button.textContent === 'Edit')`), 'Only owners can edit a listing')
   await evaluate('window.dispatchEvent(new CustomEvent(\'user-updated\', { detail: { persona_id: 2, loma: \'klients\', klients: { klients_id: 2 } } }))')
+  signIn.persona = signedInPersona('klients', true)
   await click(switchToMap)
   await click('.point-row__select')
   await click('.vehicle-grid .rental-vehicle:first-child .rental-vehicle__actions .v-btn:last-child')
   assert.ok(await evaluate('document.querySelector(".v-dialog.v-overlay--active").textContent.includes("Reservation")'), 'Client reservation action')
   assert.equal(await evaluate('document.querySelectorAll(".reservation-period-fields input").length'), 4, 'Date and time fields retained')
   await clickDialogButton('Reservation', 'Reserve')
-  await clickDialogButton('Payment', 'Pay now')
-  await waitFor(`!(${dialogWithTitle('Payment')})`, 'Payment completes from a map listing')
+  await waitFor('!!document.querySelector(".checkout [role=timer]")')
+  assert.match(await evaluate('document.querySelector(".checkout [role=timer]").textContent'), /^1[45]:\d\d$/)
+  await delay(350)
+  await screenshot('payment-desktop')
+  await clickDialogButton('Reservation payment', 'Pay now')
+  await waitFor(`!(${dialogWithTitle('Reservation payment')})`, 'Payment completes from a map listing')
   await click(switchToList)
   await click('.location-back')
   await click(`${listingCards}:nth-child(2) .rental-vehicle__actions .v-btn:last-child`)
   await clickDialogButton('Reservation', 'Reserve')
-  await clickDialogButton('Payment', 'Pay later')
-  await waitFor(`!(${dialogWithTitle('Payment')})`)
+  await clickDialogButton('Reservation payment', 'Pay later')
+  await waitFor(`!(${dialogWithTitle('Reservation payment')})`)
   await click(`${listingCards}:nth-child(3) .rental-vehicle__actions .v-btn:last-child`)
   await clickDialogButton('Reservation', 'Reserve')
-  await clickDialogButton('Payment', 'Cancel reservation')
+  await clickDialogButton('Reservation', 'Continue payment')
+  await clickDialogButton('Reservation payment', 'Cancel reservation')
   await clickDialogButton('Confirmation', 'Yes, cancel')
-  await waitFor(`!(${dialogWithTitle('Payment')})`, 'Cancel closes the unpaid reservation')
+  await waitFor(`!(${dialogWithTitle('Reservation payment')})`, 'Cancel closes the unpaid reservation')
+  signIn.persona = null
   await click('.list-catalog .rental-vehicle:first-child .rental-vehicle__rating')
   await waitFor('!!document.querySelector(".v-dialog.v-overlay--active .v-rating")', 'Reviews open')
   await key('Escape')
@@ -1139,10 +1167,58 @@ try {
     ['POST', '/api/rezervacijas'],
     ['POST', '/api/rezervacijas/quote'],
     ['POST', '/api/rezervacijas'],
-    ['DELETE', '/api/rezervacijas/303'],
+    ['DELETE', '/api/rezervacijas/302'],
   ])
   console.log('PASS: map and list at 11 widths plus phone landscape in LV/RU/EN and both themes, all filter groups, gestures, keyboard and focus, geolocation, pagination, provider tools, and reservation payment choices.')
 
+  signIn.persona = signedInPersona('klients', true)
+  latestBooking = {
+    rezervacija_id: bookingSequence, transportlidzeklis: vehicles[0],
+    wallet_balance: '3.50', kopa_summa: '20.00', apmaksas_statuss: 'neapmaksata',
+    reservation_status: 'pending_payment', expires_at: new Date(Date.now() + 235_000).toISOString(),
+    sakuma_laiks: '2027-01-03T08:00:00Z', beigu_laiks: '2027-01-04T07:00:00Z',
+    pricing_snapshot: { unit: 'day', duration_seconds: 82_800, units: 1, unit_price: '20.00', settings: { daily_pricing_type: 'fixed', daily_return_time: '09:00' } },
+  }
+  for (const [locale, width] of [['ru', 320], ['lv', 390], ['en', 412]]) {
+    await resize(width, 720)
+    await evaluate(`localStorage.setItem('easy-rent-locale', '${locale}')`)
+    await send('Page.navigate', { url: `${base}/company/1?payment=${bookingSequence}` })
+    await waitFor(`document.documentElement.lang === '${locale}' && !!document.querySelector('.checkout .text-warning[role=timer]')`)
+    await delay(350)
+    assert.ok(await evaluate(`!document.querySelector('.checkout-actions .pay')`))
+    assert.ok(await evaluate(`document.querySelector('.checkout-actions a').href.endsWith('/support?wallet=${bookingSequence}')`))
+    assert.ok((await bounds('.checkout-actions a')).bottom <= 720)
+    assert.ok(await evaluate(`[...document.querySelectorAll('.checkout-card, .checkout-body, .checkout-actions')].every(el => el.scrollWidth <= el.clientWidth + 1)`))
+    assert.match(await evaluate(`document.querySelector('.checkout .amount').textContent`), /16[.,]50/)
+    await screenshot('payment-mobile-' + locale)
+  }
+  const topUpUrl = await evaluate('document.querySelector(".checkout-actions a").href')
+  await send('Page.navigate', { url: topUpUrl })
+  await waitFor(`document.querySelector('.support-page textarea')?.value.includes('#${bookingSequence}')`)
+  await click('.support-page a[href*="payment="]')
+  await waitFor(`location.pathname === '/profile' && !!document.querySelector('.checkout [role=timer]')`)
+  await clickDialogButton('Reservation payment', 'Pay later')
+  await waitFor('!!document.querySelector(".reservation-card-unpaid [role=timer]")')
+  await click('.reservation-card-unpaid .reservation-card-actions button')
+  await waitFor(`location.search.includes('payment=${bookingSequence}') && !!document.querySelector('.checkout .funds')`)
+  assert.match(await evaluate('document.querySelector(".checkout [role=timer]").textContent'), /^03:/)
+  latestBooking.wallet_balance = '45.00'
+  latestBooking.expires_at = new Date(Date.now() + 1800).toISOString()
+  await click('.checkout .funds button')
+  await waitFor('!!document.querySelector(".checkout .text-error[role=timer]")')
+  assert.ok(await evaluate('!document.querySelector(".checkout-actions .pay").disabled'))
+  latestBooking.reservation_status = 'expired'
+  await waitFor(`document.querySelector(".checkout")?.textContent.includes('The payment window has closed')`)
+  assert.ok(await evaluate('!document.querySelector(".checkout-actions")'))
+  latestBooking.reservation_status = 'pending_payment'
+  latestBooking.expires_at = new Date(Date.now() + 2000).toISOString()
+  await send('Page.reload')
+  await waitFor('!!document.querySelector(".checkout .text-error[role=timer]")')
+  latestBooking.reservation_status = 'confirmed'
+  await waitFor(`document.querySelector(".checkout")?.textContent.includes('paid and confirmed')`)
+  signIn.persona = null
+  latestBooking = null
+  console.log('PASS: checkout in three languages, low balance, top-up request, resume in profile, expiry, refresh and payment in another tab.')
   await resize(390, 844)
   await send('Page.navigate', { url: `${base}/company/1` })
   await waitFor(`!!document.querySelector('.company-hero ${navigationTrigger}')`)
@@ -1159,6 +1235,7 @@ try {
   assert.equal(await evaluate('location.href'), googleDirections)
   if (process.env.CATALOG_VERIFY_PWA === '1') assert.equal(documentsFromServiceWorker.get(googleDirections), false)
 
+  const checksBeforeRegistration = deletion.checks
   await send('Page.navigate', { url: `${base}/auth` })
   await waitFor('!!document.querySelector(".google-sign-in")')
   assert.match(await evaluate('document.querySelector(".google-sign-in").textContent'), /Continue with Google/)
@@ -1186,7 +1263,7 @@ try {
   assert.match(await evaluate('document.querySelector(".profile-content .v-alert").textContent'), /Pabeidziet sava profila izveidi/)
   assert.ok(await evaluate(`!document.querySelector('.nav-link[href="/map"]') && !document.querySelector('.profile-reservations')`))
   assert.ok(await evaluate('!document.querySelector("#profile-deletion-title")'))
-  assert.equal(deletion.checks, 0, 'Registration does not check eligibility for account deletion')
+  assert.equal(deletion.checks, checksBeforeRegistration, 'Registration does not check eligibility for account deletion')
   await changeLanguage('ru')
   assert.match(await evaluate('document.querySelector(".profile-setup-notice").textContent'), /Завершите настройку профиля/)
   await changeLanguage('en')
