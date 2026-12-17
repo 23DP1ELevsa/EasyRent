@@ -87,9 +87,10 @@ export function isVehicleAvailable (vehicle) {
     return false
   }
   const now = new Date()
+  if (new Date(vehicle.blocked_until) > now) return false
   if (vehicle.blocked_dates?.length && vehicle.blocked_dates.includes(riga.format(now))) {
     return false
   }
-  return !vehicle.rezervacijas?.some(item => (item.apmaksas_statuss === 'apmaksata' || new Date(item.expires_at) > now)
+  return !vehicle.rezervacijas?.some(item => (!item.apmaksas_statuss || item.apmaksas_statuss === 'apmaksata' || new Date(item.expires_at) > now)
     && new Date(item.sakuma_laiks) <= now && now < new Date(item.beigu_laiks))
 }

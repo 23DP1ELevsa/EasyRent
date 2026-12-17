@@ -44,6 +44,7 @@
         v-if="selected"
         v-bind="cardProps(selected)"
         :show-details="false"
+        @calendar="emit('calendar', selected)"
         @reserve="emit('reserve', selected); selected = null"
         @select-provider="visit(selected)"
       />
@@ -63,7 +64,7 @@
   import RentalDialog from './RentalDialog.vue'
   import RentalVehicleCard from './RentalVehicleCard.vue'
 
-  const emit = defineEmits(['reserve'])
+  const emit = defineEmits(['reserve', 'calendar'])
   const { t } = useLocale()
   const { buildVehicleDetails } = useVehicleLabels()
   const router = useRouter()

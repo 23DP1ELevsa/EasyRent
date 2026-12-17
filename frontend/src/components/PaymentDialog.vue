@@ -190,7 +190,7 @@
 
   function date (value) {
     return new Date(value).toLocaleString(getIntlLocale(), {
-      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset',
+      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Riga', timeZoneName: 'shortOffset',
     })
   }
 

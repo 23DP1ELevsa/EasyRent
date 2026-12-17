@@ -6,23 +6,45 @@ use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class RentalAvailability
 {
+    public static function checkStart(CarbonInterface $start): void
+    {
+        $minutes = config('rental.hold_minutes');
+        abort_if($start < now()->startOfSecond()->addMinutes($minutes), 422, __('rental.lead_time', ['minutes' => $minutes]));
+    }
+
+    public static function overlapping(HasMany $periods, CarbonInterface $start, CarbonInterface $end): HasMany
+    {
+        return $periods->where('sakuma_laiks', '<', $end->toImmutable()->utc())
+            ->where('beigu_laiks', '>', $start->toImmutable()->utc());
+    }
+
     public static function check(Transportlidzeklis $vehicle, CarbonInterface $start, CarbonInterface $end, ?Rezervacija $existing = null): void
     {
         abort_if($vehicle->archived_at || $vehicle->moderation_hidden_at ||
             $vehicle->statuss === 'aiznemts' || (! $existing && $vehicle->statuss !== 'pieejams'), 409, __('app.vehicleUnavailable'));
 
+        self::checkPeriod($vehicle, $start, $end, $existing);
+    }
+
+    public static function checkPeriod(Transportlidzeklis $vehicle, CarbonInterface $start, CarbonInterface $end, ?Rezervacija $existing = null, ?int $blockId = null): void
+    {
         $first = $start->toImmutable()->setTimezone(RentalPricing::ZONE)->toDateString();
         $last = $end->toImmutable()->utc()->subSecond()->setTimezone(RentalPricing::ZONE)->toDateString();
         foreach ($vehicle->blocked_dates ?? [] as $day) {
             abort_if($first <= $day && $day <= $last, 409, __('app.vehicleTimeConflict'));
         }
 
-        $conflict = $vehicle->rezervacijas()
+        $block = self::overlapping($vehicle->blocks(), $start, $end)
+            ->when($blockId, fn ($query) => $query->whereKeyNot($blockId))
+            ->lockForUpdate()->first(['id']);
+        abort_if($block, 409, __('app.vehicleTimeConflict'));
+
+        $conflict = self::overlapping($vehicle->rezervacijas(), $start, $end)
             ->when($existing, fn ($query) => $query->whereKeyNot($existing->getKey()))
-            ->where('sakuma_laiks', '<', $end)->where('beigu_laiks', '>', $start)
             ->blocking()
             ->lockForUpdate()->first(['rezervacija_id']);
         abort_if($conflict, 409, __('app.vehicleTimeConflict'));
@@ -33,14 +55,15 @@ final class RentalAvailability
         if (! $dates) {
             return;
         }
-        $conflict = $vehicle->rezervacijas()->blocking()
-            ->where(function ($query) use ($dates) {
-                foreach ($dates as $date) {
-                    $day = CarbonImmutable::parse($date, RentalPricing::ZONE);
-                    $query->orWhere(fn ($q) => $q->where('sakuma_laiks', '<', $day->addDay()->utc())
-                        ->where('beigu_laiks', '>', $day->utc()));
-                }
-            })->lockForUpdate()->first(['rezervacija_id']);
-        abort_if($conflict, 409, __('app.vehicleTimeConflict'));
+        $overlap = function ($query) use ($dates) {
+            foreach ($dates as $date) {
+                $day = CarbonImmutable::parse($date, RentalPricing::ZONE);
+                $query->orWhere(fn ($q) => $q->where('sakuma_laiks', '<', $day->addDay()->utc())
+                    ->where('beigu_laiks', '>', $day->utc()));
+            }
+        };
+        abort_if($vehicle->blocks()->where($overlap)->lockForUpdate()->first(['id'])
+            || $vehicle->rezervacijas()->blocking()->where($overlap)->lockForUpdate()->first(['rezervacija_id']),
+            409, __('app.vehicleTimeConflict'));
     }
 }

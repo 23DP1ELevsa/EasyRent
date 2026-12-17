@@ -322,6 +322,45 @@ class AccountConcurrencyTest extends TestCase
         $this->assertDatabaseHas('maksajums', ['statuss' => 'apstiprinats', 'summa' => '40.00']);
     }
 
+    #[Group('mysql-race')]
+    public function test_vehicle_block_and_hold_are_serialized_in_both_orders(): void
+    {
+        $this->migrateDisposableDatabase();
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+        $owner = $this->account('pakalpojumu_sniedzejs');
+        $client = $this->account('klients');
+        $client->klients()->create([]);
+        $vehicle = $owner->pakalpojumuSniedzejs()->create([])->transportlidzekli()->create([
+            'veids_id' => TransportliedzieklsVeids::create(['nosaukums' => 'Auto', 'tips' => 'auto'])->getKey(),
+            'marka' => 'Test', 'modelis' => 'Car', 'registracijas_numurs' => 'TEST-1',
+            'dienas_nomas_cena' => 40, 'adrese' => 'Rīga', 'statuss' => 'pieejams',
+        ]);
+        $providerToken = $owner->createToken('calendar')->plainTextToken;
+        $clientToken = $client->createToken('booking')->plainTextToken;
+        $id = $vehicle->getKey();
+
+        foreach ([true, false] as $blockFirst) {
+            Auth::forgetGuards();
+            $start = now()->startOfDay()->addDays($blockFirst ? 2 : 3);
+            $end = $start->copy()->addHours(3);
+            $period = $this->quoted([
+                'transportlidzeklis_id' => $id,
+                'sakuma_laiks' => $start->toISOString(), 'beigu_laiks' => $end->toISOString(),
+            ], ['Authorization' => 'Bearer '.$clientToken]);
+            $book = ['method' => 'POST', 'path' => '/api/rezervacijas', 'body' => $period, 'token' => $clientToken];
+            $block = ['method' => 'POST', 'path' => "/api/transport/$id/blocks", 'token' => $providerToken,
+                'body' => ['start' => $start->getTimestampMs(), 'end' => $end->getTimestampMs()]];
+            [$first, $second] = $blockFirst ? [$block, $book] : [$book, $block];
+            $this->assertConcurrentRequest($second, function (Process $worker) use ($owner, $first) {
+                Persona::lockActiveAccounts($owner->getKey());
+                $this->startBlockedRequest($worker);
+                $this->withToken($first['token'])->postJson($first['path'], $first['body'])->assertCreated();
+            }, 409);
+        }
+        $this->assertDatabaseCount('perioda_blokejums', 1);
+        $this->assertDatabaseCount('rezervacija', 1);
+    }
+
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void
     {
         $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key')]);

@@ -249,6 +249,7 @@
                   :provider="vehicleProviders.get(vehicle.transportlidzeklis_id)"
                   :show-location="!activePoint"
                   :vehicle="vehicle"
+                  @calendar="openCalendar(vehicle)"
                   @details="detailVehicle = vehicle"
                   @edit="openEditVehicle(vehicle)"
                   @reserve="openReservation(vehicle)"
@@ -400,6 +401,7 @@
           :provider="vehicleProviders.get(detailVehicle.transportlidzeklis_id)"
           :show-details="false"
           :vehicle="detailVehicle"
+          @calendar="openCalendar(detailVehicle)"
           @details="detailVehicle = null"
           @edit="openEditVehicle(detailVehicle); detailVehicle = null"
           @reserve="openReservation(detailVehicle); detailVehicle = null"
@@ -424,7 +426,7 @@
       </template>
     </RentalDialog>
 
-    <BookingFlow ref="bookingFlow" @finished="updateAvailability(transportItems, $event)" />
+    <BookingFlow ref="bookingFlow" :guest="!user" @changed="loadTransport({ quiet: true })" @finished="updateAvailability(transportItems, $event)" />
 
     <v-dialog max-width="520" :model-value="editDialog" @update:model-value="closeEdit">
       <v-card class="rental-dialog__card">
@@ -1338,6 +1340,11 @@
     } finally {
       reviewSaving.value = false
     }
+  }
+
+  function openCalendar (vehicle) {
+    const fleet = isProvider.value && isOwnVehicle(vehicle) ? transportItems.value.filter(isOwnVehicle) : []
+    bookingFlow.value.openCalendar(vehicle, fleet)
   }
 
   function openReservation (vehicle) {

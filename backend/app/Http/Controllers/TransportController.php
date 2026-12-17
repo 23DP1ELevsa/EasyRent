@@ -55,7 +55,7 @@ class TransportController extends Controller
 
     private function catalog()
     {
-        return Transportlidzeklis::listed()->withPhotoSummary()->with(['sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()])
+        return Transportlidzeklis::listed()->withPhotoSummary()->withCurrentBlock()->with(['sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
             ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()]);
     }
@@ -109,7 +109,7 @@ class TransportController extends Controller
 
     public function show($id)
     {
-        $transport = Transportlidzeklis::listed()->withPhotoSummary()->with([
+        $transport = Transportlidzeklis::listed()->withPhotoSummary()->withCurrentBlock()->with([
             'sniedzejs.persona',
             'veids',
             'rezervacijas' => $this->availability(),
@@ -130,6 +130,8 @@ class TransportController extends Controller
 
     private function exposePublicVehicle(Transportlidzeklis $transport): void
     {
+        // The catalogue needs time windows only, without reservation IDs or payment state.
+        $transport->rezervacijas->each->setVisible(['sakuma_laiks', 'beigu_laiks']);
         $photo = $transport->primaryPhoto;
         $transport->setAttribute('primary_photo_url', $transport->statuss === 'neaktivs' ? null : $photo?->publicUrl());
         $transport->unsetRelation('primaryPhoto');

@@ -40,6 +40,7 @@
       <BookingFlow v-if="isClient && showReservationsSection" ref="bookingFlow" @finished="loadReservations(currentClientId)" />
       <FavoritesSection
         v-if="isClient && showReservationsSection && route.query.section === 'favorites'"
+        @calendar="bookingFlow.openCalendar($event)"
         @reserve="bookingFlow.open($event)"
       />
       <div v-else class="profile-layout" :class="{ 'profile-layout--setup': profileIncomplete || rolePending }">

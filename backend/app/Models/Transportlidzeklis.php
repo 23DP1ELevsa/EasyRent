@@ -50,6 +50,13 @@ class Transportlidzeklis extends Model
             ->whereHas('sniedzejs.persona', fn ($persona) => $persona->whereDoesntHave('restrictions', fn ($restrictions) => $restrictions->blocking()));
     }
 
+    public function scopeWithCurrentBlock(Builder $query): void
+    {
+        $query->withMax(['blocks as blocked_until' => fn ($q) => $q
+            ->where('sakuma_laiks', '<=', now())->where('beigu_laiks', '>', now())], 'beigu_laiks')
+            ->withCasts(['blocked_until' => 'datetime']);
+    }
+
     public function scopeWithPhotoSummary(Builder $query): void
     {
         $query->withCount('photos')->with([
@@ -78,6 +85,11 @@ class Transportlidzeklis extends Model
     public function rezervacijas(): HasMany
     {
         return $this->hasMany(Rezervacija::class, 'transportlidzeklis_id', 'transportlidzeklis_id');
+    }
+
+    public function blocks(): HasMany
+    {
+        return $this->hasMany(PeriodaBlokejums::class, 'transportlidzeklis_id');
     }
 
     public function photos(): HasMany

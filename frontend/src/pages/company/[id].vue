@@ -229,6 +229,15 @@
                 </div>
                 <div class="vehicle-card__actions">
                   <FavoriteButton :id="vehicle.transportlidzeklis_id" />
+                  <v-btn
+                    v-if="!user || isClient || isOwnVehicle(vehicle)"
+                    class="calendar-link"
+                    color="primary"
+                    prepend-icon="mdi-calendar-month-outline"
+                    size="small"
+                    variant="tonal"
+                    @click="bookingFlow.openCalendar(vehicle, isOwnVehicle(vehicle) ? vehicles : [])"
+                  >{{ t(isOwnVehicle(vehicle) ? 'calendar.owner' : 'calendar.public') }}</v-btn>
                   <v-chip
                     :color="isVehicleAvailable(vehicle) ? 'success' : 'error'"
                     size="small"
@@ -264,7 +273,7 @@
         </section>
       </div>
 
-      <BookingFlow ref="bookingFlow" @finished="updateAvailability(transportItems, $event)" />
+      <BookingFlow ref="bookingFlow" :guest="!user" @changed="loadTransport({ quiet: true })" @finished="updateAvailability(transportItems, $event)" />
 
       <v-dialog v-model="editDialog" max-width="520">
         <v-card class="rental-dialog__card">
@@ -478,6 +487,7 @@ import { AUTH_ROUTE, MAP_ROUTE } from '@/router/paths'
 import { apiFetch, syncCurrentUser } from '@/services/auth'
 import { useLoadingState } from '@/stores/loading'
 import { useLocale } from '@/stores/locale'
+import { localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
 import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
@@ -584,6 +594,17 @@ const statusOptions = computed(() => attributeOptions(['pieejams', 'aiznemts', '
 const vehicles = computed(() =>
   transportItems.value.filter(item => Number(item.sniedzejs_id) === companyId.value)
 )
+
+// Resume a guest's selection once the client and the current listing are loaded.
+watch([bookingFlow, isClient, vehicles], ([flow, client, listings]) => {
+  const rental = window.history.state?.rental
+  if (!rental || !flow || !client || !listings.length) return
+  window.history.replaceState({ ...window.history.state, rental: null }, '')
+  const vehicle = listings.find(item => item.transportlidzeklis_id === rental.id)
+  if (vehicle && rental.start > Date.now() && rental.end > rental.start && rental.end < 253402214400000) {
+    flow.open(vehicle, [localFields(rental.start), localFields(rental.end)])
+  }
+}, { flush: 'post' })
 
 const vehicleTypeOptions = computed(() => {
   const map = new Map()

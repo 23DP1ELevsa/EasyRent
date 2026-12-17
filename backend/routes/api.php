@@ -16,6 +16,7 @@ use App\Http\Controllers\AdminModerationController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\InvoiceRecoveryController;
 use App\Http\Controllers\VehiclePhotoController;
+use App\Http\Controllers\VehicleCalendarController;
 use App\Http\Middleware\RequireActiveAccount;
 use App\Http\Middleware\RequireAdministrator;
 use App\Http\Middleware\RequireCompletedProfile;
@@ -40,6 +41,8 @@ Route::middleware(RequireCompletedProfile::class)->group(function () {
 
     Route::prefix('transport')->group(function () {
         Route::get('/', [TransportController::class, 'index']);
+        Route::get('/{id}/availability', [VehicleCalendarController::class, 'availability'])->whereNumber('id')->middleware('throttle:60,1,availability');
+        Route::get('/{id}/preview', [VehicleCalendarController::class, 'preview'])->whereNumber('id')->middleware('throttle:60,1,preview');
         Route::get('/veidi', [TransportVeidsController::class, 'index']);
         Route::get('/{id}', [TransportController::class, 'show'])->whereNumber('id');
     });
@@ -54,6 +57,10 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
 
     Route::prefix('transport')->group(function () {
         Route::post('/', [TransportController::class, 'store']);
+        Route::get('/{id}/calendar', [VehicleCalendarController::class, 'calendar'])->whereNumber('id')->middleware('throttle:60,1,calendar');
+        Route::post('/{id}/blocks', [VehicleCalendarController::class, 'changeBlock'])->whereNumber('id')->middleware('throttle:30,1,blocks');
+        Route::match(['put', 'delete'], '/{id}/blocks/{block}', [VehicleCalendarController::class, 'changeBlock'])
+            ->whereNumber('id')->where('block', '[0-9]+|[0-9]{4}-[0-9]{2}-[0-9]{2}')->middleware('throttle:30,1,blocks');
         Route::put('/{id}', [TransportController::class, 'update']);
         Route::delete('/{id}', [TransportController::class, 'destroy']);
         Route::get('/{id}/photos', [VehiclePhotoController::class, 'index'])->whereNumber('id');

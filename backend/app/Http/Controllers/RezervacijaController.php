@@ -214,7 +214,7 @@ class RezervacijaController extends Controller
                 }
 
                 $minutes = config('rental.hold_minutes');
-                abort_if($start < now()->startOfSecond()->addMinutes($minutes), 422, __('rental.lead_time', ['minutes' => $minutes]));
+                RentalAvailability::checkStart($start);
                 RentalAvailability::check($transport, $start, $end);
 
                 $quote = $pricing->quote($transport, $start, $end);

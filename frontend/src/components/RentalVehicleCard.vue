@@ -33,6 +33,15 @@
         <span class="rental-vehicle__licence"><v-icon size="17">mdi-card-account-details-outline</v-icon><span><small>{{ t('vehicleLicence.category') }}</small>{{ licenceLabel(vehicle.vaditaja_apliecibas_kategorija) }}</span></span>
       </div>
       <RentalRates v-if="!showDetails" details :vehicle="vehicle" />
+      <v-btn
+        v-if="canEdit || (canReserve && !showDetails)"
+        class="calendar-link"
+        color="primary"
+        prepend-icon="mdi-calendar-month-outline"
+        rounded="pill"
+        variant="tonal"
+        @click="$emit('calendar')"
+      >{{ t(canEdit ? 'calendar.owner' : 'calendar.public') }}</v-btn>
       <p v-if="notice" class="rental-vehicle__notice">{{ notice }}</p>
       <div class="rental-vehicle__actions">
         <v-btn v-if="showDetails" rounded="pill" variant="outlined" @click="$emit('details')">{{ t('map.vehicleDetails') }}</v-btn>
@@ -76,7 +85,7 @@
     showReviews: { type: Boolean, default: true },
     showLocation: { type: Boolean, default: true },
   })
-  defineEmits(['details', 'reviews', 'reserve', 'edit', 'select-provider'])
+  defineEmits(['calendar', 'details', 'reviews', 'reserve', 'edit', 'select-provider'])
   const { t, formatRating } = useLocale()
   const { typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
   const notice = computed(() => props.canEdit ? listingNotice(props.vehicle) : '')
@@ -84,6 +93,8 @@
 </script>
 
 <style scoped>
+.calendar-link { min-height: 44px; height: auto; padding-block: 8px; }
+.calendar-link :deep(.v-btn__content) { white-space: normal; }
 .rental-vehicle { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--er-stroke); border-radius: var(--er-radius-lg); background: var(--er-surface); color: var(--er-text); box-shadow: var(--er-shadow-sm); }
 .rental-vehicle.is-inactive { border-style: dashed; }
 .rental-vehicle__visual { --vehicle-photo-ratio: 16 / 10; position: relative; }

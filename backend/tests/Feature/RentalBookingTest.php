@@ -52,6 +52,160 @@ class RentalBookingTest extends TestCase
             'sakuma_laiks' => "2026-12-16T$from:00+02:00", 'beigu_laiks' => "2026-12-16T$to:00+02:00"];
     }
 
+    private function ms(string $date): int
+    {
+        return \Carbon\CarbonImmutable::parse($date, 'Europe/Riga')->getTimestampMs();
+    }
+
+    private function span(string $start, string $end): array
+    {
+        return ['start' => $this->ms($start), 'end' => $this->ms($end)];
+    }
+
+    public function test_calendar_windows_privacy_preview_and_stripe_confirmation(): void
+    {
+        $this->vehicle->update($this->hourly());
+        $range = '?from=2026-12-15&until=2026-12-17';
+        $url = $this->path.'/availability'.$range;
+        $preview = $this->path.'/preview?'.http_build_query($this->span('2026-12-16 10:00', '2026-12-16 13:00'));
+        $this->getJson($url)->assertOk()->assertJsonPath('days.2026-12-16.status', 'free');
+        $this->getJson($preview)->assertOk()->assertJsonPath('total', '45.00')->assertJsonMissingPath('quote_token');
+        $this->assertDatabaseEmpty('rezervacija');
+        $this->stripe();
+        foreach ([['10:00', '13:00'], ['17:00', '20:00']] as [$start, $end]) {
+            $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period($start, $end)))->assertCreated()->json('rezervacija_id');
+            $this->postJson("/api/rezervacijas/$id/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
+        }
+        $this->getJson($preview)->assertConflict();
+        $response = $this->getJson($url)->assertOk()->assertJsonPath('days.2026-12-16.status', 'partial');
+        $this->assertSame(['days', 'lead_minutes'], array_keys($response->json()));
+        $day = $response->json('days.2026-12-16');
+        $this->assertSame(['start', 'end', 'status', 'free'], array_keys($day));
+        $this->assertSame([
+            [$day['start'], $this->ms('2026-12-16 10:00')],
+            [$this->ms('2026-12-16 13:00'), $this->ms('2026-12-16 17:00')],
+            [$this->ms('2026-12-16 20:00'), $day['end']],
+        ], $day['free']);
+        $this->getJson($this->path.'/calendar'.$range)->assertForbidden();
+        Sanctum::actingAs($this->owner);
+        $this->getJson($this->path.'/calendar'.$range)->assertOk()->assertJsonCount(2, 'events')
+            ->assertJsonPath('events.0.status', 'confirmed')->assertJsonPath('events.0.test', true)
+            ->assertJsonMissingPath('events.0.maksajumi');
+        $this->postJson($this->path.'/blocks', $this->span('2026-12-16 11:00', '2026-12-16 14:00'))->assertConflict();
+        $this->travel(20)->days();
+        $this->getJson($this->path.'/calendar'.$range)->assertJsonPath('events.0.status', 'completed');
+    }
+
+    public function test_timed_blocks_legacy_dates_ownership_and_month_boundary(): void
+    {
+        $blocks = $this->path.'/blocks';
+        $range = '?from=2026-12-31&until=2027-01-03';
+        $url = $this->path.'/availability'.$range;
+        $data = $this->span('2026-12-31 22:00', '2027-01-02 04:00') + ['reason' => 'Private repair'];
+        $other = Persona::forceCreate(['loma' => 'pakalpojumu_sniedzejs', 'epasts' => 'foreign@example.test', 'email_verified_at' => now()]);
+        $other->pakalpojumuSniedzejs()->create(['iela' => 'Testa', 'majas_numurs' => '2', 'pilseta' => 'Rīga']);
+        Sanctum::actingAs($other);
+        $this->getJson($this->path.'/calendar'.$range)->assertForbidden();
+        $this->postJson($blocks, $data)->assertForbidden();
+        Sanctum::actingAs($this->owner);
+        $id = $this->postJson($blocks, $data)->assertCreated()->json('id');
+        $this->getJson($url)->assertOk()->assertJsonPath('days.2026-12-31.status', 'partial')
+            ->assertJsonPath('days.2027-01-01.status', 'busy')->assertJsonPath('days.2027-01-02.status', 'partial')
+            ->assertDontSee('Private repair');
+        $this->getJson($this->path.'/calendar'.$range)->assertJsonPath('events.0.reason', 'Private repair');
+        $this->getJson($this->path)->assertDontSee('Private repair');
+        $this->putJson("$blocks/$id", $this->span('2026-12-16 10:00', '2026-12-16 13:00'))->assertOk();
+        $this->getJson($url)->assertJsonPath('days.2027-01-01.status', 'free');
+        Sanctum::actingAs($this->client);
+        $this->postJson('/api/rezervacijas/quote', $this->period())->assertConflict();
+        $this->quoted($this->period('13:00', '14:00'));
+        Sanctum::actingAs($this->owner);
+        $this->deleteJson("$blocks/$id")->assertNoContent();
+        $this->putJson($this->path, ['blocked_dates' => ['2027-01-01']])->assertOk();
+        $this->getJson($url)->assertJsonPath('days.2027-01-01.status', 'busy');
+        $this->putJson("$blocks/2027-01-01", $data)->assertOk();
+        $this->assertSame([], $this->vehicle->refresh()->blocked_dates);
+    }
+
+    public function test_schedule_filters_cancelled_and_expired_holds_even_before_scheduler(): void
+    {
+        $range = '?from=2026-12-16&until=2026-12-17';
+        $url = $this->path.'/availability'.$range;
+        $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
+        $this->getJson($url)->assertJsonPath('days.2026-12-16.status', 'partial');
+        $this->deleteJson("/api/rezervacijas/$id")->assertOk();
+        $this->getJson($url)->assertJsonPath('days.2026-12-16.status', 'free');
+        $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period('14:00', '15:00')))->assertCreated()->json('rezervacija_id');
+        Maksajums::create(['rezervacija_id' => $id, 'summa' => '50.00', 'statuss' => 'gaida',
+            'tranzakcijas_numurs' => 'secret', 'is_test' => true, 'stripe_status' => 'processing']);
+        Sanctum::actingAs($this->owner);
+        $this->getJson($this->path.'/calendar'.$range)->assertJsonPath('events.0.status', 'cancelled')
+            ->assertJsonPath('events.1.status', 'processing')->assertJsonMissingPath('events.1.client')->assertDontSee('secret');
+        $this->postJson($this->path.'/blocks', $this->span('2026-12-16 14:00', '2026-12-16 17:00'))->assertConflict();
+        $this->travel(15)->minutes();
+        $this->getJson($url)->assertJsonPath('days.2026-12-16.status', 'free');
+        $this->getJson($this->path.'/calendar'.$range)->assertJsonPath('events.1.status', 'expired');
+    }
+
+    public function test_schedule_bounds_lead_time_and_riga_dst(): void
+    {
+        $url = $this->path.'/availability';
+        $this->getJson($url.'?from=2026-12-01&until=2027-05-01')->assertUnprocessable();
+        $this->getJson($url.'?from=2026-12-01&until=2026-12-01')->assertUnprocessable();
+        $this->getJson($url.'?from=2026-11-30&until=2026-12-02')->assertJsonPath('days.2026-11-30.status', 'past')
+            ->assertJsonPath('days.2026-12-01.status', 'partial')->assertJsonPath('days.2026-12-01.free.0.0', now()->addMinutes(15)->getTimestampMs());
+        foreach (['2027-03-28' => 23, '2027-10-31' => 25] as $date => $hours) {
+            $next = \Carbon\CarbonImmutable::parse($date)->addDay()->toDateString();
+            $day = $this->getJson("$url?from=$date&until=$next")->assertOk()->json("days.$date");
+            $this->assertSame($hours * 3600000, $day['end'] - $day['start']);
+        }
+    }
+
+    public function test_guest_sees_actual_cross_year_rental_not_the_billed_window(): void
+    {
+        $this->vehicle->update(['daily_pricing_type' => 'fixed', 'daily_return_time' => '12:00']);
+        $period = [
+            'transportlidzeklis_id' => $this->vehicle->getKey(),
+            'sakuma_laiks' => '2026-12-31T20:00:00+02:00', 'beigu_laiks' => '2027-01-02T06:00:00+02:00',
+        ];
+        $id = $this->postJson('/api/rezervacijas', $this->quoted($period))->assertCreated()
+            ->assertJsonPath('pricing_snapshot.units', 2)->json('rezervacija_id');
+        $this->stripe();
+        $this->postJson("/api/rezervacijas/$id/payment-intent")->assertJsonPath('status', 'succeeded');
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+        $range = '?from=2026-12-31&until=2027-01-03';
+        $this->getJson($this->path.'/calendar'.$range)->assertUnauthorized();
+        $this->getJson($this->path.'/availability'.$range)->assertOk()
+            ->assertJsonPath('days.2026-12-31.free.0.1', $this->ms('2026-12-31 20:00'))
+            ->assertJsonPath('days.2027-01-01.free', [])
+            ->assertJsonPath('days.2027-01-02.free.0.0', $this->ms('2027-01-02 06:00'));
+        $this->getJson($this->path.'/preview?'.http_build_query($this->span('2027-01-02 06:00', '2027-01-02 16:00')))
+            ->assertOk()->assertJsonPath('units', 1)->assertJsonMissingPath('quote_token');
+        $this->getJson($this->path)->assertJsonMissingPath('rezervacijas.0.rezervacija_id')
+            ->assertJsonMissingPath('rezervacijas.0.apmaksas_statuss');
+        $this->assertDatabaseCount('rezervacija', 1);
+    }
+
+    public function test_current_block_is_reflected_in_catalog_and_invalid_edits_are_atomic(): void
+    {
+        Sanctum::actingAs($this->owner);
+        $url = $this->path.'/blocks';
+        $this->postJson($url, $this->span('2026-12-01 03:00', '2026-12-01 02:00'))->assertUnprocessable();
+        $block = $this->span('2026-12-01 00:00', '2026-12-01 03:00') + ['reason' => 'Private'];
+        $id = $this->postJson($url, $block)->assertCreated()->json('id');
+        $this->getJson('/api/transport')->assertOk()->assertDontSee('Private')
+            ->assertJsonPath('0.blocked_until', now()->addHour()->toISOString());
+        $this->putJson($this->path, ['blocked_dates' => ['2026-12-01']])->assertConflict();
+        $this->putJson($this->path, ['blocked_dates' => ['2026-12-02']])->assertOk();
+        $this->putJson("$url/2026-12-02", $block)->assertConflict();
+        $this->assertSame(['2026-12-02'], $this->vehicle->refresh()->blocked_dates);
+        $this->putJson("$url/$id", $this->span('2026-12-02 12:00', '2026-12-02 14:00'))->assertConflict();
+        $this->assertDatabaseCount('perioda_blokejums', 1);
+        $this->deleteJson("$url/2026-12-02")->assertNoContent();
+        $this->deleteJson("$url/$id")->assertNoContent();
+        $this->getJson($this->path)->assertJsonPath('blocked_until', null);
+    }
+
     private function hourly(): array
     {
         return ['hourly_rental_enabled' => true, 'hourly_price' => '15.00', 'max_hourly_duration' => 3];

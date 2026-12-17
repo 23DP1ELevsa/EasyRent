@@ -8,24 +8,59 @@
     @choose="choose"
     @close="close"
   />
-  <BookingDialog v-else-if="vehicle" :vehicle="vehicle" @booked="resume" @close="vehicle = null" />
+  <VehicleCalendar
+    v-else-if="calendar"
+    :fleet="calendar.fleet"
+    :guest="guest"
+    :vehicle="calendar.item"
+    @apply="apply"
+    @changed="emit('changed')"
+    @close="calendar = null"
+  />
+  <BookingDialog
+    v-else-if="vehicle"
+    :initial="period"
+    :vehicle="vehicle"
+    @booked="resume"
+    @close="vehicle = null"
+  />
 </template>
 
 <script setup>
   import { computed, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
-  import { PROFILE_ROUTE } from '@/router/paths'
+  import { AUTH_ROUTE, PROFILE_ROUTE } from '@/router/paths'
+  import { instant } from '@/utils/calendar'
   import BookingDialog from './BookingDialog.vue'
   import PaymentDialog from './PaymentDialog.vue'
+  import VehicleCalendar from './VehicleCalendar.vue'
 
-  const emit = defineEmits(['finished'])
+  const props = defineProps({ guest: Boolean })
+  const emit = defineEmits(['finished', 'changed'])
   const route = useRoute()
   const router = useRouter()
   const paymentId = computed(() => /^\d+$/.test(route.query.payment) ? Number(route.query.payment) : null)
   const vehicle = ref(null)
   const cancelFirst = ref(false)
 
-  function open (item) {
+  const calendar = ref(null)
+  const period = ref(null)
+
+  function openCalendar (item, fleet = []) {
+    calendar.value = { item, fleet }
+  }
+
+  function apply (fields) {
+    if (props.guest) {
+      const { sniedzejs_id: provider, transportlidzeklis_id: id } = calendar.value.item
+      const rental = { provider, id, start: +instant(fields[0]), end: +instant(fields[1]) }
+      router.push({ path: AUTH_ROUTE, state: { rental } })
+    } else open(calendar.value.item, fields)
+    calendar.value = null
+  }
+
+  function open (item, fields = null) {
+    period.value = fields
     vehicle.value = item
   }
 
@@ -51,5 +86,5 @@
     open(reservation.transportlidzeklis)
   }
 
-  defineExpose({ open, resume })
+  defineExpose({ open, openCalendar, resume })
 </script>

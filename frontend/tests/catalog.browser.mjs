@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { hour, localFields, midnight, shift } from '../src/utils/calendar.js'
 
 const base = process.env.CATALOG_URL || 'http://127.0.0.1:3000'
 const captchaEnabled = process.env.CATALOG_TURNSTILE === '1'
@@ -119,6 +120,7 @@ let showPickupReservations = false
 let transportFixture = 'default'
 let bookingSequence = 300
 let latestBooking
+let calendarBlock
 const documentsFromServiceWorker = new Map()
 const signIn = { scenario: null, persona: null, pending: null, selectedRole: null, language: null, lastProfile: null }
 const deletion = { blockers: 0, conflict: false, google: false, confirmed: false, checks: 0 }
@@ -500,6 +502,13 @@ socket.addEventListener('message', async event => {
         if (rejectFavorite) responseCode = 500
         else if (request.method === 'PUT') savedVehicles.add(id)
         else savedVehicles.delete(id)
+      } else if (url.pathname.includes('/blocks')) {
+        calendarBlock = request.method === 'DELETE' ? null : { ...JSON.parse(request.postData), id: 33, status: 'blocked' }
+        result = { id: 33 }
+      } else if (url.pathname.endsWith('/availability') || url.pathname.endsWith('/calendar')) {
+        result = calendarFixture(url)
+      } else if (url.pathname.endsWith('/preview')) {
+        result = { total: '20.00', unit_price: '20.00', units: 1, unit: 'day' }
       } else if (url.pathname === '/api/transport/veidi') {
         result = types
       } else if (url.pathname === '/api/transport') {
@@ -740,7 +749,10 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  if (process.env.CATALOG_FAVORITES === '1') {
+  if (process.env.CATALOG_CALENDAR === '1') {
+    await checkCalendar()
+    assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_FAVORITES === '1') {
     await checkFavorites()
     assert.deepEqual(failures, [])
   } else {
@@ -750,6 +762,127 @@ try {
   socket.close()
   await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {})
   if (browser) browser.kill()
+}
+
+function calendarFixture (url) {
+  const days = {}
+  const events = []
+  const today = localFields(Date.now()).date
+  for (let date = url.searchParams.get('from'); date < url.searchParams.get('until'); date = shift(date, 1)) {
+    const start = midnight(date)
+    const end = midnight(shift(date, 1))
+    const status = date < today ? 'past' : date === today || date.endsWith('8') ? 'partial' : date.endsWith('5') ? 'busy' : 'free'
+    const free = status === 'partial' ? [[start, start + 10 * hour], [start + 13 * hour, start + 17 * hour], [start + 20 * hour, end]] : status === 'free' ? [[start, end]] : []
+    days[date] = { start, end, status, free }
+    if (date === today || date.endsWith('8')) {
+      events.push({ id: 8, start: start + 10 * hour, end: start + 13 * hour, status: 'confirmed', client: 'Anna Ozola', total: '45.00', test: true },
+        { id: 9, start: start + 17 * hour, end: start + 20 * hour, status: 'blocked', reason: 'Remonts' })
+    }
+  }
+  if (calendarBlock) events.push(calendarBlock)
+  return url.pathname.endsWith('/availability') ? { days, lead_minutes: 15 } : { events }
+}
+
+async function checkCalendar () {
+  await click('.point-row__select')
+  await click('.rental-vehicle__actions .v-btn:first-child')
+  await click('.rental-dialog .calendar-link')
+  await waitFor('!!document.querySelector(".schedule .month-grid")')
+  await waitFor('document.querySelector(".apply")?.textContent.includes("Sign in")')
+  await key('Escape')
+  assert.ok(await evaluate('!!document.querySelector(".rental-dialog .calendar-link")'))
+  assert.ok(!writes.some(w => w.path.startsWith('/api/rezervacijas')))
+  await click('.rental-dialog .calendar-link')
+  await waitFor('!!document.querySelector(".apply:enabled")')
+  await click('.apply')
+  await waitFor('!!document.querySelector(".auth-form-card input[autocomplete=username]")')
+  verification.active = true
+  await input('.auth-form-card input[autocomplete=username]', 'calendar@example.test')
+  await input('.auth-form-card input[autocomplete=current-password]', 'SampleClient42!')
+  await click('.auth-form-card button[type=submit]')
+  await waitFor('location.pathname.startsWith("/company/") && !!document.querySelector(".summary")')
+  assert.ok(!writes.some(w => w.path === '/api/rezervacijas'))
+  const sizes = [[320,568],[360,800],[390,844],[412,915],[430,932],[768,1024],[1024,768],[1280,720],[1920,1080],[2560,1440]]
+  await send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' })
+  for (const role of ['klients', providerRole]) {
+    signIn.persona = signedInPersona(role, true)
+    const provider = role === providerRole
+    if (provider) signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+    for (const theme of ['light', 'dark']) {
+      await evaluate(`localStorage.setItem('token','qa');localStorage.setItem('theme-mode','${theme}'); localStorage.setItem('easy-rent-locale','${theme === 'dark' ? 'ru' : 'lv'}')`)
+      await send('Page.navigate', { url: base + '/company/1' })
+      await waitFor('!!document.querySelector(".vehicle-card__actions .calendar-link")')
+      await click('.calendar-link')
+      await waitFor('!!document.querySelector(".schedule [data-date]:enabled")')
+      assert.equal(await evaluate('document.documentElement.dataset.theme'), theme)
+      if (!provider) {
+        await click('.schedule nav button:nth-of-type(2)')
+        await waitFor('!!document.querySelector(".month-grid .partial")')
+        await click('.month-grid .partial')
+        await click('.selection .slot:nth-of-type(2)')
+        await waitFor('!!document.querySelector(".apply:enabled")')
+      }
+      for (const [width, height] of sizes) {
+        await resize(width, height)
+        const overflow = await evaluate(`[...document.querySelectorAll('.vehicle-calendar .rental-panel-body,.vehicle-calendar .rental-panel-footer,.schedule,.month-grid,.selection,.agenda')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`)
+        if ([320,390,768,1280].includes(width)) await screenshot('calendar-' + role + '-' + theme + '-' + width)
+        assert.deepEqual(overflow, [], role + ' ' + theme + ' ' + width)
+        const box = await bounds('.vehicle-calendar .rental-panel-card')
+        const viewport = await evaluate('document.documentElement.clientWidth')
+        assert.ok(Math.abs(box.x + box.width / 2 - viewport / 2) <= 3 && box.height <= height + 1, JSON.stringify({ box, viewport, height }))
+        if (width === 320) {
+          await evaluate('document.querySelector(".vehicle-calendar .rental-panel-body").scrollTop = 5000')
+          await delay(150)
+          await screenshot('calendar-' + role + '-' + theme + '-bottom')
+          await evaluate('document.querySelector(".vehicle-calendar .rental-panel-body").scrollTop = 0')
+        }
+      }
+      if (!provider) {
+        const inputValues = 'Array.from(document.querySelectorAll(".reservation-period-fields input")).map(el=>el.value)'
+        const values = await evaluate(inputValues)
+        await click('.apply')
+        await waitFor('!!document.querySelector(".summary")')
+        assert.deepEqual(await evaluate(inputValues), values)
+        const payload = JSON.parse(writes.filter(w => w.path === '/api/rezervacijas/quote').at(-1).body)
+        assert.equal(Date.parse(payload.sakuma_laiks), midnight(values[0]) + 13 * hour)
+        assert.equal(Date.parse(payload.beigu_laiks), midnight(values[0]) + 17 * hour)
+        await click('.open-calendar')
+        await waitFor('!!document.querySelector(".vehicle-calendar .selection .preview")')
+        assert.deepEqual(await evaluate(inputValues.replace('.reservation-period-fields', '.vehicle-calendar .reservation-period-fields')), values)
+        assert.ok(!writes.some(w => w.path === '/api/rezervacijas'))
+      } else {
+        await click('.agenda .entry')
+        await waitFor('document.querySelector(".calendar-event")?.textContent.includes("Anna Ozola")')
+        await key('Escape')
+        await click('.tools .modes button:nth-child(2)')
+        await waitFor('document.querySelectorAll(".week > div").length === 7')
+        await click('.tools .modes button:nth-child(3)')
+        await waitFor('!!document.querySelector(".day-axis .confirmed")')
+        await click('.tools .modes button:nth-child(4)')
+        await waitFor('!!document.querySelector(".agenda .entry.blocked")')
+        await click('.agenda .entry.blocked')
+        await waitFor('document.querySelector(".calendar-event textarea")?.value === "Remonts"')
+        await key('Escape')
+        await resize(320, 568)
+        await click('.vehicle-calendar .rental-panel-footer button')
+        await input('.calendar-event textarea', 'Test block')
+        await click('.calendar-event .v-card-actions button:last-child')
+        await waitFor('document.querySelector(".agenda")?.textContent.includes("Test block")')
+        assert.equal(writes.at(-1).method, 'POST')
+        await click('.agenda button:last-child')
+        await input('.calendar-event textarea', 'Changed')
+        await click('.calendar-event .v-card-actions button:last-child')
+        await waitFor('document.querySelector(".agenda")?.textContent.includes("Changed")')
+        assert.equal(writes.at(-1).method, 'PUT')
+        await click('.agenda button:last-child')
+        await click('.calendar-event .v-card-actions button:first-child')
+        await click('.calendar-event .v-card-actions button:last-child')
+        await waitFor('!document.querySelector(".agenda")?.textContent.includes("Changed")')
+        assert.equal(writes.at(-1).method, 'DELETE')
+      }
+    }
+  }
+  console.log('PASS calendar: public and provider, both themes, ten sizes, Riga time, BookingFlow, no hold')
 }
 
 async function checkCatalog () {
