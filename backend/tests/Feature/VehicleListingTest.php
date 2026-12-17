@@ -217,7 +217,7 @@ class VehicleListingTest extends TestCase
                 ->assertJsonPath('data.0.transportlidzeklis_id', $id);
         }
         $client = $this->account('klients');
-        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
+        $this->stripe();
         $period = [
             'transportlidzeklis_id' => $id, 'sakuma_laiks' => now()->addDays(3)->toISOString(),
             'beigu_laiks' => now()->addDays(4)->toISOString(),
@@ -227,8 +227,8 @@ class VehicleListingTest extends TestCase
         $this->api($this->owner, 'PUT', $path, ['statuss' => 'neaktivs'])->assertOk();
         $this->api($this->owner, 'PUT', $path, ['statuss' => 'pieejams'])->assertUnprocessable()
             ->assertJsonValidationErrors([DrivingLicence::FIELD, 'photos']);
-        $this->api($client, 'POST', "/api/rezervacijas/$reservationId/pay")
-            ->assertOk()->assertJsonPath('rezervacija.apmaksas_statuss', 'apmaksata');
+        $this->api($client, 'POST', "/api/rezervacijas/$reservationId/payment-intent")
+            ->assertOk()->assertJsonPath('status', 'succeeded');
         $this->api($this->owner, 'PUT', $path, [DrivingLicence::FIELD => 'unknown'])->assertUnprocessable()->assertJsonValidationErrors(DrivingLicence::FIELD);
         $photo = $this->api($this->owner, 'POST', "$path/photos", ['photos' => [VehicleImages::file()]])->assertCreated()->json('0.foto_id');
         $this->api(null, 'GET', "$path/public-photos/$photo")->assertNotFound();

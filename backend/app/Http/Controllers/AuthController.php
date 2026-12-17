@@ -35,7 +35,6 @@ class AuthController extends Controller
             'password' => ['required', 'confirmed', Password::defaults()],
             'loma' => ['required','in:klients,pakalpojumu_sniedzejs'],
             'kontakttalrunis' => ['required', 'string', 'max:20'],
-            'bankas_konts' => ['required', 'string', 'max:34'],
             'lietotajvards' => ['required_if:loma,klients', 'string', 'max:30', 'unique:klients,lietotajvards'],
             'registracijas_numurs' => ['required_if:loma,pakalpojumu_sniedzejs', 'string', 'max:20'],
             'iela' => ['required_if:loma,pakalpojumu_sniedzejs', 'string', 'max:150'],
@@ -54,7 +53,6 @@ class AuthController extends Controller
             'password.mixed' => __('app.passwordUppercase'),
             'password.symbols' => __('app.passwordSymbol'),
             'kontakttalrunis.required' => __('app.phoneRequired'),
-            'bankas_konts.required' => __('app.ibanRequired'),
         ]);
 
         $data['email'] = Persona::normalizeEmail($data['email']);
@@ -109,7 +107,6 @@ class AuthController extends Controller
                     'parole' => Hash::make($data['password']),
                     'loma' => $data['loma'],
                     'kontakttalrunis' => $data['kontakttalrunis'],
-                    'bankas_konts' => $data['bankas_konts'],
                 ]);
                 $persona->forceFill(['preferred_locale' => app()->getLocale()])->save();
 

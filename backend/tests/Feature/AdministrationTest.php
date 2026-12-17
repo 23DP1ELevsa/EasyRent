@@ -72,8 +72,9 @@ class AdministrationTest extends TestCase
         $admin = $this->account('administrators');
         [$client, $owner, $vehicle] = $this->rental();
         $bookingId = $this->book($client, $vehicle)->assertCreated()->json('rezervacija_id');
-        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
-        $payment = $this->api($client, 'POST', "/api/rezervacijas/$bookingId/pay")->assertOk()->json('maksajums');
+        $this->stripe();
+        $this->api($client, 'POST', "/api/rezervacijas/$bookingId/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
+        $payment = \App\Models\Maksajums::where('rezervacija_id', $bookingId)->sole();
 
         $users = $this->api($admin, 'GET', '/api/admin/users?verified=1&status=active&role=klients&sort=epasts&direction=asc&per_page=1')
             ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.persona_id', $client->getKey())
@@ -91,10 +92,14 @@ class AdministrationTest extends TestCase
             ->assertJsonMissingPath('data.0.klients.persona.epasts');
         $this->api($admin, 'GET', '/api/admin/payments?status=apstiprinats&booking_id='.$bookingId)
             ->assertOk()->assertJsonPath('data.0.tranzakcijas_numurs', $payment['tranzakcijas_numurs']);
+        $this->api($admin, 'GET', '/api/admin/payments?q='.$payment->stripe_intent_id)
+            ->assertOk()->assertJsonPath('data.0.is_test', true)->assertJsonPath('data.0.payment_method', 'card')
+            ->assertJsonPath('data.0.stripe_status', 'succeeded')->assertJsonMissingPath('data.0.sync_token');
         $this->api($admin, 'PATCH', '/api/admin/payments/'.$payment['maksajums_id'], ['summa' => 0])->assertNotFound();
         $dashboard = $this->api($admin, 'GET', '/api/admin/dashboard?days=30')->assertOk();
-        $this->assertEquals($payment['summa'], $dashboard->json('confirmed_payment_volume'));
-        $this->assertEquals(1, array_sum(array_column($dashboard->json('series'), 'paid_bookings')));
+        $this->assertEquals(0, $dashboard->json('confirmed_payment_volume'));
+        $this->assertEquals($payment['summa'], $dashboard->json('test_payment_volume'));
+        $this->assertEquals(0, array_sum(array_column($dashboard->json('series'), 'paid_bookings')));
     }
 
     public function test_timed_indefinite_cancelled_and_expired_restrictions_apply_at_real_write_endpoints(): void
@@ -104,7 +109,7 @@ class AdministrationTest extends TestCase
         $bookingId = $this->book($client, $vehicle)->assertCreated()->json('rezervacija_id');
         $bookingBan = $this->restrict($admin, $client, Restriction::BOOKING, '24h')->assertCreated();
         $this->book($client, $vehicle, 5)->assertForbidden()->assertJsonPath('code', 'action_restricted');
-        $this->api($client, 'POST', "/api/rezervacijas/$bookingId/pay")->assertForbidden();
+        $this->api($client, 'POST', "/api/rezervacijas/$bookingId/payment-intent")->assertForbidden();
         $this->api($admin, 'GET', '/api/admin/users?restriction='.Restriction::BOOKING)->assertOk()->assertJsonPath('total', 1);
 
         $this->travel(25)->hours();
@@ -158,8 +163,9 @@ class AdministrationTest extends TestCase
         $admin = $this->account('administrators');
         [$client, $owner, $vehicle] = $this->rental();
         $bookingId = $this->book($client, $vehicle)->assertCreated()->json('rezervacija_id');
-        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
-        $payment = $this->api($client, 'POST', "/api/rezervacijas/$bookingId/pay")->assertOk()->json('maksajums');
+        $this->stripe();
+        $this->api($client, 'POST', "/api/rezervacijas/$bookingId/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
+        $payment = \App\Models\Maksajums::where('rezervacija_id', $bookingId)->sole();
         $this->api($client, 'GET', "/api/rezervacijas/$bookingId/invoice")->assertOk();
         $token = $owner->createToken('legacy')->plainTextToken;
         $reset = Password::createToken($owner);

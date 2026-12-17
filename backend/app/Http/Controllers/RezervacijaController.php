@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Mail\ReservationInvoiceMail;
 use App\Models\Maksajums;
 use App\Models\LietotajaIerobezojums as Restriction;
 use App\Support\AccountRestrictions;
@@ -11,17 +10,16 @@ use App\Models\PakalpojumuSniedzejs;
 use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
-use App\Support\ReservationInvoice;
+use App\Payments\PaymentInProgress;
+use App\Payments\StripeGateway;
+use App\Payments\StripePayments;
 use App\Support\RentalAvailability;
 use App\Support\RentalPricing;
-use App\Support\Wallet;
+use App\Support\ReservationInvoice;
 use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 
 class RezervacijaController extends Controller
 {
@@ -82,6 +80,12 @@ class RezervacijaController extends Controller
             return response()->json(['message' => __('app.roleForbidden')], 403);
         }
 
+        $query->with(['maksajumi' => fn ($q) => $persona->loma === 'klients'
+            ? $q->select('maksajums_id', 'rezervacija_id', 'summa', 'currency', 'payment_method', 'is_test',
+                'statuss', 'stripe_status', 'paid_at', 'created_at', 'refund_status')
+                ->with('refunds:maksajums_id,amount_cents,status,requested_at,refunded_at')
+            : $q->select('rezervacija_id', 'is_test')]);
+
         $reservations = $query->get()->each(function (Rezervacija $reservation) {
             $reservation->append('reservation_status');
             if ($reservation->apmaksas_statuss === 'neapmaksata') {
@@ -115,17 +119,6 @@ class RezervacijaController extends Controller
         return response()->json($reservations)->header('Cache-Control', 'no-store');
     }
 
-    public function wallet(Request $request)
-    {
-        $client = $this->resolveAuthorizedClient($request);
-        if (! $client instanceof Klients) {
-            return $client;
-        }
-
-        return response()->json(['balance' => RentalPricing::euros($client->fresh()->balance_cents)])
-            ->header('Cache-Control', 'no-store');
-    }
-
     public function show(Request $request, int $id)
     {
         $client = $this->resolveAuthorizedClient($request);
@@ -141,11 +134,13 @@ class RezervacijaController extends Controller
                 $reservation->refresh();
             }
 
-            return $this->checkout($reservation, $client);
+            $reservation->load('maksajumi:rezervacija_id,is_test,refund_status');
+
+            return $this->checkout($reservation);
         }, 3);
     }
 
-    private function checkout(Rezervacija $reservation, Klients $client, int $status = 200)
+    private function checkout(Rezervacija $reservation, int $status = 200)
     {
         $reservation->load([
             'transportlidzeklis' => fn ($vehicle) => $vehicle->withPhotoSummary(),
@@ -156,7 +151,6 @@ class RezervacijaController extends Controller
         $vehicle = $reservation->transportlidzeklis;
         $vehicle->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
         $vehicle->unsetRelation('primaryPhoto')->makeHidden('adrese');
-        $reservation->setAttribute('wallet_balance', RentalPricing::euros($client->fresh()->balance_cents));
         $reservation->setAttribute('server_time', now()->toISOString());
 
         return response()->json($reservation->append('reservation_status'), $status)->header('Cache-Control', 'no-store');
@@ -164,16 +158,31 @@ class RezervacijaController extends Controller
 
     public function quote(Request $request, RentalPricing $pricing)
     {
-        return $this->prepareBooking($request, $pricing, false);
+        return $this->prepareBooking($request, $pricing);
     }
 
-    public function store(Request $request, RentalPricing $pricing)
+    public function store(Request $request, RentalPricing $pricing, StripePayments $payments)
     {
-        return $this->prepareBooking($request, $pricing, true);
+        $result = $this->prepareBooking($request, $pricing, $payments);
+        if (! is_array($result)) {
+            return $result;
+        }
+        // The hold, price and idempotency key are committed before contacting Stripe.
+        [$reservation, $payment] = $result;
+        if ($payment) {
+            try {
+                $payments->sync($payment, initializeOnly: true);
+            } catch (\Throwable $error) {
+                logger()->warning('Stripe setup deferred', ['payment' => $payment->getKey(), 'type' => $error::class]);
+            }
+        }
+
+        return $this->checkout($reservation, 201);
     }
 
-    private function prepareBooking(Request $request, RentalPricing $pricing, bool $confirm)
+    private function prepareBooking(Request $request, RentalPricing $pricing, ?StripePayments $payments = null)
     {
+        $confirm = $payments !== null;
         $klients = $this->resolveAuthorizedClient($request);
         if (! $klients instanceof Klients) {
             return $klients;
@@ -190,7 +199,7 @@ class RezervacijaController extends Controller
         $end = $this->parseClientDateTime($data['beigu_laiks'], $request);
 
         return $this->withLockedVehicle($request->user(), $klients, $data['transportlidzeklis_id'],
-            function (Transportlidzeklis $transport) use ($klients, $start, $end, $pricing, $data, $confirm) {
+            function (Transportlidzeklis $transport) use ($klients, $start, $end, $pricing, $data, $confirm, $payments) {
                 abort_if($start <= now(), 422, __('app.bookingStartInFuture'));
                 abort_if($end <= $start, 422, __('app.bookingEndAfterStart'));
                 // The client account lock also serializes requests for different vehicles.
@@ -249,7 +258,7 @@ class RezervacijaController extends Controller
                     'transporta_snapshot' => $transport->bookingSnapshot(),
                 ]);
 
-                return $this->checkout($reservation, $klients, 201);
+                return [$reservation, StripeGateway::configured() ? $payments->prepare($reservation) : null];
             }, newRental: true);
     }
 
@@ -270,7 +279,7 @@ class RezervacijaController extends Controller
                 $status = $reservation->reservation_status;
                 abort_if($status === 'confirmed', 409, __('app.bookingAlreadyPaid'));
                 abort_if($status === 'cancelled', 409, __('app.bookingCanceled'));
-                abort_if($reservation->maksajumi()->exists(), 409, __('app.bookingPaymentExists'));
+                abort_if($reservation->maksajumi()->whereNull('is_test')->exists(), 409, __('app.bookingPaymentExists'));
                 if ($status === 'expired') {
                     $reservation->expireIfDue();
 
@@ -281,37 +290,29 @@ class RezervacijaController extends Controller
             }, newRental: $paying);
     }
 
-    public function pay(Request $request, int $id)
+    public function paymentIntent(Request $request, int $id, StripePayments $payments)
     {
-        $result = $this->withPendingReservation($request, $id, true, function (Transportlidzeklis $transport, Rezervacija $reservation) {
-            RentalAvailability::check($transport, $reservation->sakuma_laiks, $reservation->beigu_laiks, $reservation);
-            $payment = $reservation->maksajumi()->create([
-                'summa' => $reservation->kopa_summa,
-                'statuss' => 'apstiprinats',
-                'tranzakcijas_numurs' => 'TX-'.strtoupper(Str::random(12)),
-                'rekins' => sprintf('ER-%s-%d', now()->format('YmdHis'), $reservation->getKey()),
-            ]);
+        $payment = $this->withPendingReservation($request, $id, true, function ($vehicle, $reservation) use ($payments) {
+            RentalAvailability::check($vehicle, $reservation->sakuma_laiks, $reservation->beigu_laiks, $reservation);
 
-            Wallet::debit($reservation->klients_id, $payment);
-            ReservationInvoice::archive($reservation, $payment);
-            // A wait for the wallet or invoice must not push the debit past
-            // the deadline. Failure rolls back all writes, including the ledger.
-            $confirmed = Rezervacija::whereKey($reservation->getKey())->pendingPayment()
-                ->update(['apmaksas_statuss' => 'apmaksata', 'maksajuma_datums' => Carbon::today()]);
-            abort_unless($confirmed === 1, 409, __('app.bookingPaymentExpired'));
-
-            return [$reservation->fresh(), $payment];
+            return $payments->prepare($reservation);
         });
-        if (! is_array($result)) {
-            return $result;
+        if (! $payment instanceof Maksajums) {
+            return $payment;
         }
-        [$rezervacija, $maksajums] = $result;
-        $this->sendReservationInvoiceEmails($rezervacija, $maksajums);
 
-        return response()->json([
-            'rezervacija' => $rezervacija->withoutRelations()->append('reservation_status'),
-            'maksajums' => $maksajums,
-        ]);
+        try {
+            $result = $payments->sync($payment);
+        } catch (PaymentInProgress) {
+            return response()->json(['status' => 'processing'], 202)->header('Cache-Control', 'no-store');
+        } catch (\Throwable $error) {
+            // SDK exceptions can contain payment data. Never forward their messages.
+            logger()->warning('Stripe synchronization deferred', ['payment' => $payment->getKey(), 'type' => $error::class]);
+
+            return response()->json(['message' => __('payment.unavailable')], 503)->header('Cache-Control', 'no-store');
+        }
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
     public function invoice(Request $request, int $id)
@@ -334,14 +335,24 @@ class RezervacijaController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, int $id)
+    public function destroy(Request $request, int $id, StripePayments $payments)
     {
-        return $this->withPendingReservation($request, $id, false, function (Transportlidzeklis $transport, Rezervacija $reservation) {
+        $response = $this->withPendingReservation($request, $id, false, function (Transportlidzeklis $transport, Rezervacija $reservation) {
             $cancelled = Rezervacija::whereKey($reservation->getKey())->pendingPayment()->update(['cancelled_at' => now()]);
             abort_unless($cancelled === 1, 409, __('app.bookingPaymentExpired'));
 
             return response()->json(['message' => __('app.bookingCanceled'), 'reservation_status' => 'cancelled']);
         });
+        if ($response->isSuccessful() && ($payment = Maksajums::where('rezervacija_id', $id)->where('is_test', true)->first())) {
+            try {
+                $payments->sync($payment);
+            } catch (\Throwable) {
+                // sync_after keeps the cancellation retryable when Stripe is unavailable.
+                logger()->warning('Stripe cancellation deferred', ['payment' => $payment->getKey()]);
+            }
+        }
+
+        return $response;
     }
 
     private function withLockedVehicle(Persona $actor, Klients $client, int $vehicleId, Closure $operation, bool $newRental = false): mixed
@@ -403,27 +414,5 @@ class RezervacijaController extends Controller
         }
 
         return $sniedzejs;
-    }
-
-    private function sendReservationInvoiceEmails(Rezervacija $rezervacija, Maksajums $maksajums): void
-    {
-        $clientEmail = $rezervacija->klients?->persona?->epasts;
-        $providerEmail = $rezervacija->transportlidzeklis?->sniedzejs?->persona?->epasts;
-
-        try {
-            if ($clientEmail) {
-                Mail::to($clientEmail)->send(new ReservationInvoiceMail($rezervacija, $maksajums, 'client'));
-            }
-
-            if ($providerEmail) {
-                Mail::to($providerEmail)->send(new ReservationInvoiceMail($rezervacija, $maksajums, 'provider'));
-            }
-        } catch (\Throwable $e) {
-            Log::warning('Failed to send reservation invoice email.', [
-                'rezervacija_id' => $rezervacija->rezervacija_id,
-                'maksajums_id' => $maksajums->maksajums_id,
-                'error' => $e->getMessage(),
-            ]);
-        }
     }
 }

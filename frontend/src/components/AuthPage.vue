@@ -68,6 +68,7 @@
             <PasswordField
               v-model="linkPassword"
               autocomplete="current-password"
+              name="password"
               :error-messages="linkPasswordError"
               :label="t('google.password')"
               required
@@ -141,6 +142,7 @@
               <PasswordField
                 v-model="login.password"
                 autocomplete="current-password"
+                name="password"
                 class="mb-4"
                 :label="copy.fields.password"
                 prepend-inner-icon="mdi-lock-outline"
@@ -222,18 +224,6 @@
                   />
                 </v-col>
 
-                <v-col cols="12" md="6">
-                  <v-text-field
-                    v-model="reg.bankas_konts"
-                    class="mb-3"
-                    :label="copy.fields.iban"
-                    :placeholder="copy.placeholders.iban"
-                    prepend-inner-icon="mdi-bank-outline"
-                    :rules="ibanRules"
-                    variant="outlined"
-                  />
-                </v-col>
-
                 <template v-if="reg.loma === 'pakalpojumu_sniedzejs'">
                   <v-col cols="12" md="6">
                     <v-text-field
@@ -305,6 +295,7 @@
                   <PasswordField
                     v-model="reg.password"
                     autocomplete="new-password"
+                    name="password"
                     class="mb-3"
                     :label="copy.fields.password"
                     prepend-inner-icon="mdi-lock-outline"
@@ -316,6 +307,7 @@
                   <PasswordField
                     v-model="reg.password_confirmation"
                     autocomplete="new-password"
+                    name="password_confirmation"
                     class="mb-4"
                     :label="copy.fields.passwordConfirmation"
                     prepend-inner-icon="mdi-lock-check-outline"
@@ -492,7 +484,6 @@
     dzivokla_numurs: '',
     pilseta: '',
     pasta_indekss: '',
-    bankas_konts: '',
   })
 
   const lomas = computed(() => [
@@ -543,37 +534,11 @@
     }
   }
 
-  // IBAN validation (basic, standard mod-97 check)
-  function ibanIsValid (iban) {
-    if (!iban) return false
-    const value = iban.replace(/\s+/g, '').toUpperCase()
-    if (!/^[A-Z0-9]+$/.test(value) || value.length < 15 || value.length > 34) return false
-    const rearranged = value.slice(4) + value.slice(0, 4)
-    const converted = rearranged.split('').map(ch => {
-      const code = ch.codePointAt(0)
-      if (code >= 65 && code <= 90) return (code - 55).toString()
-      return ch
-    }).join('')
-    let remainder = '0'
-    for (let i = 0; i < converted.length; i += 7) {
-      const block = remainder + converted.slice(i, i + 7)
-      remainder = (BigInt(block) % 97n).toString()
-    }
-    return remainder === '1'
-  }
-
   const phoneRules = [
     v => !!v || copy.value.messages.phoneRequired,
     v => (v && v.length >= 6) || copy.value.messages.phoneMin,
     v => (v && v.length <= 20) || copy.value.messages.phoneMax,
     v => !v || /^\+?[0-9 \-()]+$/.test(v) || copy.value.messages.phoneInvalid,
-  ]
-
-  const ibanRules = [
-    v => !!v || copy.value.messages.ibanRequired,
-    v => (v && v.length >= 15) || copy.value.messages.ibanMin,
-    v => (v && v.length <= 34) || copy.value.messages.ibanMax,
-    v => !v || ibanIsValid(v) || copy.value.messages.ibanInvalid,
   ]
 
   // Required / conditional rules
@@ -643,7 +608,6 @@
     if (!reg.value.password || reg.value.password.length < 8 || !hasUppercase(reg.value.password) || !hasSpecialCharacter(reg.value.password)) errors.push(copy.value.messages.manualPassword)
     if (!reg.value.password_confirmation || reg.value.password !== reg.value.password_confirmation) errors.push(copy.value.messages.manualPasswordConfirm)
     if (!reg.value.kontakttalrunis || reg.value.kontakttalrunis.length < 6) errors.push(copy.value.messages.manualPhone)
-    if (!reg.value.bankas_konts || reg.value.bankas_konts.length < 15) errors.push(copy.value.messages.manualIban)
     if (reg.value.loma === 'klients' && (!reg.value.lietotajvards || reg.value.lietotajvards.length < 3)) errors.push(copy.value.messages.manualUsername)
     if (reg.value.loma === 'pakalpojumu_sniedzejs') {
       if (!reg.value.registracijas_numurs) errors.push(copy.value.messages.manualRegNum)
@@ -665,7 +629,6 @@
         password: reg.value.password,
         password_confirmation: reg.value.password_confirmation,
         loma: reg.value.loma,
-        bankas_konts: reg.value.bankas_konts,
       }
 
       if (reg.value.loma === 'klients') {

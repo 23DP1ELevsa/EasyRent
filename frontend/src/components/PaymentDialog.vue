@@ -3,9 +3,10 @@
     :aria-label="t('payment.title')"
     class="checkout"
     :fullscreen="xs"
-    max-width="560"
+    :max-width="pending ? 830 : 540"
     :model-value="true"
-    :persistent="!!action"
+    :persistent="!!action || paying"
+    :retain-focus="!paying"
     scrollable
     @update:model-value="close"
   >
@@ -14,7 +15,7 @@
         <v-card-title>{{ t('payment.title') }}</v-card-title>
         <v-btn
           :aria-label="t('map.close')"
-          :disabled="!!action"
+          :disabled="!!action || paying"
           icon="mdi-close"
           variant="text"
           @click="close"
@@ -22,7 +23,7 @@
       </header>
       <v-progress-linear v-if="!booking && syncing" color="primary" indeterminate />
       <v-card-text class="checkout-body">
-        <template v-if="booking">
+        <div v-if="booking" class="summary">
           <div class="vehicle">
             <VehiclePhoto :alt="name" eager :src="getVehicleImage(booking.transportlidzeklis)" />
             <div>
@@ -31,7 +32,7 @@
             </div>
           </div>
           <v-alert v-if="!pending" :type="confirmed ? 'success' : 'info'" variant="tonal">
-            {{ confirmed ? t('payment.confirmed') : t('payment.' + booking.reservation_status) }}
+            {{ confirmed ? t('payment.confirmed') + ' · #' + paymentId : t('payment.' + booking.reservation_status) }}
           </v-alert>
           <div v-else class="hold">
             <PaymentTimer :deadline="deadline" @elapsed="elapsed = true" @sync="sync" />
@@ -50,18 +51,40 @@
             </div>
           </dl>
           <dl class="amount">
-            <div><dt>{{ t('map.reservationAmount') }}</dt><dd>{{ formatPrice(booking.kopa_summa) }}</dd></div>
-            <div><dt>{{ t('rental.balance') }}</dt><dd>{{ formatPrice(booking.wallet_balance) }}</dd></div>
-            <div v-if="pending" :class="{ 'text-error': shortfall }">
-              <dt>{{ t(shortfall ? 'payment.missing' : 'payment.after') }}</dt>
-              <dd>{{ formatPrice(Math.abs(difference) / 100) }}</dd>
-            </div>
+            <div><dt>{{ t('payment.total') }}</dt><dd>{{ formatPrice(booking.kopa_summa) }}</dd></div>
           </dl>
-          <div v-if="pending && shortfall" class="funds">
-            <p>{{ t('payment.depositHint') }}</p>
-            <v-btn :loading="syncing" variant="text" @click="sync">{{ t('payment.refresh') }}</v-btn>
+          <div v-if="pending || booking.maksajumi?.[0]?.is_test" class="sandbox">
+            <v-icon icon="mdi-flask-outline" size="18" />{{ t('payment.test') }}
           </div>
-        </template>
+        </div>
+        <div v-if="pending" class="methods">
+          <div v-if="processing || paying" class="processing" role="status">
+            <v-progress-circular color="primary" indeterminate size="22" width="2" />
+            {{ t('payment.processing') }}
+          </div>
+          <StripePaymentForm
+            v-if="intent && !processing && (!elapsed || paying)"
+            :key="generation"
+            :deadline="deadline"
+            :disabled="elapsed || !!action || !!syncError"
+            :intent="intent"
+            :return-url="returnUrl"
+            @busy="paying = $event"
+            @retry="prepare"
+            @verify="prepare"
+          />
+          <v-progress-linear v-else-if="preparing && !processing" color="primary" indeterminate />
+          <v-alert
+            v-if="setupError"
+            density="compact"
+            role="alert"
+            type="error"
+            variant="tonal"
+          >
+            {{ setupError }}
+            <v-btn :loading="preparing" size="small" variant="text" @click="retry">{{ t('rental.retry') }}</v-btn>
+          </v-alert>
+        </div>
         <v-alert
           v-if="problem"
           density="compact"
@@ -70,38 +93,21 @@
           variant="tonal"
         >
           {{ problem }}
-          <v-btn v-if="syncError" size="small" variant="text" @click="sync">{{ t('rental.retry') }}</v-btn>
+          <v-btn v-if="syncError" size="small" variant="text" @click="retry">{{ t('rental.retry') }}</v-btn>
         </v-alert>
       </v-card-text>
       <v-card-actions v-if="pending" class="checkout-actions">
-        <v-btn
-          v-if="shortfall"
-          block
-          color="primary"
-          :disabled="elapsed"
-          rel="noopener"
-          target="_blank"
-          :to="{ path: SUPPORT_ROUTE, query: { wallet: paymentId } }"
-          variant="flat"
-        >{{ t('payment.deposit') }} <v-icon end icon="mdi-open-in-new" /></v-btn>
-        <v-btn
-          v-else
-          block
-          class="pay"
-          color="primary"
-          :disabled="elapsed || !!action || !!syncError || syncing"
-          :loading="action === 'pay'"
-          variant="flat"
-          @click="submit('pay')"
-        >{{ t('payment.pay') }}</v-btn>
-        <v-btn :disabled="!!action" variant="text" @click="close">{{ t('map.payLater') }}</v-btn>
-        <v-btn color="error" :disabled="!!action || elapsed" variant="text" @click="cancelDialog = true">
+        <v-btn :disabled="!!action || paying" variant="text" @click="close">{{ t('map.payLater') }}</v-btn>
+        <v-btn color="error" :disabled="!!action || elapsed || paying || processing" variant="text" @click="cancelDialog = true">
           {{ t('map.cancelReservation') }}
         </v-btn>
       </v-card-actions>
       <v-card-actions v-else>
         <v-btn variant="text" @click="close">{{ t('map.close') }}</v-btn>
-        <v-btn v-if="booking && !confirmed" color="primary" variant="flat" @click="emit('choose', booking)">
+        <v-btn v-if="confirmed" color="primary" variant="flat" @click="emit('bookings', booking)">
+          {{ t('payment.bookings') }}
+        </v-btn>
+        <v-btn v-else-if="booking" color="primary" variant="flat" @click="emit('choose', booking)">
           {{ t('payment.choose') }}
         </v-btn>
       </v-card-actions>
@@ -113,8 +119,8 @@
       <v-card-title>{{ t('map.confirmTitle') }}</v-card-title>
       <v-card-text>{{ t('map.confirmCancelReservation') }}</v-card-text>
       <v-card-actions>
-        <v-btn :disabled="!!action" variant="text" @click="cancelDialog = false">{{ t('map.no') }}</v-btn>
-        <v-btn color="error" :disabled="elapsed || syncing" :loading="action === 'cancel'" @click="submit('cancel')">
+        <v-btn :disabled="!!action || paying" variant="text" @click="cancelDialog = false">{{ t('map.no') }}</v-btn>
+        <v-btn color="error" :disabled="elapsed || syncing" :loading="action === 'cancel'" @click="cancel">
           {{ t('map.yesCancel') }}
         </v-btn>
       </v-card-actions>
@@ -123,20 +129,20 @@
 </template>
 
 <script setup>
-  import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useDisplay } from 'vuetify'
-  import { SUPPORT_ROUTE } from '@/router/paths'
+  import { PROFILE_ROUTE } from '@/router/paths'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { paymentDeadline } from '@/utils/paymentTime'
-  import { cents } from '@/utils/rentalPricing'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
   import PaymentTimer from './PaymentTimer.vue'
+  import StripePaymentForm from './StripePaymentForm.vue'
   import VehiclePhoto from './VehiclePhoto.vue'
 
   const props = defineProps({ paymentId: { type: Number, required: true }, cancelFirst: Boolean })
-  const emit = defineEmits(['close', 'choose'])
+  const emit = defineEmits(['close', 'choose', 'bookings'])
   const { t, getIntlLocale, formatPrice } = useLocale()
   const { notifyInfo, notifySuccess } = useNotifications()
   const { xs } = useDisplay()
@@ -160,8 +166,14 @@
       ? t('rental.fixed') + ' · ' + settings.daily_return_time.slice(0, 5) + ' (Europe/Riga)'
       : t('rental.rolling')
   })
-  const difference = computed(() => cents(booking.value.wallet_balance) - cents(booking.value.kopa_summa))
-  const shortfall = computed(() => difference.value < 0)
+  const intent = ref(null)
+  const preparing = ref(false)
+  const processing = ref(false)
+  const paying = ref(false)
+  const generation = ref(0)
+  const setupError = ref('')
+  const returnUrl = window.location.origin + PROFILE_ROUTE + '?payment=' + props.paymentId
+  let poll
   const name = computed(() => {
     const vehicle = booking.value.transporta_snapshot || booking.value.transportlidzeklis
     return [vehicle.marka, vehicle.modelis].filter(Boolean).join(' ')
@@ -184,7 +196,7 @@
 
   const controller = new AbortController()
   async function sync () {
-    if (syncing.value || action.value) return
+    if (syncing.value || action.value || paying.value) return
     syncing.value = true
     try {
       const response = await apiFetch(path, { cache: 'no-store', signal: controller.signal })
@@ -197,7 +209,12 @@
       deadline.value = paymentDeadline(data)
       elapsed.value = deadline.value <= performance.now()
       syncError.value = ''
-      if (!pending.value) error.value = ''
+      if (!pending.value) {
+        clearTimeout(poll)
+        error.value = ''
+        setupError.value = ''
+        intent.value = null
+      }
     } catch {
       syncError.value = t('payment.syncError')
     } finally {
@@ -206,31 +223,63 @@
   }
 
   function close () {
-    if (action.value) return
+    if (action.value || paying.value) return
     if (pending.value && !elapsed.value) notifyInfo(t('payment.saved'))
     emit('close', booking.value)
   }
 
-  async function submit (operation) {
-    if (action.value || !pending.value || syncing.value) return
-    if (performance.now() >= deadline.value) {
-      elapsed.value = true
-      await sync()
-      return
+  async function prepare () {
+    if (preparing.value || !pending.value || paying.value || action.value) return
+    clearTimeout(poll)
+    poll = null
+    if (performance.now() >= deadline.value) return sync()
+    processing.value = processing.value || !!intent.value
+    intent.value = null
+    preparing.value = true
+    setupError.value = ''
+    try {
+      const response = await apiFetch(path + '/payment-intent', { method: 'POST', signal: controller.signal })
+      const data = await response.json()
+      if (controller.signal.aborted) return
+      if (!response.ok) {
+        setupError.value = data.message || t('payment.syncError')
+        await sync()
+      } else if (data.client_secret && data.publishable_key?.startsWith('pk_test_')) {
+        intent.value = data
+        generation.value++
+      } else {
+        await sync()
+        if (pending.value && !elapsed.value && !controller.signal.aborted) {
+          processing.value = true
+          poll = setTimeout(prepare, 3500)
+        }
+      }
+    } catch {
+      setupError.value = t('payment.unknown')
+    } finally {
+      preparing.value = false
+      if (!poll || setupError.value || !pending.value) processing.value = false
     }
-    const paying = operation === 'pay'
-    if (paying && (shortfall.value || syncError.value)) return
-    action.value = operation
+  }
+
+  async function retry () {
+    await sync()
+    if (!syncError.value && !cancelDialog.value) await prepare()
+  }
+
+  async function cancel () {
+    if (action.value || paying.value || !pending.value || syncing.value || elapsed.value) return
+    action.value = 'cancel'
     error.value = ''
     try {
-      const response = await apiFetch(paying ? path + '/pay' : path, { method: paying ? 'POST' : 'DELETE' })
+      const response = await apiFetch(path, { method: 'DELETE' })
       const data = await response.json()
       if (response.ok) {
-        notifySuccess(t(paying ? 'payment.confirmed' : 'map.messages.reservationCanceledAvailable'))
+        notifySuccess(t('map.messages.reservationCanceledAvailable'))
         emit('close', data.rezervacija || { ...booking.value, reservation_status: data.reservation_status })
         return
       }
-      error.value = data.message || t(paying ? 'map.messages.paymentFailed' : 'map.messages.cancelReservationFailed')
+      error.value = data.message || t('map.messages.cancelReservationFailed')
     } catch {
       error.value = t('payment.unknown')
     }
@@ -240,8 +289,14 @@
     await sync()
   }
 
-  onMounted(sync)
-  onBeforeUnmount(() => controller.abort())
+  onMounted(retry)
+  watch(cancelDialog, open => {
+    if (!open && !intent.value && !processing.value) prepare()
+  })
+  onBeforeUnmount(() => {
+    clearTimeout(poll)
+    controller.abort()
+  })
 </script>
 
 <style scoped>
@@ -253,14 +308,23 @@ header .v-card-title { white-space: normal; font-size: 1.28rem; font-weight: 800
 .vehicle-photo { border-radius: 12px; }
 .vehicle span, dt { color: var(--er-text-muted); }
 .hold { background: var(--er-primary-soft); border-radius: 14px; padding: 12px 16px; }
-.hold p, .funds p { font-size: .82rem; }
+.hold p { font-size: .82rem; }
 dl { display: grid; font-size: .9rem; gap: 8px; }
 dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
 dd { font-weight: 700; text-align: right; margin-inline-start: auto; }
 .amount { border-top: 1px solid var(--er-stroke); padding-top: 12px; }
 .amount div:first-child { font-size: 1.05rem; font-weight: 800; }
 .amount div:first-child dt, .text-error dt { color: inherit; }
-.funds { display: flex; flex-wrap: wrap; gap: 6px; }
+.summary { display: grid; min-width: 0; align-content: start; gap: 16px; }
+.methods { min-width: 0; }
+.processing, .sandbox { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+.processing { padding-block: 12px; }
+.sandbox { padding: 10px 12px; border-radius: 10px; font-size: .82rem; background: rgba(var(--v-theme-warning), .12); }
+@media (min-width: 760px) {
+  .checkout .checkout-body:has(.methods) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 24px; }
+  .methods { border-inline-start: 1px solid var(--er-stroke); padding-inline-start: 24px; }
+  .checkout-body > .v-alert { grid-column: 1 / -1; }
+}
 .checkout .checkout-card .v-card-actions { justify-content: space-between; border-top: 1px solid var(--er-stroke); padding: 12px 18px max(12px, env(safe-area-inset-bottom)); gap: 4px; }
 .checkout .v-btn:not(.v-btn--icon) { height: auto; min-height: 42px; padding: 8px 12px; max-width: 100%; }
 .checkout :deep(.v-btn__content) { white-space: normal; }

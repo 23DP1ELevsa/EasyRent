@@ -25,7 +25,6 @@ class GoogleOAuthTest extends TestCase
 
     private const CONTACTS = [
         'kontakttalrunis' => '+371 20000000',
-        'bankas_konts' => 'LV80BANK0000435195001',
     ];
 
     private array $browsers = [];
@@ -73,7 +72,7 @@ class GoogleOAuthTest extends TestCase
             ->assertJsonMissingPath('persona.parole')
             ->assertJsonMissingPath('token');
         $id = $account->json('persona.persona_id');
-        $this->assertEqualsCanonicalizing(['kontakttalrunis', 'bankas_konts', 'lietotajvards'], $account->json('persona.profile_missing_fields'));
+        $this->assertEqualsCanonicalizing(['kontakttalrunis', 'lietotajvards'], $account->json('persona.profile_missing_fields'));
         $this->assertDatabaseHas('persona', ['persona_id' => $id, 'google_id' => '123456', 'parole' => null]);
         $this->assertTrue(Persona::findOrFail($id)->hasVerifiedEmail());
         $this->assertDatabaseEmpty('email_verification_tokens');
@@ -95,20 +94,20 @@ class GoogleOAuthTest extends TestCase
         $this->app->instance('env', 'testing');
 
         $this->browser('client', 'PUT', '/api/profile/'.$id, ['profile_completed' => true])
-            ->assertUnprocessable()->assertJsonValidationErrors(['kontakttalrunis', 'bankas_konts', 'lietotajvards']);
+            ->assertUnprocessable()->assertJsonValidationErrors(['kontakttalrunis', 'lietotajvards']);
         $this->browser('client', 'PUT', '/api/profile/'.$id, [
             'kontakttalrunis' => 'foobar',
-            'bankas_konts' => 'LV00BANK0000435195001',
             'lietotajvards' => 'a',
-        ])->assertUnprocessable()->assertJsonValidationErrors(['kontakttalrunis', 'bankas_konts', 'lietotajvards']);
+        ])->assertUnprocessable()->assertJsonValidationErrors(['kontakttalrunis', 'lietotajvards']);
 
         $this->browser('client', 'PUT', '/api/profile/'.$id, self::CONTACTS + ['lietotajvards' => 'annaozola'])
             ->assertOk()->assertJsonPath('persona.profile_completed', true)
             ->assertJsonPath('persona.klients.lietotajvards', 'annaozola');
         $this->browser('client', 'GET', '/api/transport')->assertOk();
         $this->browser('client', 'GET', '/api/rezervacijas')->assertOk();
-        $this->browser('client', 'PUT', '/api/profile/'.$id, ['bankas_konts' => ''])
-            ->assertUnprocessable()->assertJsonValidationErrors('bankas_konts');
+        $this->browser('client', 'PUT', '/api/profile/'.$id, ['bankas_konts' => 'ignored'])
+            ->assertOk()->assertJsonMissingPath('persona.bankas_konts');
+        $this->assertNull(Persona::findOrFail($id)->bankas_konts);
 
         $this->browser('client', 'POST', '/api/auth/logout')->assertOk();
         $this->browser('client', 'GET', '/api/auth/me')->assertUnauthorized();

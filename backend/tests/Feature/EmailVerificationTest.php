@@ -274,7 +274,7 @@ class EmailVerificationTest extends TestCase
             ['GET', '/api/profile/deletion-check'],
             ['DELETE', '/api/profile/me'],
             ['POST', '/api/rezervacijas'],
-            ['POST', '/api/rezervacijas/1/pay'],
+            ['POST', '/api/rezervacijas/1/payment-intent'],
             ['GET', '/api/rezervacijas/1/invoice'],
             ['POST', '/api/transport'],
             ['POST', '/api/atsauksmes'],

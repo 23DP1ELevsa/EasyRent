@@ -10,8 +10,6 @@ return [
     'time' => 'Norādiet derīgu laiku.',
     'invalid' => 'Nederīgi nomas iestatījumi.',
     'blocks' => 'Var bloķēt līdz 366 dažādiem datumiem.',
-    'insufficient' => 'Makā nepietiek līdzekļu.',
-    'balance_remaining' => 'Pirms konta dzēšanas sazinieties ar atbalstu par maka atlikumu.',
     'changed' => 'Nomas nosacījumi mainījās. Pārbaudiet jauno aprēķinu un apstipriniet vēlreiz.',
     'too_large' => 'Izvēlieties īsāku nomas periodu.',
     'hour' => 'Stundas noma',

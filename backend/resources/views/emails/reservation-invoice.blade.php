@@ -86,6 +86,9 @@
 </head>
 <body style="margin:0;padding:24px;background:#f5f7fb;font-family:Arial,sans-serif;color:#1f2937;">
     <div class="invoice-card" style="max-width:720px;margin:0 auto;background:#ffffff;border-radius:16px;padding:32px;border:1px solid #dbe3f0;box-sizing:border-box;">
+        @if($testPayment ?? false)
+            <p><strong>{{ __('payment.test') }}</strong></p>
+        @endif
         <h1 class="invoice-title" style="margin-top:0;font-size:24px;line-height:1.2;">
             @if ($recipientType === 'provider')
                 {{ __('invoice.providerTitle') }}

@@ -32,6 +32,7 @@ class ReservationInvoice
 
         return [
             'recipientType' => $recipientType,
+            'testPayment' => $payment->is_test === true,
             'invoiceNumber' => $payment->rekins,
             'transactionNumber' => $payment->tranzakcijas_numurs,
             'amount' => $payment->summa,

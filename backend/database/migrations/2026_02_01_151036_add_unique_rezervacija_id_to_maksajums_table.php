@@ -9,16 +9,10 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement("
-            DELETE FROM maksajums
-            WHERE maksajums_id NOT IN (
-                SELECT maksajums_id FROM (
-                    SELECT MAX(maksajums_id) AS maksajums_id
-                    FROM maksajums
-                    GROUP BY rezervacija_id
-                ) AS latest_maksajumi
-            )
-        ");
+        // Older installations may still have several financial records per booking.
+        if (DB::table('maksajums')->select('rezervacija_id')->groupBy('rezervacija_id')->havingRaw('COUNT(*) > 1')->exists()) {
+            throw new RuntimeException('Review duplicate payments before adding the booking constraint. No rows were removed.');
+        }
 
         Schema::table('maksajums', function (Blueprint $table) {
             $table->unique('rezervacija_id', 'uq_maksajums_rezervacija_id');

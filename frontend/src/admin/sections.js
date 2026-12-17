@@ -69,9 +69,15 @@ export const sections = {
     filters: [select('status', 'status', ['gaida', 'apstiprinats', 'atteikts']), number('booking_id', 'bookingId'), ...dates],
     columns: [
       id('maksajums_id'), column('rezervacija_id', 'bookingId', 'id', 'rezervacija_id'), money('summa', 'amount'),
+      column('payment_method', 'payment.method', 'method'),
+      column('is_test', 'payment.mode', 'mode', null, row => !!row.is_test),
+      column('refund_status', 'payment.refund', 'refund'),
       state('statuss', 'status', 'statuss'), column('rekins', 'invoice'), column('tranzakcijas_numurs', 'transaction'), date('created_at', 'created'),
     ],
     details: [
+      column('stripe_intent_id', 'stripeIntent'),
+      column('stripe_status', 'stripeStatus'),
+      column('paid_at', 'paidAt', 'date'),
       column('vehicle', 'vehicle', 'vehicle', null, row => row.rezervacija?.transporta_snapshot ?? row.rezervacija?.transportlidzeklis),
       party('client', 'client', row => row.rezervacija?.klients?.persona),
       party('provider', 'provider', row => row.rezervacija?.transportlidzeklis?.sniedzejs?.persona),

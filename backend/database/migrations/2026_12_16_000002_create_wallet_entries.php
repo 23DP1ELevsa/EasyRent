@@ -23,6 +23,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (\Illuminate\Support\Facades\DB::table('wallet_entries')->exists()
+            || \Illuminate\Support\Facades\DB::table('klients')->where('balance_cents', '<>', 0)->exists()) {
+            throw new RuntimeException('Legacy balances or ledger entries exist. Preserve the accounting history.');
+        }
         Schema::dropIfExists('wallet_entries');
         Schema::table('klients', fn (Blueprint $table) => $table->dropColumn('balance_cents'));
     }

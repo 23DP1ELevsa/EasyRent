@@ -93,20 +93,13 @@ class ProfileController extends Controller
             'vards' => $google ? ['string', 'max:50'] : ['string', 'min:2', 'max:50'],
             'uzvards' => ['nullable', 'string', 'max:50'],
             'kontakttalrunis' => ['string', 'min:6', 'max:20'],
-            'bankas_konts' => ['string', 'min:15', 'max:34'],
             'password' => ['string', Password::defaults()],
         ];
 
         if ($google) {
             $rules['kontakttalrunis'][] = 'regex:/^\+?[0-9 \-()]+$/D';
-            $rules['bankas_konts'][] = function (string $field, mixed $value, \Closure $fail) {
-                if (is_string($value) && ! $this->validIban($value)) {
-                    $fail(__('app.invalidIban'));
-                }
-            };
         } else {
             $rules['kontakttalrunis'][] = 'nullable';
-            $rules['bankas_konts'][] = 'nullable';
         }
 
         if ($persona->epasts === null && $onboarding) {
@@ -161,7 +154,7 @@ class ProfileController extends Controller
             'kontakttalrunis.regex' => __('app.invalidPhone'),
         ])->validate();
 
-        $personalFields = ['vards', 'uzvards', 'epasts', 'kontakttalrunis', 'bankas_konts', 'password'];
+        $personalFields = ['vards', 'uzvards', 'epasts', 'kontakttalrunis', 'password'];
         $persona->fill(array_filter(Arr::only($data, $personalFields), fn ($value) => $value !== null));
         if ($persona->isDirty('epasts')) {
             $persona->email_verified_at = null;
@@ -182,23 +175,6 @@ class ProfileController extends Controller
         $persona->save();
 
         return $persona;
-    }
-
-    private function validIban(string $iban): bool
-    {
-        $iban = strtoupper(preg_replace('/\s+/', '', $iban));
-        if (! preg_match('/^[A-Z0-9]{15,34}$/D', $iban)) {
-            return false;
-        }
-
-        $remainder = 0;
-        foreach (str_split(substr($iban, 4).substr($iban, 0, 4)) as $character) {
-            $remainder = ctype_digit($character)
-                ? ($remainder * 10 + (int) $character) % 97
-                : ($remainder * 100 + ord($character) - 55) % 97;
-        }
-
-        return $remainder === 1;
     }
 
     private function authorizeProfile(Request $request, string $personaId): void

@@ -117,7 +117,8 @@ class AccountDeletionController extends Controller
         $reservations = $this->reservations($persona);
         $count = (clone $reservations)->where('beigu_laiks', '>', now())
             ->blocking()->count();
-        $pendingPayments = $reservations->whereHas('maksajumi', fn ($query) => $query->where('statuss', 'gaida'))->count();
+        $pendingPayments = $reservations->whereHas('maksajumi', fn ($query) => $query->where(fn ($q) => $q
+            ->where('statuss', 'gaida')->orWhereIn('refund_status', ['pending', 'failed'])))->count();
 
         $result = ['can_delete' => $count === 0 && $pendingPayments === 0, 'blocking_reservations_count' => $count];
         if ($count > 0 || $pendingPayments > 0) {
@@ -129,8 +130,8 @@ class AccountDeletionController extends Controller
 
         if ($persona->loma === 'klients' && $persona->klients()->value('balance_cents') > 0) {
             $result['can_delete'] = false;
-            $result['reason'] = 'wallet_balance';
-            $result['message'] = __('rental.balance_remaining');
+            $result['reason'] = 'pending_payments';
+            $result['message'] = __('app.deletionPayments');
         }
 
         return $result;

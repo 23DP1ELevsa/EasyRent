@@ -10,8 +10,6 @@ return [
     'time' => 'Enter a valid time.',
     'invalid' => 'Invalid rental settings.',
     'blocks' => 'You can block up to 366 distinct dates.',
-    'insufficient' => 'Insufficient wallet funds.',
-    'balance_remaining' => 'Contact support about your wallet balance before deleting your account.',
     'changed' => 'Rental terms changed. Review the updated quote and confirm again.',
     'too_large' => 'Select a shorter rental period.',
     'hour' => 'Hourly rental',

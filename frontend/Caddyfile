@@ -16,6 +16,12 @@
 	encode zstd gzip
 
 	route {
+		# Stripe.js Elements, 3DS, Google Pay, Turnstile and the existing OSM map.
+		header {
+			Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://maps.googleapis.com https://pay.google.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://pay.google.com https://challenges.cloudflare.com; connect-src 'self' https://api.stripe.com https://*.stripe.com https://maps.googleapis.com https://pay.google.com https://challenges.cloudflare.com https://nominatim.openstreetmap.org; img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:"
+			Permissions-Policy "payment=(self \"https://js.stripe.com\" \"https://pay.google.com\")"
+			Referrer-Policy "strict-origin"
+		}
 		@backend path /api /api/* /oauth /oauth/* /sanctum /sanctum/*
 		@turnstile {
 			method POST

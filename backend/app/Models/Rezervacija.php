@@ -72,7 +72,8 @@ class Rezervacija extends Model
         $query->where(fn ($q) => $q->where('apmaksas_statuss', 'apmaksata')
             ->orWhere(fn ($hold) => $hold->pendingPayment())
             // Older, externally pending payments still require reconciliation.
-            ->orWhere(fn ($legacy) => $legacy->unsettled()->whereNull('expires_at')->whereHas('maksajumi')));
+            ->orWhere(fn ($legacy) => $legacy->unsettled()->whereNull('expires_at')
+                ->whereHas('maksajumi', fn ($payments) => $payments->whereNull('is_test'))));
     }
 
     public function scopeDue(Builder $query): void
@@ -80,7 +81,7 @@ class Rezervacija extends Model
         $now = now();
         $query->unsettled()->where(fn ($q) => $q->where('expires_at', '<=', $now)
             ->orWhere(fn ($legacy) => $legacy->whereNull('expires_at')->where('sakuma_laiks', '<=', $now)
-                ->whereDoesntHave('maksajumi')));
+                ->whereDoesntHave('maksajumi', fn ($payments) => $payments->whereNull('is_test'))));
     }
 
     public function expireIfDue(): int

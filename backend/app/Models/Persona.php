@@ -33,7 +33,6 @@ class Persona extends Authenticatable implements MustVerifyEmail
         'parole',
         'kontakttalrunis',
         'loma',
-        'bankas_konts',
     ];
 
     protected $attributes = ['profile_completed' => true];
@@ -45,7 +44,7 @@ class Persona extends Authenticatable implements MustVerifyEmail
 
     protected $hidden = [
         'parole', 'google_id', 'profile_completed', 'deleted_at', 'email_verified_at', 'email_verification_password_reset_at',
-        'session_generation', 'preferred_locale',
+        'session_generation', 'preferred_locale', 'bankas_konts',
     ];
 
     /** Acquire participant locks by primary key, in the same order for every booking write. */
@@ -167,7 +166,7 @@ class Persona extends Authenticatable implements MustVerifyEmail
     public function requiredProfileFields(): array
     {
         return [
-            'vards', 'epasts', 'kontakttalrunis', 'bankas_konts',
+            'vards', 'epasts', 'kontakttalrunis',
             ...match ($this->loma) {
                 'klients' => ['lietotajvards'],
                 'pakalpojumu_sniedzejs' => ['registracijas_numurs', 'iela', 'majas_numurs', 'pilseta', 'pasta_indekss'],

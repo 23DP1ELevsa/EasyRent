@@ -31,7 +31,7 @@ class AdminDataController extends Controller
         $start = today()->subDays($days - 1);
         $registrations = Persona::withTrashed()->where('created_at', '>=', $start)
             ->selectRaw('DATE(created_at) as day, COUNT(*) as total')->groupByRaw('DATE(created_at)')->pluck('total', 'day');
-        $paid = Maksajums::where('statuss', 'apstiprinats');
+        $paid = Maksajums::where('statuss', 'apstiprinats')->whereNull('is_test');
         $payments = (clone $paid)->where('created_at', '>=', $start)
             ->selectRaw('DATE(created_at) as day, COUNT(DISTINCT rezervacija_id) as total')->groupByRaw('DATE(created_at)')->pluck('total', 'day');
         $series = [];
@@ -48,6 +48,7 @@ class AdminDataController extends Controller
             'active_vehicles' => Transportlidzeklis::listed()->where('statuss', '!=', 'neaktivs')->count(),
             'hidden_vehicles' => Transportlidzeklis::whereNotNull('moderation_hidden_at')->count(),
             'bookings' => Rezervacija::selectRaw('apmaksas_statuss, COUNT(*) as total')->groupBy('apmaksas_statuss')->pluck('total', 'apmaksas_statuss'),
+            'test_payment_volume' => Maksajums::where('is_test', true)->whereNotNull('rekins')->sum('summa'),
             'confirmed_payment_volume' => $paid->sum('summa'),
             'active_restrictions' => Restriction::active()->count(),
             'open_reports' => Report::whereIn('statuss', Report::OPEN)->count(),
@@ -193,6 +194,7 @@ class AdminDataController extends Controller
             ...$this->dateRules(),
         ]);
         $query = Maksajums::with([
+            'refunds',
             'rezervacija.klients:klients_id,persona_id',
             'rezervacija.klients.persona' => $this->person(),
             'rezervacija.transportlidzeklis:'.self::VEHICLE,
@@ -208,7 +210,7 @@ class AdminDataController extends Controller
         $this->dateFilters($query, $filters, 'created_at');
 
         return $this->page($request, $query, ['maksajums_id', 'rezervacija_id', 'summa', 'statuss', 'created_at'],
-            ['maksajums_id', 'rezervacija_id', 'rekins', 'tranzakcijas_numurs']);
+            ['maksajums_id', 'rezervacija_id', 'rekins', 'tranzakcijas_numurs', 'stripe_intent_id']);
     }
 
     public function reviews(Request $request): JsonResponse
@@ -308,7 +310,7 @@ class AdminDataController extends Controller
                 $query->where(function (Builder $match) use ($search, $term, $pattern, $numeric) {
                     $match->whereRaw('1 = 0');
                     foreach ($search as $column) {
-                        if (str_ends_with($column, '_id')) {
+                        if (str_ends_with($column, '_id') && $column !== 'stripe_intent_id') {
                             if ($numeric) {
                                 $match->orWhere($column, $term);
                             }
@@ -354,7 +356,7 @@ class AdminDataController extends Controller
             'transportlidzeklis:'.self::VEHICLE,
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
             'transportlidzeklis.sniedzejs.persona' => $this->person(),
-            'maksajumi:maksajums_id,rezervacija_id,rekins,statuss,summa',
+            'maksajumi:maksajums_id,rezervacija_id,rekins,statuss,summa,is_test',
         ]);
     }
 

@@ -144,24 +144,6 @@
                 </v-col>
               </v-row>
 
-              <!-- IBAN Section -->
-              <div class="section-title mb-4">{{ copy.sections.bank }}</div>
-
-              <v-row class="mb-6" dense>
-                <v-col cols="12">
-                  <v-text-field
-                    v-model="form.bankas_konts"
-                    density="compact"
-                    :error="!!fieldErrors.bankas_konts"
-                    :error-messages="fieldErrors.bankas_konts ? [fieldErrors.bankas_konts] : []"
-                    :label="fieldLabel('bankas_konts', 'iban')"
-                    placeholder="LV00ABCD1234567890123"
-                    :rules="profileRules(ibanRules)"
-                    variant="outlined"
-                  />
-                </v-col>
-              </v-row>
-
               <!-- Klients Section -->
               <template v-if="loma === 'klients'">
                 <v-divider class="my-6" />
@@ -298,6 +280,7 @@
                     <PasswordField
                       v-model="form.password"
                       autocomplete="new-password"
+                      name="password"
                       density="compact"
                       :error="!!fieldErrors.password"
                       :error-messages="fieldErrors.password ? [fieldErrors.password] : []"
@@ -351,7 +334,7 @@
                 type="warning"
                 variant="tonal"
               >
-                <p v-if="deletionBlock.reason === 'wallet_balance'">{{ t('rental.balance_remaining') }}</p>
+                <p v-if="deletionBlock.message">{{ deletionBlock.message }}</p>
                 <template v-if="deletionBlock.blocking_reservations_count">
                   <p>{{ copy.deletion.blockedReservations }}</p>
                   <p class="mt-2">{{ t('profile.deletion.reservationCount', { count: deletionBlock.blocking_reservations_count }) }}</p>
@@ -397,6 +380,7 @@
                       v-if="deletionCheck?.confirmation_method === 'password'"
                       v-model="deletionPassword"
                       autocomplete="current-password"
+                      name="password"
                       :disabled="deletingAccount"
                       :label="copy.deletion.password"
                     />
@@ -435,7 +419,6 @@
           </v-card-title>
           <v-divider />
           <v-card-text class="pa-6">
-            <p v-if="isClient && wallet != null" class="mb-3 font-weight-bold">{{ t('rental.balance') }} · {{ formatPrice(wallet) }}</p>
             <v-alert
               v-if="isClient && unpaidReservations.length"
               class="mb-4"
@@ -481,7 +464,7 @@
                       </div>
                       <div class="reservation-card-price">
                         <div class="reservation-card-amount font-weight-bold">{{ formatPrice(item.kopa_summa) }}</div>
-                        <v-chip color="success" size="small" variant="tonal">{{ copy.reservations.paid }}</v-chip>
+                        <v-chip color="success" size="small" variant="tonal">{{ copy.reservations.paid }}{{ item.maksajumi?.[0]?.is_test ? ' · ' + t('payment.testMode') : '' }}</v-chip>
                         <v-btn v-if="item.invoice_available" size="small" variant="text" @click="downloadInvoice(item.rezervacija_id)">{{ copy.invoice.download }}</v-btn>
                       </div>
                     </div>
@@ -582,7 +565,7 @@
                         <div class="reservation-card-amount font-weight-bold">{{ formatPrice(item.kopa_summa) }}</div>
                         <template v-if="item.apmaksas_statuss === 'apmaksata'">
                           <v-chip color="info" size="small" variant="tonal">{{ copy.reservations.historyDone }}</v-chip>
-                          <v-chip color="success" size="small" variant="tonal">{{ copy.reservations.paid }}</v-chip>
+                          <v-chip color="success" size="small" variant="tonal">{{ copy.reservations.paid }}{{ item.maksajumi?.[0]?.is_test ? ' · ' + t('payment.testMode') : '' }}</v-chip>
                         </template>
                         <span v-else class="text-body-2">{{ t(item.reservation_status === 'cancelled' ? 'payment.cancelled' : 'payment.expiredLabel') }}</span>
                         <v-btn v-if="item.invoice_available" size="small" variant="text" @click="downloadInvoice(item.rezervacija_id)">{{ copy.invoice.download }}</v-btn>
@@ -603,7 +586,7 @@
               </div>
             </template>
 
-
+            <PaymentHistory v-if="isClient && !reservationsLoading" :bookings="reservations" />
           </v-card-text>
         </v-card>
       </div>
@@ -615,6 +598,7 @@
   import { computed, onMounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
+  import PaymentHistory from '@/components/PaymentHistory.vue'
   import FavoritesSection from '@/components/FavoritesSection.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
@@ -661,7 +645,6 @@
   const errorText = ref('')
   const successText = ref('')
   const fieldErrors = ref({})
-  const wallet = ref(null)
   const reservations = ref([])
   const reservationsLoading = ref(false)
   const reservationsError = ref('')
@@ -727,7 +710,6 @@
     dzivokla_numurs: '',
     pilseta: '',
     pasta_indekss: '',
-    bankas_konts: '',
     latitude: '',
     longitude: '',
     password: '',
@@ -742,7 +724,6 @@
     vards: 'firstName',
     epasts: 'email',
     kontakttalrunis: 'phone',
-    bankas_konts: 'iban',
     lietotajvards: 'username',
     registracijas_numurs: 'registrationNumber',
     iela: 'street',
@@ -795,25 +776,6 @@
     }
   }
 
-  // IBAN validācija bankas konta laukam.
-  function ibanIsValid (iban) {
-    if (!iban) return true // Optional
-    const value = iban.replace(/\s+/g, '').toUpperCase()
-    if (!/^[A-Z0-9]+$/.test(value) || value.length < 15 || value.length > 34) return false
-    const rearranged = value.slice(4) + value.slice(0, 4)
-    const converted = rearranged.split('').map(ch => {
-      const code = ch.charCodeAt(0)
-      if (code >= 65 && code <= 90) return (code - 55).toString()
-      return ch
-    }).join('')
-    let remainder = '0'
-    for (let i = 0; i < converted.length; i += 7) {
-      const block = remainder + converted.substr(i, 7)
-      remainder = (BigInt(block) % 97n).toString()
-    }
-    return remainder === '1'
-  }
-
   // Formas validācijas noteikumi pa laukiem.
   const nameRules = [
     v => !!v || copy.value.validation.firstNameRequired,
@@ -826,12 +788,6 @@
     v => !v || (v && v.length >= 6) || copy.value.validation.phoneMin,
     v => !v || (v && v.length <= 20) || copy.value.validation.phoneMax,
     v => !v || /^\+?[0-9 \-()]+$/.test(v) || copy.value.validation.phoneInvalid,
-  ]
-
-  const ibanRules = [
-    v => !v || (v && v.length >= 15) || copy.value.validation.ibanMin,
-    v => !v || (v && v.length <= 34) || copy.value.validation.ibanMax,
-    v => !v || ibanIsValid(v) || copy.value.validation.ibanInvalid,
   ]
 
   const usernameRules = [
@@ -931,7 +887,6 @@
     form.value.vards = userData.vards || ''
     form.value.uzvards = userData.uzvards || ''
     form.value.kontakttalrunis = userData.kontakttalrunis || ''
-    form.value.bankas_konts = userData.bankas_konts || ''
 
     if (userData.loma === 'klients' && userData.klients) {
       currentClientId.value = userData.klients.klients_id
@@ -1088,9 +1043,8 @@
         return
       }
       reservations.value = data.map(item => withDeadline(item))
-      if (isClient.value) {
-        const balance = await apiFetch('/api/rezervacijas/wallet')
-        wallet.value = balance.ok ? (await balance.json()).balance : null
+      if (route.hash === '#profile-reservations') {
+        requestAnimationFrame(() => document.getElementById('profile-reservations')?.scrollIntoView())
       }
     } catch {
       reservationsError.value = copy.value.messages.loadReservationsError
@@ -1115,7 +1069,6 @@
       const data = await response.json()
       if (route.query.payment || reservationsLoading.value || !reservations.value.includes(item)) return
       if (isClient.value) {
-        wallet.value = data.wallet_balance
         if (data.reservation_status === 'confirmed') await loadReservations(currentClientId.value)
         else Object.assign(item, withDeadline(data))
       } else {
@@ -1265,7 +1218,6 @@
       if (form.value.vards) updateData.vards = form.value.vards
       if (form.value.uzvards) updateData.uzvards = form.value.uzvards
       if (form.value.kontakttalrunis) updateData.kontakttalrunis = form.value.kontakttalrunis
-      if (form.value.bankas_konts) updateData.bankas_konts = form.value.bankas_konts
       if (form.value.password) updateData.password = form.value.password
 
       if (loma.value === 'klients' && form.value.lietotajvards) {

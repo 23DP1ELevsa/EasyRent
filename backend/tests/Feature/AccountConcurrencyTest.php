@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Persona;
 use App\Models\Rezervacija;
-use App\Support\Wallet;
 use App\Support\AdminChanges;
 use App\Models\TransportliedzieklsVeids;
 use Illuminate\Support\Facades\Auth;
@@ -144,7 +143,7 @@ class AccountConcurrencyTest extends TestCase
         $reason = ['duration' => 'indefinite', 'iemesls' => 'Concurrent restriction'];
 
         $this->assertConcurrentRequest(
-            ['method' => 'POST', 'path' => "/api/rezervacijas/$bookingId/pay", 'body' => [], 'token' => $clientToken],
+            ['method' => 'POST', 'path' => "/api/rezervacijas/$bookingId/payment-intent", 'body' => [], 'token' => $clientToken],
             function (Process $worker) use ($client, $adminToken, $reason) {
                 Persona::lockActiveAccounts($client->getKey());
                 $this->startBlockedRequest($worker);
@@ -246,8 +245,8 @@ class AccountConcurrencyTest extends TestCase
             }, 409
         );
         $this->assertDatabaseCount('rezervacija', 1);
-        $pay = $path.'/'.$vehicle->rezervacijas()->sole()->getKey().'/pay';
-        \App\Support\Wallet::credit($clients[0]->getKey(), 9000, 'test');
+        $pay = $path.'/'.$vehicle->rezervacijas()->sole()->getKey().'/payment-intent';
+        $this->stripe();
         $this->assertConcurrentRequest(
             ['method' => 'POST', 'path' => $pay, 'token' => $tokens[0], 'body' => []],
             function (Process $worker) use ($owner, $tokens, $pay) {
@@ -257,7 +256,7 @@ class AccountConcurrencyTest extends TestCase
             }, 409
         );
         $this->assertDatabaseCount('maksajums', 1);
-        $this->assertSame(5000, $clients[0]->fresh()->balance_cents);
+        $this->assertDatabaseHas('maksajums', ['statuss' => 'apstiprinats', 'summa' => '40.00']);
     }
 
     #[Group('mysql-race')]
@@ -268,8 +267,7 @@ class AccountConcurrencyTest extends TestCase
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
         Mail::fake();
         $client = $this->account('klients');
-        $wallet = $client->klients()->create([]);
-        Wallet::credit($wallet->getKey(), 9000, 'deposit');
+        $client->klients()->create([]);
         $token = $client->createToken('test')->plainTextToken;
         $category = TransportliedzieklsVeids::create(['nosaukums' => 'Auto', 'tips' => 'auto']);
         $path = '/api/rezervacijas';
@@ -293,7 +291,7 @@ class AccountConcurrencyTest extends TestCase
         );
         $first = Rezervacija::sole();
         $this->assertConcurrentRequest(
-            ['method' => 'POST', 'path' => "$path/{$first->getKey()}/pay", 'token' => $token, 'body' => []],
+            ['method' => 'POST', 'path' => "$path/{$first->getKey()}/payment-intent", 'token' => $token, 'body' => []],
             function (Process $worker) use ($first) {
                 Rezervacija::lockForUpdate()->findOrFail($first->getKey());
                 $this->startBlockedRequest($worker);
@@ -302,8 +300,8 @@ class AccountConcurrencyTest extends TestCase
             }, 409
         );
         $this->assertDatabaseEmpty('maksajums');
-        $this->assertSame(9000, $wallet->fresh()->balance_cents);
 
+        $this->stripe();
         $this->withToken($token);
         unset($periods[0]['quote_token']);
         $id = $this->postJson($path, $this->quoted($periods[0]))
@@ -315,13 +313,13 @@ class AccountConcurrencyTest extends TestCase
             function (Process $worker) use ($id, $token, $path) {
                 Rezervacija::lockForUpdate()->findOrFail($id);
                 $this->startBlockedRequest($worker);
-                $this->withToken($token)->postJson("$path/$id/pay")->assertOk();
+                $this->withToken($token)->postJson("$path/$id/payment-intent")->assertOk();
             }, 0
         );
         $this->assertSame('confirmed', $second->fresh()->reservation_status);
         $this->assertNull($second->fresh()->expired_at);
         $this->assertDatabaseCount('maksajums', 1);
-        $this->assertSame(5000, $wallet->fresh()->balance_cents);
+        $this->assertDatabaseHas('maksajums', ['statuss' => 'apstiprinats', 'summa' => '40.00']);
     }
 
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void

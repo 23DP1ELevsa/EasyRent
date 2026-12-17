@@ -113,7 +113,7 @@ class ApiCriteriaTest extends TestCase
 
         Sanctum::actingAs($client);
 
-        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
+        $this->stripe();
         $reservationResponse = $this->postJson('/api/rezervacijas', $this->quoted([
             'transportlidzeklis_id' => $vehicle->transportlidzeklis_id,
             'sakuma_laiks' => Carbon::now()->addDay()->toISOString(),
@@ -127,10 +127,9 @@ class ApiCriteriaTest extends TestCase
 
         $reservationId = $reservationResponse->json('rezervacija_id');
 
-        $this->postJson("/api/rezervacijas/{$reservationId}/pay")
+        $this->postJson("/api/rezervacijas/{$reservationId}/payment-intent")
             ->assertOk()
-            ->assertJsonPath('rezervacija.apmaksas_statuss', 'apmaksata')
-            ->assertJsonPath('maksajums.rezervacija_id', $reservationId);
+            ->assertJsonPath('status', 'succeeded');
 
         $this->assertDatabaseHas('maksajums', [
             'rezervacija_id' => $reservationId,
@@ -176,7 +175,7 @@ class ApiCriteriaTest extends TestCase
 
         Mail::fake();
         Sanctum::actingAs($client);
-        \App\Support\Wallet::credit($client->klients->getKey(), 25000, 'test');
+        $this->stripe();
         $booking = $this->postJson('/api/rezervacijas', $this->quoted([
             'transportlidzeklis_id' => $vehicle->getKey(),
             'sakuma_laiks' => now()->addDay()->toISOString(),
@@ -185,7 +184,7 @@ class ApiCriteriaTest extends TestCase
             ->assertJsonMissingPath('transportlidzeklis.sniedzejs.dzivokla_numurs');
         $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location');
 
-        $this->postJson('/api/rezervacijas/'.$booking->json('rezervacija_id').'/pay')->assertOk();
+        $this->postJson('/api/rezervacijas/'.$booking->json('rezervacija_id').'/payment-intent')->assertOk();
         $this->getJson('/api/rezervacijas')->assertOk()->assertJsonPath('0.pickup_location', $location)
             ->assertJsonMissingPath('0.transportlidzeklis.adrese');
 

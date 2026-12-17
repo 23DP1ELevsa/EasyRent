@@ -85,7 +85,8 @@ const metrics = computed(() => {
       { key: 'hidden', label: label('hiddenVehicles'), value: number(data.hidden_vehicles) },
     ] },
     { key: 'activeVehicles', icon: 'mdi-check-circle-outline', color: 'success', value: number(data.active_vehicles) },
-    { key: 'paymentVolume', icon: 'mdi-credit-card-check-outline', color: 'success', value: formatPrice(data.confirmed_payment_volume) },
+    { key: 'payment.testVolume', icon: 'mdi-flask-outline', color: 'warning', value: formatPrice(data.test_payment_volume) },
+    { key: 'payment.legacyVolume', icon: 'mdi-credit-card-check-outline', color: 'success', value: formatPrice(data.confirmed_payment_volume) },
     { key: 'bookingStatuses', icon: 'mdi-calendar-check-outline', color: 'info',
       value: number((data.bookings.apmaksata || 0) + (data.bookings.neapmaksata || 0)), breakdown: [
         part('apmaksata', data.bookings.apmaksata), part('neapmaksata', data.bookings.neapmaksata),

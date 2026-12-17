@@ -121,10 +121,10 @@ class AccountDeletionTest extends TestCase
         $vehicle = $this->vehicle($provider);
         $this->authenticate($client);
         $period = $this->quoted($this->bookingPayload($vehicle));
-        \App\Support\Wallet::credit($client->klients->getKey(), 9998, 'test');
+        $this->stripe();
         $created = $this->postJson('/api/rezervacijas', $period)->assertCreated();
         $id = $created->json('rezervacija_id');
-        $this->postJson("/api/rezervacijas/$id/pay")->assertOk();
+        $this->postJson("/api/rezervacijas/$id/payment-intent")->assertOk();
         $this->travel(4)->days();
         $vehicle->update(['marka' => 'Jauna marka', 'modelis' => 'Jauns modelis']);
         $reservation = Rezervacija::findOrFail($id);

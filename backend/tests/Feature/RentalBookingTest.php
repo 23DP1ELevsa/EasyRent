@@ -6,11 +6,12 @@ use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
 use App\Models\TransportliedzieklsVeids;
-use App\Support\Wallet;
+use App\Models\Maksajums;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -84,7 +85,7 @@ class RentalBookingTest extends TestCase
         Sanctum::actingAs($other);
         $this->getJson($path)->assertNotFound();
         $this->deleteJson($path)->assertForbidden();
-        $this->postJson("$path/pay")->assertForbidden();
+        $this->postJson("$path/payment-intent")->assertForbidden();
         $this->postJson('/api/rezervacijas/quote', $this->period('09:00', '10:01'))->assertConflict();
         $this->postJson('/api/rezervacijas/quote', $this->period('11:59', '13:00'))->assertConflict();
         $this->postJson('/api/rezervacijas', $this->quoted($this->period('12:00', '13:00')))->assertCreated();
@@ -93,12 +94,11 @@ class RentalBookingTest extends TestCase
         $this->putJson($this->path, ['blocked_dates' => ['2026-12-16']])->assertConflict();
     }
 
-    public function test_deadline_releases_period_without_scheduler_and_late_deposit_stays_in_wallet(): void
+    public function test_deadline_releases_period_without_scheduler_and_rejects_late_payment(): void
     {
         $payload = $this->quoted($this->period());
         $id = $this->postJson('/api/rezervacijas', $payload)->assertCreated()->json('rezervacija_id');
         $path = "/api/rezervacijas/$id";
-        $this->postJson("$path/pay")->assertConflict();
         $this->getJson($this->path)->assertJsonCount(1, 'rezervacijas');
         $this->travel(15)->minutes();
         $this->assertNull(Rezervacija::findOrFail($id)->expired_at);
@@ -111,38 +111,33 @@ class RentalBookingTest extends TestCase
         $this->putJson($this->path, ['blocked_dates' => ['2026-12-16']])->assertOk();
         $this->putJson($this->path, ['blocked_dates' => []])->assertOk();
         Sanctum::actingAs($this->client);
-        Wallet::credit($this->client->klients->getKey(), 5000, 'late');
-        $this->postJson("$path/pay")->assertConflict()->assertJsonPath('reservation_status', 'expired');
+        $this->postJson("$path/payment-intent")->assertConflict()->assertJsonPath('reservation_status', 'expired');
         $this->deleteJson($path)->assertConflict();
-        $this->getJson($path)->assertOk()->assertJsonPath('expired_at', now()->toISOString())->assertJsonPath('wallet_balance', '50.00');
+        $this->getJson($path)->assertOk()->assertJsonPath('expired_at', now()->toISOString());
         $this->assertDatabaseEmpty('maksajums');
-        $this->assertDatabaseCount('wallet_entries', 1);
         $this->postJson('/api/rezervacijas', $payload)->assertConflict();
         $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated();
         $this->assertDatabaseCount('rezervacija', 2);
     }
 
-    public function test_fixed_price_survives_top_up_and_rate_change_and_payment_survives_expiry(): void
+    public function test_fixed_price_survives_rate_change_and_payment_survives_expiry(): void
     {
         $this->vehicle->update(['daily_pricing_type' => 'fixed', 'daily_return_time' => '09:00']);
         $period = ['beigu_laiks' => '2026-12-17T09:01:00+02:00'] + $this->period();
         $id = $this->postJson('/api/rezervacijas', $this->quoted($period))->assertCreated()
             ->assertJsonPath('pricing_snapshot.units', 2)->assertJsonPath('kopa_summa', '100.00')->json('rezervacija_id');
         $path = "/api/rezervacijas/$id";
-        $this->postJson("$path/pay")->assertConflict();
         $this->vehicle->update(['dienas_nomas_cena' => '75.00', 'daily_return_time' => '10:00']);
         $this->travel(899)->seconds();
-        Wallet::credit($this->client->klients->getKey(), 12000, 'top-up');
-        $this->getJson($path)->assertJsonPath('wallet_balance', '120.00')->assertJsonPath('pricing_snapshot.settings.daily_return_time', '09:00');
-        $this->postJson("$path/pay")->assertOk()->assertJsonPath('maksajums.summa', '100.00');
+        $this->stripe();
+        $this->getJson($path)->assertJsonPath('pricing_snapshot.settings.daily_return_time', '09:00');
+        $this->postJson("$path/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
         $this->travel(1)->minute();
         $this->artisan('reservations:expire')->assertSuccessful();
-        $this->postJson("$path/pay")->assertConflict();
+        $this->postJson("$path/payment-intent")->assertConflict();
         $this->deleteJson($path)->assertConflict();
-        $this->getJson($path)->assertJsonPath('reservation_status', 'confirmed')->assertJsonPath('expired_at', null)
-            ->assertJsonPath('wallet_balance', '20.00');
+        $this->getJson($path)->assertJsonPath('reservation_status', 'confirmed')->assertJsonPath('expired_at', null);
         $this->assertDatabaseCount('maksajums', 1);
-        $this->assertDatabaseCount('wallet_entries', 2);
         $this->postJson('/api/rezervacijas/quote', $period)->assertConflict();
     }
 
@@ -169,7 +164,7 @@ class RentalBookingTest extends TestCase
             $path = "/api/rezervacijas/$id";
             $this->deleteJson($path)->assertOk()->assertJsonPath('reservation_status', 'cancelled');
             $this->getJson($path)->assertJsonPath('cancelled_at', now()->toISOString());
-            $this->postJson("$path/pay")->assertConflict();
+            $this->postJson("$path/payment-intent")->assertConflict();
             $this->deleteJson($path)->assertConflict();
         }
         $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertTooManyRequests();
@@ -197,31 +192,34 @@ class RentalBookingTest extends TestCase
         $this->postJson('/api/rezervacijas', $quote)->assertUnprocessable();
         $this->assertDatabaseEmpty('rezervacija');
         $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
-        Wallet::credit($this->client->klients->getKey(), 5000, 'deposit');
+        $this->stripe();
         $this->vehicle->update(['statuss' => 'aiznemts']);
-        $this->postJson("/api/rezervacijas/$id/pay")->assertConflict();
+        $this->postJson("/api/rezervacijas/$id/payment-intent")->assertConflict();
         $this->assertDatabaseEmpty('maksajums');
-        $this->getJson("/api/rezervacijas/$id")->assertJsonPath('reservation_status', 'pending_payment')
-            ->assertJsonPath('wallet_balance', '50.00');
+        $this->getJson("/api/rezervacijas/$id")->assertJsonPath('reservation_status', 'pending_payment');
     }
 
-    public function test_deadline_crossed_during_debit_rolls_back_the_entire_transaction(): void
+    public function test_capture_crossing_deadline_is_refunded_once_even_after_lost_response(): void
     {
-        $clientId = $this->client->klients->getKey();
-        Wallet::credit($clientId, 5000, 'deposit');
-        $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
+        $stripe = $this->stripe();
+        $path = $this->hold();
         $this->travel(899)->seconds();
-        DB::listen(function ($query) {
-            if (str_starts_with($query->sql, 'insert into') && str_contains($query->sql, 'wallet_entries')) {
-                $this->travel(1)->second();
-            }
-        });
-        $this->postJson("/api/rezervacijas/$id/pay")->assertConflict();
-        $this->assertDatabaseEmpty('maksajums');
+        $stripe->afterCapture = function () {
+            $this->travel(1)->second();
+            throw new \RuntimeException('Lost capture response');
+        };
+        $this->postJson("$path/payment-intent")->assertStatus(503);
+        $this->assertDatabaseHas('maksajums', ['stripe_status' => 'capturing']);
+        $this->getJson($path)->assertJsonPath('reservation_status', 'expired');
+        $this->quoted($this->period());
+        $this->travel(2)->minutes();
+        $this->artisan('payments:reconcile')->assertSuccessful();
+        $this->event($stripe->intent, 'payment_intent.succeeded')->assertNoContent();
+        $this->assertCount(1, $stripe->refunds);
+        $this->assertDatabaseHas('stripe_refunds', ['amount_cents' => 5000, 'status' => 'succeeded']);
         $this->assertDatabaseEmpty('rezervaciju_rekinu_arhivs');
-        $this->assertDatabaseCount('wallet_entries', 1);
-        $this->assertSame(5000, $this->client->klients->fresh()->balance_cents);
-        $this->getJson("/api/rezervacijas/$id")->assertJsonPath('reservation_status', 'expired');
+        $this->getJson('/api/rezervacijas')->assertJsonPath('0.maksajumi.0.refund_status', 'succeeded')
+            ->assertJsonPath('0.maksajumi.0.refunds.0.amount_cents', 5000);
         Mail::assertNothingSent();
     }
 
@@ -257,7 +255,7 @@ class RentalBookingTest extends TestCase
         ] + $this->period())->assertOk();
     }
 
-    public function test_quote_consent_overlap_wallet_and_snapshot(): void
+    public function test_quote_consent_overlap_payment_and_snapshot(): void
     {
         $period = $this->period();
         $old = $this->quoted($period);
@@ -266,15 +264,13 @@ class RentalBookingTest extends TestCase
         $this->assertDatabaseEmpty('rezervacija');
         $id = $this->postJson('/api/rezervacijas', $period + ['quote_token' => $changed->json('quote_token'), 'kopa_summa' => 1])
             ->assertCreated()->assertJsonPath('kopa_summa', '30.00')->json('rezervacija_id');
-        $pay = "/api/rezervacijas/$id/pay";
-        $this->postJson($pay)->assertConflict();
-        $this->assertDatabaseEmpty('maksajums');
-        Wallet::credit($this->client->klients->getKey(), 3001, 'deposit');
+        $pay = "/api/rezervacijas/$id/payment-intent";
+
+        $this->stripe();
         $this->vehicle->update(['hourly_price' => '10.00']);
-        $this->postJson($pay)->assertOk()->assertJsonPath('maksajums.summa', '30.00');
+        $this->postJson($pay)->assertOk()->assertJsonPath('status', 'succeeded');
         $this->postJson($pay)->assertConflict();
-        $this->getJson('/api/rezervacijas/wallet')->assertJsonPath('balance', '0.01');
-        $this->assertDatabaseCount('wallet_entries', 2);
+        $this->getJson('/api/rezervacijas/wallet')->assertNotFound();
         $this->vehicle->update(['dienas_nomas_cena' => '60.00']);
         $this->getJson('/api/rezervacijas')->assertJsonPath('0.pricing_snapshot.settings.dienas_nomas_cena', '50.00')
             ->assertJsonPath('0.pricing_snapshot.unit_price', '15.00');
@@ -287,33 +283,53 @@ class RentalBookingTest extends TestCase
         $this->putJson($this->path, ['blocked_dates' => ['2026-12-16']])->assertConflict();
     }
 
-    public function test_duplicate_deposit_and_tampered_confirmation_do_not_change_the_balance(): void
+    public function test_legacy_obligations_are_preserved_and_wallet_actions_are_removed(): void
     {
         $clientId = $this->client->klients->getKey();
-        Wallet::credit($clientId, 5000, 'test-credit');
-        $this->artisan('wallet:credit', ['client' => $clientId, 'eur' => '50.00', 'reference' => 'test-credit'])
-            ->expectsConfirmation("Credit client #$clientId with 50.00 EUR?", 'yes')->assertFailed();
+        DB::table('klients')->where('klients_id', $clientId)->update(['balance_cents' => 5000]);
+        $this->artisan('payments:legacy-report')->expectsOutput('Balances or discrepancies: 1')->assertSuccessful();
         $this->getJson('/api/profile/deletion-check')->assertJsonPath('can_delete', false)
-            ->assertJsonPath('reason', 'wallet_balance');
+            ->assertJsonPath('reason', 'pending_payments');
         $this->postJson('/api/rezervacijas', $this->period())->assertConflict();
         $this->postJson('/api/rezervacijas', $this->period('11:00', '12:00') + $this->quoted($this->period()))->assertConflict();
         $this->assertDatabaseEmpty('rezervacija');
-        $this->assertDatabaseCount('wallet_entries', 1);
-        $this->getJson('/api/rezervacijas/wallet')->assertJsonPath('balance', '50.00');
+        $this->getJson('/api/rezervacijas/wallet')->assertNotFound();
+        $this->postJson('/api/rezervacijas/1/pay')->assertNotFound();
+        $this->assertArrayNotHasKey('wallet:credit', \Illuminate\Support\Facades\Artisan::all());
+        $this->stripe();
+        $this->postJson($this->hold().'/payment-intent')->assertOk();
+        $this->assertSame(5000, $this->client->klients->fresh()->balance_cents);
+        $this->assertDatabaseEmpty('wallet_entries');
     }
 
-    public function test_an_archive_failure_rolls_back_the_payment_and_debit(): void
+    public function test_legacy_report_shows_surviving_data_even_if_the_schema_is_incomplete(): void
     {
         $clientId = $this->client->klients->getKey();
-        Wallet::credit($clientId, 5000, 'test-credit');
-        $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
-        Crypt::shouldReceive('encryptString')->once()->andThrow(new \RuntimeException('Test'));
-        $this->postJson("/api/rezervacijas/$id/pay")->assertServerError();
-        $this->assertDatabaseEmpty('maksajums');
+        DB::table('klients')->where('klients_id', $clientId)->update(['balance_cents' => 1200]);
+        DB::table('wallet_entries')->insert(['klients_id' => $clientId, 'amount_cents' => 1200, 'reference' => 'legacy']);
+        Schema::shouldReceive('hasTable')->with('wallet_entries')->twice()->andReturn(false, true);
+        Schema::shouldReceive('hasColumn')->with('klients', 'balance_cents')->twice()->andReturn(true, false);
+        Schema::shouldReceive('hasColumn')->with('maksajums', 'is_test')->twice()->andReturn(true);
+        $this->artisan('payments:legacy-report')->expectsOutput('Balances without ledger: 1')->assertSuccessful();
+        $this->artisan('payments:legacy-report')->expectsOutput('Ledger totals without balances: 1')->assertSuccessful();
+        $this->assertSame(1200, $this->client->klients->fresh()->balance_cents);
         $this->assertDatabaseCount('wallet_entries', 1);
-        $this->assertSame('neapmaksata', Rezervacija::findOrFail($id)->apmaksas_statuss);
-        $this->assertSame(5000, $this->client->klients->fresh()->balance_cents);
+    }
+
+    public function test_failed_invoice_archive_leaves_recoverable_capture(): void
+    {
+        $this->stripe();
+        $path = $this->hold();
+        $encrypter = Crypt::getFacadeRoot();
+        Crypt::shouldReceive('encryptString')->once()->andThrow(new \RuntimeException('Test'));
+        $this->postJson("$path/payment-intent")->assertStatus(503);
+        $this->assertSame('neapmaksata', Rezervacija::sole()->apmaksas_statuss);
+        $this->assertDatabaseHas('maksajums', ['stripe_status' => 'capturing']);
         Mail::assertNothingSent();
+        Crypt::swap($encrypter);
+        $this->travel(1)->minute();
+        $this->artisan('payments:reconcile')->assertSuccessful();
+        $this->getJson($path)->assertJsonPath('reservation_status', 'confirmed');
     }
 
     public function test_old_booking_without_snapshot_remains_payable_at_its_original_price(): void
@@ -322,8 +338,240 @@ class RentalBookingTest extends TestCase
         $clientId = $this->client->klients->getKey();
         $booking = Rezervacija::create(['klients_id' => $clientId, 'rezervacijas_datums' => today(),
             'apmaksas_statuss' => 'neapmaksata', 'kopa_summa' => '42.33'] + $this->period());
-        Wallet::credit($clientId, 4233, 'deposit');
-        $this->postJson('/api/rezervacijas/'.$booking->getKey().'/pay')->assertOk()
-            ->assertJsonPath('rezervacija.pricing_snapshot', null)->assertJsonPath('maksajums.summa', '42.33');
+        $this->stripe();
+        $this->postJson('/api/rezervacijas/'.$booking->getKey().'/payment-intent')->assertOk()
+            ->assertJsonPath('status', 'succeeded');
+        $this->assertDatabaseHas('maksajums', ['summa' => '42.33']);
+        $this->assertNull($booking->fresh()->pricing_snapshot);
+    }
+
+    private function hold(): string
+    {
+        return '/api/rezervacijas/'.$this->postJson('/api/rezervacijas', $this->quoted($this->period()))
+            ->assertCreated()->assertJsonMissingPath('wallet_balance')->json('rezervacija_id');
+    }
+
+    private function event(array $intent, string $type, string $id = 'evt_test', bool $live = false, bool $forged = false)
+    {
+        if (is_array($intent['latest_charge'] ?? null)) {
+            $intent['latest_charge'] = $intent['latest_charge']['id'];
+        }
+        $body = json_encode(['id' => $id, 'object' => 'event', 'type' => $type,
+            'livemode' => $live, 'data' => ['object' => $intent]], JSON_THROW_ON_ERROR);
+        $time = time();
+        $mac = hash_hmac('sha256', "$time.$body", $forged ? 'invalid' : config('services.stripe.webhook_secret'));
+
+        return $this->call('POST', '/api/stripe/webhook', server: [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => "t=$time,v1=$mac",
+        ], content: $body);
+    }
+
+    public function test_authorization_and_signed_events_use_the_current_intent_only_once(): void
+    {
+        $stripe = $this->stripe(false);
+        $path = $this->hold();
+        $this->assertSame($stripe->intent['id'], Maksajums::sole()->stripe_intent_id);
+        $url = "$path/payment-intent";
+        $secret = $this->postJson($url, ['amount' => 1, 'currency' => 'usd', 'status' => 'succeeded'])
+            ->assertOk()->assertJsonPath('status', 'requires_payment_method')->json('client_secret');
+        $this->assertSame(5000, $stripe->intent['amount']);
+        $this->assertSame('eur', $stripe->intent['currency']);
+        $this->assertSame(['card'], $stripe->intent['allowed_payment_method_types']);
+        $this->assertNotEmpty($stripe->requests[0][3]);
+        $this->assertStringNotContainsString($secret, json_encode(Maksajums::sole()->getAttributes()));
+        $stripe->intent['last_payment_error'] = ['code' => 'card_declined'];
+        $this->postJson($url)->assertJsonPath('failed', true)->assertJsonPath('client_secret', $secret);
+        $stale = $stripe->intent;
+        $stripe->intent['status'] = 'requires_action';
+        $this->postJson($url)->assertJsonPath('status', 'requires_action')->assertJsonPath('client_secret', $secret);
+        $stripe->authorize('google_pay');
+        $type = 'payment_intent.amount_capturable_updated';
+        $this->event($stripe->intent, $type, forged: true)->assertBadRequest();
+        $this->event($stripe->intent, $type, live: true)->assertBadRequest();
+        foreach ([['livemode' => true], ['amount' => 1], ['currency' => 'usd'], ['metadata' => ['rezervacija_id' => '999']]] as $bad) {
+            $this->event($bad + $stripe->intent, $type)->assertBadRequest();
+        }
+        $this->getJson($path)->assertJsonPath('reservation_status', 'pending_payment');
+        $stripe->offline = true;
+        $this->event($stripe->intent, $type)->assertStatus(503);
+        $this->assertDatabaseEmpty('stripe_events');
+        $stripe->offline = false;
+        $this->event($stripe->intent, $type)->assertNoContent();
+        $this->event($stripe->intent, $type)->assertNoContent();
+        $this->event($stale, 'payment_intent.payment_failed', 'evt_stale')->assertNoContent();
+        $this->assertDatabaseCount('stripe_events', 2);
+        $this->assertDatabaseCount('maksajums', 1);
+        $this->assertDatabaseCount('rezervaciju_rekinu_arhivs', 1);
+        $this->assertCount(1, array_filter($stripe->requests, fn ($r) => str_ends_with($r[1], '/capture')));
+        $this->postJson($url)->assertConflict();
+        $this->getJson('/api/rezervacijas')->assertJsonPath('0.maksajumi.0.payment_method', 'google_pay')
+            ->assertJsonPath('0.reservation_status', 'confirmed')->assertJsonMissingPath('0.maksajumi.0.stripe_intent_id');
+        Sanctum::actingAs($this->owner);
+        $this->getJson('/api/rezervacijas')->assertJsonPath('0.maksajumi.0.is_test', true)
+            ->assertJsonMissingPath('0.maksajumi.0.payment_method');
+    }
+
+    public function test_expired_authorization_cannot_take_a_rebooked_vehicle(): void
+    {
+        $stripe = $this->stripe(false);
+        $path = $this->hold();
+        $this->postJson("$path/payment-intent")->assertOk();
+        $stripe->authorize();
+        $this->travel(15)->minutes();
+        $expiredIntent = $stripe->intent;
+        $next = $this->hold();
+        $stripe->intent = $expiredIntent;
+        $this->event($stripe->intent, 'payment_intent.amount_capturable_updated')->assertNoContent();
+        $this->assertSame('canceled', $stripe->intent['status']);
+        $this->getJson($next)->assertJsonPath('reservation_status', 'pending_payment');
+        $this->getJson($path)->assertJsonPath('reservation_status', 'expired');
+        $this->assertDatabaseEmpty('stripe_refunds');
+    }
+
+    public function test_cancelled_intent_and_concurrent_retries(): void
+    {
+        $stripe = $this->stripe(false);
+        $path = $this->hold();
+        $this->postJson("$path/payment-intent")->assertOk();
+        Maksajums::query()->update(['sync_until' => now()->addSeconds(5)]);
+        $this->postJson("$path/payment-intent")->assertStatus(202)->assertJsonPath('status', 'processing');
+        $this->assertDatabaseCount('maksajums', 1);
+        $this->travel(6)->seconds();
+        $this->deleteJson($path)->assertOk();
+        $this->assertSame('canceled', $stripe->intent['status']);
+        $this->getJson($path)->assertJsonPath('reservation_status', 'cancelled');
+    }
+
+    public function test_creation_failure_reuses_stable_key_and_checks_remote_amount_and_mode(): void
+    {
+        $stripe = $this->stripe(false);
+        $stripe->offline = true;
+        $path = $this->hold();
+        $stripe->offline = false;
+        $this->postJson("$path/payment-intent")->assertOk();
+        $this->assertSame($stripe->requests[0][3], $stripe->requests[1][3]);
+        $stripe->authorize();
+        $intent = $stripe->intent;
+        foreach ([['amount' => 1], ['livemode' => true], ['currency' => 'gbp'], ['capture_method' => 'automatic']] as $invalid) {
+            $stripe->intent = $invalid + $intent;
+            $this->postJson("$path/payment-intent")->assertStatus(503)->assertJsonMissingPath('client_secret');
+        }
+        $this->getJson($path)->assertJsonPath('reservation_status', 'pending_payment');
+        $this->assertDatabaseEmpty('rezervaciju_rekinu_arhivs');
+        Mail::assertNothingSent();
+    }
+
+    public function test_external_partial_refund_and_later_webhooks_do_not_issue_a_second_refund(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->hold();
+        $this->postJson("$path/payment-intent")->assertJsonPath('status', 'succeeded');
+        $payment = Maksajums::sole();
+        $refund = [
+            'id' => 're_external', 'object' => 'refund', 'status' => 'pending', 'created' => time(),
+            'currency' => 'eur', 'amount' => 1250, 'payment_intent' => $payment->stripe_intent_id,
+            'charge' => $payment->stripe_charge_id,
+        ];
+        $stripe->refunds[] = $refund;
+        $this->event($refund, 'refund.created')->assertNoContent();
+        $this->assertSame('pending', $payment->fresh()->refund_status);
+        $stripe->refunds[0]['status'] = 'succeeded';
+        $stripe->intent['latest_charge']['amount_refunded'] = 1250;
+        $this->event($refund, 'refund.updated', 'evt_update')->assertNoContent();
+        $this->assertSame('partial', $payment->fresh()->refund_status);
+        $this->assertCount(1, $stripe->refunds);
+        $this->assertDatabaseCount('stripe_refunds', 1);
+        $this->getJson($path)->assertJsonPath('reservation_status', 'confirmed');
+        $this->deleteJson($path)->assertConflict();
+    }
+
+    public function test_expired_capture_refunds_only_the_remainder_and_recovers_a_lost_refund_response(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->hold();
+        $stripe->afterCapture = function () use ($stripe) {
+            $this->travel(15)->minutes();
+            $stripe->refunds[] = [
+                'id' => 're_partial', 'object' => 'refund', 'status' => 'succeeded', 'created' => time(),
+                'currency' => 'eur', 'amount' => 1250, 'payment_intent' => $stripe->intent['id'],
+                'charge' => $stripe->intent['latest_charge']['id'],
+            ];
+            $stripe->intent['latest_charge']['amount_refunded'] = 1250;
+        };
+        $stripe->loseRefundResponse = true;
+        $this->postJson("$path/payment-intent")->assertStatus(503);
+        $this->assertSame('pending', Maksajums::sole()->refund_status);
+        $this->assertSame([1250, 3750], array_column($stripe->refunds, 'amount'));
+        $this->assertDatabaseCount('stripe_refunds', 1);
+
+        $this->travel(2)->minutes();
+        $this->artisan('payments:reconcile')->assertSuccessful();
+        $this->event($stripe->refunds[1], 'refund.created')->assertNoContent();
+        $this->assertCount(1, array_filter($stripe->requests, fn ($r) => $r[0] === 'post' && $r[1] === '/v1/refunds'));
+        $this->assertSame('succeeded', Maksajums::sole()->refund_status);
+        $this->assertDatabaseCount('stripe_refunds', 2);
+        $this->assertEquals(5000, DB::table('stripe_refunds')->sum('amount_cents'));
+        $this->getJson($path)->assertJsonPath('reservation_status', 'expired');
+        Mail::assertNothingSent();
+    }
+
+    public function test_unpaid_intent_is_cancelled_by_scheduler_after_an_outage(): void
+    {
+        $stripe = $this->stripe(false);
+        $path = $this->hold();
+        $stripe->offline = true;
+        $this->travel(15)->minutes();
+        $this->artisan('reservations:expire')->assertSuccessful();
+        $this->artisan('payments:reconcile')->assertFailed();
+        $this->quoted($this->period());
+        $stripe->offline = false;
+        $this->travel(1)->minute();
+        $this->artisan('payments:reconcile')->assertSuccessful();
+        $this->assertSame('canceled', $stripe->intent['status']);
+        $this->getJson($path)->assertJsonPath('reservation_status', 'expired');
+    }
+
+    public function test_legacy_payment_history_has_no_stripe_actions(): void
+    {
+        $path = $this->hold();
+        $booking = Rezervacija::sole();
+        $booking->update(['apmaksas_statuss' => 'apmaksata']);
+        $booking->maksajumi()->create(['summa' => '50.00', 'tranzakcijas_numurs' => 'old', 'statuss' => 'apstiprinats']);
+        $stripe = $this->stripe(false);
+        $this->getJson('/api/rezervacijas')->assertJsonPath('0.maksajumi.0.payment_method', 'legacy')
+            ->assertJsonPath('0.maksajumi.0.is_test', null);
+        $this->postJson("$path/payment-intent")->assertConflict();
+        $this->deleteJson($path)->assertConflict();
+        $this->artisan('payments:reconcile')->assertSuccessful();
+        $this->assertEmpty($stripe->requests);
+    }
+
+    public function test_legacy_deadline_is_not_extended_by_a_new_stripe_attempt(): void
+    {
+        $stripe = $this->stripe(false);
+        $booking = Rezervacija::create(['klients_id' => $this->client->klients->getKey(), 'rezervacijas_datums' => today(),
+            'apmaksas_statuss' => 'neapmaksata', 'kopa_summa' => '42.33'] + $this->period());
+        $this->postJson('/api/rezervacijas/'.$booking->getKey().'/payment-intent')->assertOk();
+        $stripe->offline = true;
+        $this->travelTo($booking->sakuma_laiks);
+        $this->assertFalse(Rezervacija::blocking()->exists());
+        $this->assertSame(1, Rezervacija::expireDue());
+        $this->assertSame('expired', $booking->fresh()->reservation_status);
+    }
+
+    public function test_configuration_is_sandbox_only(): void
+    {
+        config(['services.stripe.key' => '']);
+        $path = $this->hold();
+        $this->postJson("$path/payment-intent")->assertStatus(503);
+        $stripe = $this->stripe(false);
+        $valid = config('services.stripe');
+        foreach (['key' => 'pk_live_invalid', 'secret' => 'sk_live_invalid', 'webhook_secret' => '',
+            'test_mode' => false, 'currency' => 'usd'] as $name => $bad) {
+            config(['services.stripe' => [$name => $bad] + $valid]);
+            $this->postJson("$path/payment-intent")->assertStatus(503);
+        }
+        $this->assertDatabaseEmpty('maksajums');
+        $this->assertEmpty($stripe->requests);
     }
 }

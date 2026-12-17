@@ -38,7 +38,6 @@ return [
         'loma' => 'тип аккаунта',
         'confirmation' => 'подтверждение',
         'kontakttalrunis' => 'номер телефона',
-        'bankas_konts' => 'IBAN',
         'lietotajvards' => 'имя пользователя',
         'registracijas_numurs' => 'регистрационный номер',
         'iela' => 'улица',

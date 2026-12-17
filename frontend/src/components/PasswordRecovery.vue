@@ -44,6 +44,7 @@
             <PasswordField
               v-model="password"
               autocomplete="new-password"
+              name="password"
               class="mb-2"
               :error-messages="fieldError('password')"
               :label="t('passwordRecovery.newPassword')"
@@ -52,6 +53,7 @@
             <PasswordField
               v-model="confirmation"
               autocomplete="new-password"
+              name="password_confirmation"
               class="mb-2"
               :error-messages="fieldError('confirmation')"
               :label="t('auth.fields.passwordConfirmation')"

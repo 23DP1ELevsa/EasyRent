@@ -38,7 +38,6 @@ return [
         'loma' => 'konta veids',
         'confirmation' => 'apstiprinājums',
         'kontakttalrunis' => 'tālrunis',
-        'bankas_konts' => 'IBAN',
         'lietotajvards' => 'lietotājvārds',
         'registracijas_numurs' => 'reģistrācijas numurs',
         'iela' => 'iela',

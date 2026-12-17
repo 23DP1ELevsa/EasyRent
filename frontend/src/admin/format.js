@@ -5,7 +5,7 @@ import { personName, vehicleName } from './sections'
 export function useAdminFormat () {
   const { t, getIntlLocale, formatPrice } = useLocale()
   const { licenceLabel } = useVehicleLabels()
-  const label = (key, params) => t(/^(vehicleLicence|vehiclePhotos|rental)\./.test(key) ? key : `admin.${key}`, params)
+  const label = (key, params) => t(/^(vehicleLicence|vehiclePhotos|rental|payment)\./.test(key) ? key : `admin.${key}`, params)
   const status = value => label(`values.${value}`)
   const number = value => new Intl.NumberFormat(getIntlLocale()).format(value ?? 0)
   const date = (value, time = true) => {
@@ -19,6 +19,9 @@ export function useAdminFormat () {
     if (formatType === 'licence') return licenceLabel(value)
     if (value === null || value === undefined || value === '') return '—'
     switch (formatType) {
+      case 'method': return value === 'unknown' ? '—' : t('payment.' + value)
+      case 'mode': return t(value ? 'payment.testMode' : 'payment.legacy')
+      case 'refund': return t('payment.' + ({ pending: 'pendingRefund', failed: 'refundFailed' }[value] || value))
       case 'state': return status(value)
       case 'date': return date(value)
       case 'number': return number(value)

@@ -4,6 +4,7 @@
     :key="paymentId"
     :cancel-first="cancelFirst"
     :payment-id="paymentId"
+    @bookings="bookings"
     @choose="choose"
     @close="close"
   />
@@ -13,6 +14,7 @@
 <script setup>
   import { computed, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
+  import { PROFILE_ROUTE } from '@/router/paths'
   import BookingDialog from './BookingDialog.vue'
   import PaymentDialog from './PaymentDialog.vue'
 
@@ -36,6 +38,11 @@
   async function close (reservation) {
     await router.replace({ query: { ...route.query, payment: undefined }, hash: route.hash })
     cancelFirst.value = false
+    emit('finished', reservation)
+  }
+
+  async function bookings (reservation) {
+    await router.replace({ path: PROFILE_ROUTE, hash: '#profile-reservations' })
     emit('finished', reservation)
   }
 

@@ -22,6 +22,9 @@ use App\Http\Middleware\RequireCompletedProfile;
 use App\Http\Middleware\RequireVerifiedEmail;
 use App\Http\Middleware\VerifyTurnstile;
 
+Route::post('/stripe/webhook', App\Http\Controllers\StripeWebhookController::class)
+    ->withoutMiddleware(App\Http\Middleware\StatefulFrontendRequests::class);
+
 Route::get('/health', function () {
     return response()->json(['status' => 'ok']);
 });
@@ -64,10 +67,9 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
     Route::prefix('rezervacijas')->group(function () {
         Route::get('/', [RezervacijaController::class, 'index']);
         Route::post('/quote', [RezervacijaController::class, 'quote'])->middleware('throttle:60,1,quotes');
-        Route::get('/wallet', [RezervacijaController::class, 'wallet']);
         Route::post('/', [RezervacijaController::class, 'store'])->middleware('throttle:reservation-holds');
         Route::get('/{id}', [RezervacijaController::class, 'show'])->whereNumber('id');
-        Route::post('/{id}/pay', [RezervacijaController::class, 'pay'])->whereNumber('id')->middleware('throttle:15,1,pay');
+        Route::post('/{id}/payment-intent', [RezervacijaController::class, 'paymentIntent'])->whereNumber('id')->middleware('throttle:30,1,pay');
         Route::get('/{id}/invoice', [RezervacijaController::class, 'invoice'])->whereNumber('id');
         Route::delete('/{id}', [RezervacijaController::class, 'destroy'])->whereNumber('id');
     });

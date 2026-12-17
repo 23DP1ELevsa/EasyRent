@@ -3,6 +3,7 @@
     <template #append-inner>
       <v-btn
         :aria-label="t(visible ? 'auth.hidePassword' : 'auth.showPassword')"
+        :aria-pressed="visible"
         class="me-n2"
         icon
         min-width="40"

@@ -11,6 +11,13 @@ import { googlePending, syncCurrentUser } from '@/services/auth'
 import { startLoading } from '@/stores/loading'
 import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, PROFILE_ROUTE, RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE, SUPPORT_ROUTE, isAdminPath } from './paths'
 
+// The return URL is navigation only. Drop Stripe redirect parameters before any API call.
+const returned = new URL(window.location.href)
+if (returned.searchParams.has('payment_intent_client_secret')) {
+  for (const key of ['payment_intent_client_secret', 'payment_intent', 'redirect_status']) returned.searchParams.delete(key)
+  window.history.replaceState(window.history.state, '', returned)
+}
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,

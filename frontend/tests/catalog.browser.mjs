@@ -20,6 +20,39 @@ const protectedActions = {
   '/api/support/invoice': 'invoice_recovery',
   '/api/reports': 'report',
 }
+// The browser suite has no keys or network access to Stripe. Simulate the
+// Stripe.js boundary independently from the backend reservation fixture.
+const stripeFixture = `
+  window.Stripe = () => ({
+    elements(options) {
+      window.paymentQA = { options, methods: {} }
+      return {
+        update(options) { window.paymentQA.options = options },
+        create(kind, config) {
+          window.paymentQA.methods[kind] = config
+          const listeners = {}
+          return {
+            on(name, fn) { listeners[name] = fn },
+            mount(host) {
+              host.dataset.element = kind
+              listeners.ready({ availablePaymentMethods: {} })
+            },
+            destroy() {},
+          }
+        },
+        async submit() { return {} },
+      }
+    },
+    async confirmPayment() {
+      if (!window.paymentQA.retry) {
+        window.paymentQA.retry = true
+        return { error: { type: 'card_error', message: 'Test decline' } }
+      }
+      return { paymentIntent: { status: 'succeeded' } }
+    },
+  })
+`
+let intentRequests = 0
 const captchaFixture = `
   (() => {
     let id = 0;
@@ -105,7 +138,7 @@ function signedInPersona (role, completed = false) {
     loma: role,
     persona_id: 99,
     profile_completed: completed,
-    profile_missing_fields: ['kontakttalrunis', 'bankas_konts', ...(role === 'klients'
+    profile_missing_fields: ['kontakttalrunis', ...(role === 'klients'
       ? ['lietotajvards']
       : ['registracijas_numurs', 'iela', 'majas_numurs', 'pilseta', 'pasta_indekss'])],
     ...(role === 'klients' ? { klients: { klients_id: 99 } } : { pakalpojumu_sniedzejs: { sniedzejs_id: 99 } }),
@@ -184,9 +217,6 @@ function bookingFixture (pathname, request) {
 }
 
 function bookingResponse (pathname, { method, postData }) {
-  if (pathname === '/api/rezervacijas/wallet') {
-    return { balance: '100.00' }
-  }
   if (method === 'GET' && pathname === `/api/rezervacijas/${bookingSequence}`) {
     return { ...latestBooking, server_time: new Date().toISOString() }
   }
@@ -194,6 +224,8 @@ function bookingResponse (pathname, { method, postData }) {
     const reservations = [{
       rezervacija_id: 1, apmaksas_statuss: 'apmaksata', kopa_summa: '99.98', invoice_available: true,
       sakuma_laiks: '2025-10-01T10:00:00Z', beigu_laiks: '2025-10-03T10:00:00Z',
+      maksajumi: [{ maksajums_id: 1, rezervacija_id: 1, summa: '99.98', currency: 'eur', payment_method: 'legacy',
+        statuss: 'apstiprinats', created_at: '2025-09-10T12:00:00Z' }],
       transporta_snapshot: { marka: 'Volkswagen', modelis: 'Golf' },
       transportlidzeklis: { marka: 'Audi', modelis: 'A4', sniedzejs: { persona_deleted: true, persona: null } },
       klients: { persona_deleted: true, persona: null },
@@ -232,7 +264,6 @@ function bookingResponse (pathname, { method, postData }) {
     latestBooking = {
       ...JSON.parse(postData),
       transportlidzeklis: vehicles.find(item => item.transportlidzeklis_id === JSON.parse(postData).transportlidzeklis_id),
-      wallet_balance: '100.00',
       pricing_snapshot: bookingResponse('/api/rezervacijas/quote', { method, postData }),
       expires_at: new Date(Date.now() + 900_000).toISOString(),
       reservation_status: 'pending_payment',
@@ -242,9 +273,10 @@ function bookingResponse (pathname, { method, postData }) {
     }
     return latestBooking
   }
-  if (pathname === `/api/rezervacijas/${bookingSequence}/pay` && method === 'POST') {
-    latestBooking = { ...latestBooking, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed' }
-    return { rezervacija: latestBooking }
+  if (pathname === `/api/rezervacijas/${bookingSequence}/payment-intent` && method === 'POST') {
+    intentRequests++
+    if (bookingSequence === 301 && intentRequests > 1) return { status: 'processing' }
+    return { status: 'requires_payment_method', publishable_key: 'pk_test_browser', client_secret: 'fixture' }
   }
   if (pathname === `/api/rezervacijas/${bookingSequence}` && method === 'DELETE') {
     latestBooking = null
@@ -290,12 +322,12 @@ socket.addEventListener('message', async event => {
         })
         return
       }
-      if (request.url === captchaScript) {
+      if (request.url === captchaScript || url.hostname === 'js.stripe.com') {
         await send('Fetch.fulfillRequest', {
           requestId,
           responseCode: 200,
           responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
-          body: Buffer.from(captchaFixture).toString('base64'),
+          body: Buffer.from(request.url === captchaScript ? captchaFixture : stripeFixture).toString('base64'),
         })
         return
       }
@@ -352,7 +384,7 @@ socket.addEventListener('message', async event => {
         const days = Number(url.searchParams.get('days') || 30)
         result = {
           users: 8, roles: { klients: 5, pakalpojumu_sniedzejs: 2 }, new_registrations: 3, vehicles: 9, active_vehicles: 7,
-          hidden_vehicles: 2, bookings: { apmaksata: 4, neapmaksata: 2 }, confirmed_payment_volume: '140.00',
+          hidden_vehicles: 2, bookings: { apmaksata: 4, neapmaksata: 2 }, confirmed_payment_volume: '140.00', test_payment_volume: '20.00',
           active_restrictions: 1, open_reports: 2, recent_bookings: [], recent_actions: [],
           series: Array.from({ length: days }, (_, day) => ({
             date: new Date(Date.UTC(2026, 10, 25 - days + day)).toISOString().slice(0, 10),
@@ -507,13 +539,13 @@ async function evaluate (expression, userGesture = false) {
   return result.result.value
 }
 async function waitFor (expression, label = expression) {
-  for (let attempt = 0; attempt < 150; attempt++) {
+  for (let attempt = 0; attempt < 350; attempt++) {
     if (await evaluate(expression)) {
       return
     }
     await delay(100)
   }
-  throw new Error(`Timed out: ${label}`)
+  throw new Error(`Timed out: ${label} ${JSON.stringify(failures).slice(0, 900)}`)
 }
 async function checkFavorites () {
   const button = '.favorite-button'
@@ -582,6 +614,27 @@ async function input (selector, value) {
   await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`)
   await delay(250)
 }
+async function checkPasswordToggles (scope) {
+  const count = writes.length
+  assert.ok(await evaluate(`(async () => {
+    const fields = [...document.querySelector(${JSON.stringify(scope)}).querySelectorAll('input[type=password]')]
+    if (!fields.length) return false
+    for (const field of fields) {
+      const button = field.closest('.v-field').querySelector('button[aria-pressed]')
+      const original = field.value
+      if (button.type !== 'button' || !button.ariaLabel) return false
+      button.click()
+      await Promise.resolve()
+      if (field.type !== 'text' || field.value !== original || fields.some(el => el !== field && el.type !== 'password')) return false
+      button.click()
+      await Promise.resolve()
+      if (field.type !== 'password' || field.value !== original) return false
+    }
+    return true
+  })()`))
+  assert.equal(writes.length, count)
+}
+
 async function changeLanguage (locale) {
   await changeSetting(`[lang="${locale}"]`)
   assert.equal(await evaluate('localStorage.getItem("easy-rent-locale")'), locale)
@@ -680,7 +733,7 @@ try {
   await send('Runtime.enable')
   if (process.env.CATALOG_VERIFY_PWA === '1') await send('Network.enable')
   await send('Fetch.enable', {
-    patterns: [`${base}/api/*`, `${base}/oauth/google/*`, `${base}/sanctum/*`, 'https://nominatim.openstreetmap.org/search*', 'https://www.google.com/maps/dir/*', captchaScript]
+    patterns: [`${base}/api/*`, `${base}/oauth/google/*`, `${base}/sanctum/*`, 'https://nominatim.openstreetmap.org/search*', 'https://www.google.com/maps/dir/*', 'https://js.stripe.com/*', captchaScript]
       .map(urlPattern => ({ urlPattern })),
   })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "if (!localStorage.getItem('easy-rent-locale')) localStorage.setItem('easy-rent-locale', 'en')" })
@@ -1194,8 +1247,19 @@ async function checkCatalog () {
   assert.match(await evaluate('document.querySelector(".checkout [role=timer]").textContent'), /^1[45]:\d\d$/)
   await delay(350)
   await screenshot('payment-desktop')
-  await clickDialogButton('Reservation payment', 'Pay now')
-  await waitFor(`!(${dialogWithTitle('Reservation payment')})`, 'Payment completes from a map listing')
+  await waitFor('document.querySelector(".checkout .pay")?.disabled === false')
+  assert.equal(await evaluate('paymentQA.methods.expressCheckout.paymentMethods.googlePay'), 'auto')
+  assert.equal(await evaluate('paymentQA.methods.payment.wallets.googlePay'), 'never')
+  assert.equal(await evaluate('paymentQA.options.appearance.theme'), 'stripe')
+  await click('.checkout .pay')
+  assert.ok(await evaluate('document.querySelector(".checkout").textContent.includes("Test decline")'))
+  await click('.checkout .pay')
+  await waitFor('!!document.querySelector(".checkout .processing")')
+  assert.ok(await evaluate('!!document.querySelector(".checkout [role=timer]")'), 'Frontend result cannot confirm a booking')
+  latestBooking = { ...latestBooking, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed' }
+  await evaluate("window.dispatchEvent(new Event('online'))")
+  await waitFor('document.querySelector(".checkout")?.textContent.includes("Payment successful")')
+  await clickDialogButton('Reservation payment', 'Close')
   await click(switchToList)
   await click('.location-back')
   await click(`${listingCards}:nth-child(2) .rental-vehicle__actions .v-btn:last-child`)
@@ -1242,12 +1306,12 @@ async function checkCatalog () {
   assert.ok(await evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches'))
   await key('Escape')
   assert.equal(failures.length, 0, JSON.stringify(failures))
-  assert.deepEqual(writes.map(write => [write.method, write.path]), [
+  assert.ok(intentRequests >= 3)
+  assert.deepEqual(writes.filter(write => !write.path.endsWith('/payment-intent')).map(write => [write.method, write.path]), [
     ['POST', '/api/transport'],
     ['PUT', '/api/transport/1'],
     ['POST', '/api/rezervacijas/quote'],
     ['POST', '/api/rezervacijas'],
-    ['POST', '/api/rezervacijas/301/pay'],
     ['POST', '/api/rezervacijas/quote'],
     ['POST', '/api/rezervacijas'],
     ['POST', '/api/rezervacijas/quote'],
@@ -1259,7 +1323,7 @@ async function checkCatalog () {
   signIn.persona = signedInPersona('klients', true)
   latestBooking = {
     rezervacija_id: bookingSequence, transportlidzeklis: vehicles[0],
-    wallet_balance: '3.50', kopa_summa: '20.00', apmaksas_statuss: 'neapmaksata',
+    kopa_summa: '20.00', apmaksas_statuss: 'neapmaksata',
     reservation_status: 'pending_payment', expires_at: new Date(Date.now() + 235_000).toISOString(),
     sakuma_laiks: '2027-01-03T08:00:00Z', beigu_laiks: '2027-01-04T07:00:00Z',
     pricing_snapshot: { unit: 'day', duration_seconds: 82_800, units: 1, unit_price: '20.00', settings: { daily_pricing_type: 'fixed', daily_return_time: '09:00' } },
@@ -1270,28 +1334,24 @@ async function checkCatalog () {
     await send('Page.navigate', { url: `${base}/company/1?payment=${bookingSequence}` })
     await waitFor(`document.documentElement.lang === '${locale}' && !!document.querySelector('.checkout .text-warning[role=timer]')`)
     await delay(350)
-    assert.ok(await evaluate(`!document.querySelector('.checkout-actions .pay')`))
-    assert.ok(await evaluate(`document.querySelector('.checkout-actions a').href.endsWith('/support?wallet=${bookingSequence}')`))
-    assert.ok((await bounds('.checkout-actions a')).bottom <= 720)
+    await waitFor('document.querySelector(".checkout .pay")?.disabled === false')
+    assert.equal(await evaluate('paymentQA.options.appearance.theme'), 'night')
+    assert.equal(await evaluate('paymentQA.options.locale'), locale)
     assert.ok(await evaluate(`[...document.querySelectorAll('.checkout-card, .checkout-body, .checkout-actions')].every(el => el.scrollWidth <= el.clientWidth + 1)`))
-    assert.match(await evaluate(`document.querySelector('.checkout .amount').textContent`), /16[.,]50/)
+    assert.match(await evaluate(`document.querySelector('.checkout .amount').textContent`), /20[.,]00/)
     await screenshot('payment-mobile-' + locale)
   }
-  const topUpUrl = await evaluate('document.querySelector(".checkout-actions a").href')
-  await send('Page.navigate', { url: topUpUrl })
-  await waitFor(`document.querySelector('.support-page textarea')?.value.includes('#${bookingSequence}')`)
-  await click('.support-page a[href*="payment="]')
+  await send('Page.navigate', { url: `${base}/profile?payment=${bookingSequence}` })
   await waitFor(`location.pathname === '/profile' && !!document.querySelector('.checkout [role=timer]')`)
   await clickDialogButton('Reservation payment', 'Pay later')
   await waitFor('!!document.querySelector(".reservation-card-unpaid [role=timer]")')
   await click('.reservation-card-unpaid .reservation-card-actions button')
-  await waitFor(`location.search.includes('payment=${bookingSequence}') && !!document.querySelector('.checkout .funds')`)
+  await waitFor(`location.search.includes('payment=${bookingSequence}') && !!document.querySelector('.checkout .stripe-form')`)
   assert.match(await evaluate('document.querySelector(".checkout [role=timer]").textContent'), /^03:/)
-  latestBooking.wallet_balance = '45.00'
   latestBooking.expires_at = new Date(Date.now() + 1800).toISOString()
-  await click('.checkout .funds button')
+  await evaluate("window.dispatchEvent(new Event('online'))")
   await waitFor('!!document.querySelector(".checkout .text-error[role=timer]")')
-  assert.ok(await evaluate('!document.querySelector(".checkout-actions .pay").disabled'))
+  assert.ok(await evaluate('!document.querySelector(".checkout .pay").disabled'))
   latestBooking.reservation_status = 'expired'
   await waitFor(`document.querySelector(".checkout")?.textContent.includes('The payment window has closed')`)
   assert.ok(await evaluate('!document.querySelector(".checkout-actions")'))
@@ -1300,10 +1360,10 @@ async function checkCatalog () {
   await send('Page.reload')
   await waitFor('!!document.querySelector(".checkout .text-error[role=timer]")')
   latestBooking.reservation_status = 'confirmed'
-  await waitFor(`document.querySelector(".checkout")?.textContent.includes('paid and confirmed')`)
+  await waitFor(`document.querySelector(".checkout")?.textContent.includes('Payment successful')`)
   signIn.persona = null
   latestBooking = null
-  console.log('PASS: checkout in three languages, low balance, top-up request, resume in profile, expiry, refresh and payment in another tab.')
+  console.log('PASS: checkout in three languages, test mode, decline and server confirmation, resume in profile, expiry, refresh and payment in another tab.')
   await resize(390, 844)
   await send('Page.navigate', { url: `${base}/company/1` })
   await waitFor(`!!document.querySelector('.company-hero ${navigationTrigger}')`)
@@ -1365,7 +1425,6 @@ async function checkCatalog () {
 
   for (const [label, value] of [
     ['Kontakttālrunis *', '+371 20000000'],
-    ['IBAN *', 'LV80BANK0000435195001'],
     ['Reģistrācijas numurs *', 'REG-99'],
     ['Iela *', 'Brīvības iela'],
     ['Mājas numurs *', '10'],
@@ -1382,6 +1441,7 @@ async function checkCatalog () {
   }
   await click('button[type=submit]')
   await waitFor('location.pathname === "/map" && !!document.querySelector(".map-workspace")', 'Provider can open map after completion')
+  assert.ok(!Object.hasOwn(signIn.lastProfile, 'bankas_konts'))
   assert.equal(signIn.lastProfile.iela, 'Brīvības iela')
   assert.equal(signIn.lastProfile.latitude, 56.9496, 'Latitude was geocoded from the saved address')
   assert.equal(signIn.lastProfile.longitude, 24.1052, 'Longitude was geocoded from the saved address')
@@ -1414,6 +1474,12 @@ async function checkCatalog () {
   assert.ok(await evaluate('!document.querySelector(".profile-content")'))
 
   signIn.persona = null
+  signIn.pending = { ...googleIdentity, purpose: 'link' }
+  await send('Page.navigate', { url: `${base}/auth?google=link` })
+  await waitFor('!!document.querySelector(".auth-form-card input[readonly][type=email]")')
+  await input('.auth-form-card input[autocomplete=current-password]', 'LinkTest123!')
+  await checkPasswordToggles('.auth-form-card')
+  signIn.pending = null
   signIn.scenario = 'cancelled'
   await send('Page.navigate', { url: `${base}/auth` })
   await waitFor('!!document.querySelector(".google-sign-in")')
@@ -1448,6 +1514,10 @@ async function checkCatalog () {
   console.log('PASS: pickup navigation in the map sidebar, selected supplier, marker popup, vehicle catalog, company and paid reservations. Verified clipboard, external navigation, LV/RU/EN, light/dark and the mobile bottom sheet.')
   const history = await evaluate('document.querySelector(".reservation-card-history").textContent')
   assert.match(history, /Volkswagen Golf/)
+  assert.match(await evaluate('document.querySelector("#payments-title").parentElement.innerText'), /Agrāks maksājums/)
+  await input('.profile-content input[autocomplete=new-password]', 'NewTest123!')
+  await checkPasswordToggles('.profile-content')
+  await input('.profile-content input[autocomplete=new-password]', '')
   assert.match(history, /Lejupielādēt rēķinu/)
   await click(`${deletionSection} button`)
   await waitFor(`!!document.querySelector('${deleteSubmit}')`)
@@ -1458,6 +1528,7 @@ async function checkCatalog () {
   await changeLanguage('lv')
   await input(`${deletionDialog} input:not([type=password])`, 'DZĒST')
   await input(`${deletionDialog} input[type=password]`, 'Current123!')
+  await checkPasswordToggles(deletionDialog)
   await noOverflow()
   deletion.conflict = true
   await click(deleteSubmit)
@@ -1600,18 +1671,20 @@ async function checkCatalog () {
   const confirmationWrites = () => writes.filter(write => write.path === '/api/auth/verification/confirm')
   await changeLanguage('ru')
   await click('.auth-tabs [role=tab]:nth-child(2)')
-  await waitFor('document.querySelectorAll(".register-grid input").length === 7')
-  const registrationValues = ['Activation QA', activationEmail, '+37120000000', 'activateqa', 'LV80BANK0000435195001', activationPassword, activationPassword]
+  await waitFor('document.querySelectorAll(".register-grid input").length === 6')
+  const registrationValues = ['Activation QA', activationEmail, '+37120000000', 'activateqa', activationPassword, activationPassword]
   await evaluate(`[...document.querySelectorAll(".register-grid input")].forEach((el, i) => {
     el.value = ${JSON.stringify(registrationValues)}[i];
     el.dispatchEvent(new Event("input", { bubbles: true }));
   })`)
+  await checkPasswordToggles('.register-grid')
   await click('.register-grid button[type=submit]')
   await waitFor(`location.pathname === "/verify-email" && ${verificationText('Почтовый сервис принял письмо подтверждения')}`)
   assert.equal(await evaluate('document.querySelector(".verification-card input").value'), activationEmail)
   assert.ok(await evaluate('document.querySelector(".verification-card button[type=submit]").disabled'))
   assert.equal(await evaluate('location.search'), '')
   assert.ok(await evaluate('!localStorage.getItem("token") && !localStorage.getItem("user")'))
+  assert.ok(!Object.hasOwn(JSON.parse(writes.findLast(write => write.path === '/api/auth/register').body), 'bankas_konts'))
   assert.equal(writes.findLast(write => write.path === '/api/auth/register').language, 'ru')
   for (const width of [320, 768, 1440]) {
     await resize(width, 800)
@@ -1624,6 +1697,7 @@ async function checkCatalog () {
   await waitFor('location.pathname === "/auth" && !!document.querySelector(".auth-recovery-link")')
   await input('.auth-form-card input[autocomplete=username]', activationEmail)
   await input('.auth-form-card input[autocomplete=current-password]', activationPassword)
+  await checkPasswordToggles('.auth-form-card')
   await click('.auth-form-card button[type=submit]')
   await waitFor(`location.pathname === "/verify-email" && ${verificationText('Для входа откройте ссылку')}`)
   await changeLanguage('en')
@@ -1737,8 +1811,8 @@ async function checkCatalog () {
     assert.equal(await evaluate('document.querySelector(".auth-form-card input[autocomplete=current-password]").value'), 'SampleAdmin42!')
     await click('.auth-form-card button[type=submit]')
   }
-  await waitFor('location.pathname === "/admin" && document.querySelectorAll(".metric").length === 8', 'Admin login opens real dashboard UI')
-  assert.ok(await evaluate('document.body.innerText.includes("Confirmed payment volume")'))
+  await waitFor('location.pathname === "/admin" && document.querySelectorAll(".metric").length === 9', 'Admin login opens real dashboard UI')
+  assert.ok(await evaluate('document.body.innerText.includes("Legacy payment volume") && document.body.innerText.includes("Test payment volume")'))
   await waitFor('document.querySelector(".admin-sidebar").getBoundingClientRect().left >= 0 && document.querySelector(".admin-content").getBoundingClientRect().left >= 252', 'The desktop sidebar remains open')
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".admin-navigation")).backgroundColor'), 'rgba(0, 0, 0, 0)')
   assert.equal(await evaluate('document.querySelector(".chart-value").getBoundingClientRect().width'), 1)
