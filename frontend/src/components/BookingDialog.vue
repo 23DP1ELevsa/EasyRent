@@ -1,5 +1,6 @@
 <template>
   <v-dialog
+    v-if="!calendar"
     :aria-label="t('map.reservationTitle')"
     max-width="560"
     :model-value="true"
@@ -13,29 +14,13 @@
         <strong>{{ vehicle.marka }} {{ vehicle.modelis }}</strong>
         <RentalRates class="mb-3" details :vehicle="quote?.settings || vehicle" />
         <div class="text-caption mb-3">{{ t('map.timezone') }} · {{ timezone }}</div>
-        <v-btn
-          class="mb-4 open-calendar"
-          color="primary"
-          :disabled="saving"
-          prepend-icon="mdi-calendar-month-outline"
-          variant="tonal"
-          @click="calendar = true"
-        >{{ t('calendar.public') }}</v-btn>
-        <RentalPeriodFields v-model="fields" :disabled="saving" :min="today" />
-        <div class="d-flex flex-wrap ga-2 my-3">
-          <v-btn
-            v-for="hours in options"
-            :key="hours"
-            color="primary"
-            :disabled="saving || !start"
-            rounded="pill"
-            size="small"
-            variant="tonal"
-            @click="setDuration(hours)"
-          >
-            {{ hours < 24 ? hours + ' ' + t('rental.h') : hours / 24 + ' ' + t('rental.d') }}
-          </v-btn>
-        </div>
+        <button class="open-calendar" :disabled="saving" type="button" @click="calendar = true">
+          <span v-for="(value,i) in [start,end]" :key="i">
+            <small>{{ t(i ? 'payment.return' : 'payment.pickup') }}</small>
+            <strong>{{ formatDateTime(value) }}</strong>
+          </span>
+          <span><v-icon icon="mdi-calendar-edit-outline" size="18" /> {{ t('calendar.edit') }}</span>
+        </button>
         <div aria-live="polite">
           <v-progress-linear v-if="loading" color="primary" indeterminate />
           <v-alert v-if="problem || (error && !quote)" density="compact" type="error" variant="tonal">
@@ -46,7 +31,7 @@
             <div>{{ t('rental.duration') }} <b>{{ duration }}</b></div>
             <div>{{ t('rental.rate') }} <b>{{ t('rental.' + quote.unit) }}</b></div>
             <div>{{ t(quote.unit === 'hour' ? 'rental.hourPrice' : 'map.pricePerDay') }} <b>{{ quote.units }} × {{ formatPrice(quote.unit_price) }}</b></div>
-            <div>{{ t('rental.until') }} <b>{{ formatDate(quote.paid_until) }}</b></div>
+            <div>{{ t('rental.until') }} <b>{{ formatDateTime(quote.paid_until) }}</b></div>
             <small v-if="new Date(quote.paid_until) > end">{{ t('rental.cutoff') }}</small>
             <small v-if="quote.hold_minutes">{{ t('payment.window', { minutes: quote.hold_minutes }) }}</small>
           </div>
@@ -80,72 +65,44 @@
   </v-dialog>
   <VehicleCalendar
     v-if="calendar"
+    :conflict="conflict"
     :initial="fields"
     :vehicle="vehicle"
-    @apply="fields = $event; calendar = false"
-    @close="calendar = false"
+    @apply="fields = $event; conflict = false; calendar = false"
+    @close="conflict ? close() : calendar = false"
   />
-  <DiscardChanges ref="discard" />
+
 </template>
 
 <script setup>
   import { computed, ref, watch } from 'vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
-  import { hour, instant, localFields, repeated, zone as timezone } from '@/utils/calendar'
-  import DiscardChanges from './DiscardChanges.vue'
-
-  import RentalPeriodFields from './RentalPeriodFields.vue'
+  import { durationLabel, formatDateTime, instant, zone as timezone } from '@/utils/calendar'
   import RentalRates from './RentalRates.vue'
   import VehicleCalendar from './VehicleCalendar.vue'
 
-  const props = defineProps({ vehicle: { type: Object, required: true }, initial: Array })
+  const props = defineProps({ vehicle: { type: Object, required: true }, initial: { type: Array, required: true } })
   const emit = defineEmits(['booked', 'close'])
-  const { t, getIntlLocale, formatPrice } = useLocale()
+  const { t, formatPrice } = useLocale()
   const calendar = ref(false)
+  const conflict = ref(false)
   const quote = ref(null)
   const pendingId = ref(null)
   const loading = ref(false)
   const saving = ref(false)
   const error = ref('')
   const retry = ref(0)
-  const discard = ref(null)
-
-  const defaultStart = Math.ceil((Date.now() + hour / 2) / 900_000) * 900_000
-  const today = localFields(Date.now()).date
-  const fields = ref(props.initial || [localFields(defaultStart), localFields(defaultStart + 24 * hour)])
-  const original = JSON.stringify(fields.value)
-
+  const fields = ref(props.initial)
   const start = computed(() => instant(fields.value[0]))
   const end = computed(() => instant(fields.value[1]))
   const problem = computed(() => {
     if (!start.value || !end.value) return t('booking.invalidPeriod')
-    if (start.value <= new Date()) return t('booking.startInFuture')
     return end.value <= start.value ? t('booking.endAfterStart') : ''
   })
-  const options = computed(() => {
-    const rates = quote.value?.settings || props.vehicle
-    const hours = rates.hourly_rental_enabled ? [1, 2].filter(n => n <= rates.max_hourly_duration) : []
-    return rates.daily_pricing_type === 'fixed' ? hours : [...hours, 24, 48, 168]
-  })
-  function setDuration (hours) {
-    fields.value[1] = localFields(start.value.getTime() + hours * hour)
-  }
-  const duration = computed(() => {
-    const minutes = quote.value.duration_seconds / 60
-    return [minutes >= 60 && Math.floor(minutes / 60) + ' ' + t('rental.h'), minutes % 60 && minutes % 60 + ' ' + t('rental.min')].filter(Boolean).join(' ')
-  })
-  function formatDate (value) {
-    const date = new Date(value)
-    const formatted = new Intl.DateTimeFormat(getIntlLocale(), { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' }).format(date)
-    if (!repeated(localFields(date.getTime()))) return formatted
-    const offset = new Intl.DateTimeFormat(getIntlLocale(), { timeZone: timezone, timeZoneName: 'shortOffset' }).formatToParts(date)
-    return formatted + ' ' + offset.find(part => part.type === 'timeZoneName').value
-  }
+  const duration = computed(() => durationLabel(quote.value.duration_seconds, t))
   function close () {
-    if (saving.value) return
-    if (JSON.stringify(fields.value) === original) emit('close')
-    else discard.value.request(() => emit('close'))
+    if (!saving.value) emit('close')
   }
 
   function request (confirm, signal) {
@@ -159,10 +116,21 @@
     })
   }
 
-  watch([start, end, retry], (_, __, cleanup) => {
+  function handleFailure (response, result) {
+    pendingId.value = result.pending_id
+    quote.value = response.status === 409 && result.quote_token ? result : null
+    error.value = result.message || t('map.messages.createReservationFailed')
+    if (response.status === 409 && !pendingId.value && !quote.value) {
+      conflict.value = true
+      calendar.value = true
+    }
+  }
+
+  watch([start, end, retry, calendar], (_, __, cleanup) => {
     quote.value = null
     pendingId.value = null
     error.value = ''
+    if (calendar.value) return
     loading.value = !problem.value
     if (problem.value) return
     const controller = new AbortController()
@@ -173,10 +141,7 @@
         const result = await response.json()
         if (signal.aborted) return
         if (response.ok && result.quote_token) quote.value = result
-        else {
-          pendingId.value = result.pending_id
-          error.value = result.message || t('map.messages.createReservationFailed')
-        }
+        else handleFailure(response, result)
       } catch {
         if (!signal.aborted) error.value = t('map.messages.createReservationError')
       } finally {
@@ -196,11 +161,7 @@
       const response = await request(true)
       const result = await response.json()
       if (response.ok) emit('booked', result.rezervacija_id)
-      else {
-        pendingId.value = result.pending_id
-        quote.value = response.status === 409 && result.quote_token ? result : null
-        error.value = result.message || t('map.messages.createReservationFailed')
-      }
+      else handleFailure(response, result)
     } catch {
       error.value = t('map.messages.createReservationError')
       quote.value = null
@@ -211,8 +172,9 @@
 </script>
 
 <style scoped>
-.open-calendar { max-width: 100%; height: auto; min-height: 44px; }
-.open-calendar :deep(.v-btn__content) { white-space: normal; }
+.open-calendar { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; text-align: left; padding: 14px; border-radius: var(--er-radius-md); border: 1px solid var(--er-stroke); margin-bottom: 14px; font-size: .88rem; }
+.open-calendar small { display: block; color: var(--er-text-muted); }
+.open-calendar span:last-child { color: var(--er-primary-strong); font-weight: 750; margin-left: auto; }
 .summary { display: grid; gap: 9px; padding: 16px; background: var(--er-primary-soft); border-radius: 16px; font-size: .88rem; }
 .summary div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
 .total { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0; border-top: 1px solid var(--er-stroke); padding-top: 10px; font-size: 1.1rem; }

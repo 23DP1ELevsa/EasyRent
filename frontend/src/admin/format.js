@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from '@/utils/calendar'
 import { useLocale } from '@/stores/locale'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
 import { personName, vehicleName } from './sections'
@@ -8,12 +9,7 @@ export function useAdminFormat () {
   const label = (key, params) => t(/^(vehicleLicence|vehiclePhotos|rental|payment)\./.test(key) ? key : `admin.${key}`, params)
   const status = value => label(`values.${value}`)
   const number = value => new Intl.NumberFormat(getIntlLocale()).format(value ?? 0)
-  const date = (value, time = true) => {
-    if (!value) return '—'
-    const parsed = new Date(value)
-    if (Number.isNaN(parsed.getTime())) return '—'
-    return new Intl.DateTimeFormat(getIntlLocale(), { dateStyle: 'medium', ...(time ? { timeStyle: 'short' } : {}) }).format(parsed)
-  }
+  const date = (value, time = true) => time ? formatDateTime(value) : formatDate(value)
 
   function format (value, formatType = 'text') {
     if (formatType === 'licence') return licenceLabel(value)

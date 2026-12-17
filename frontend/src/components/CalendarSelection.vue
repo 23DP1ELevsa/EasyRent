@@ -1,120 +1,125 @@
 <template>
-  <section class="selection">
-    <h3>{{ title }}</h3>
-    <div v-if="day">
-      <div :aria-label="t('calendar.slots')" class="track">
-        <span v-for="[a,b] in day.free" :key="a" :style="bar(a,b)" />
-        <i v-if="start && end && end > start" :style="bar(+start,+end)" />
-      </div>
-      <div class="ticks"><span v-for="tick in ticks" :key="tick" :style="{ left: percent(tick) }">{{ tick === day.end ? '24' : clock(tick).slice(0,2) }}</span></div>
-      <div class="d-flex flex-wrap ga-2 align-center">
-        <b>{{ t(day.free.length > 0 ? 'calendar.slots' : 'calendar.busy') }}</b>
+  <section class="selection" tabindex="-1">
+    <template v-if="day && active">
+      <div class="day-heading">
         <v-btn
-          v-for="[a,b] in day.free"
+          :aria-label="t('calendar.chooseDate')"
+          class="back"
+          icon="mdi-arrow-up"
+          size="small"
+          variant="text"
+          @click="$emit('back')"
+        />
+        <b>{{ formatDate(date) }}</b>
+        <span v-if="now >= day.start && now < day.end">{{ t('calendar.now') }} · {{ clock(now) }}</span>
+      </div>
+      <div :aria-label="t('calendar.slots')" class="timeline">
+        <div class="track">
+          <span v-for="[a,b] in day.free" :key="a" class="free" :style="bar(a,b)" />
+          <span v-for="[a,b] in day.temporary" :key="a" class="hold" :style="bar(a,b)" />
+          <span class="hold" :style="bar(now,earliest)" />
+          <span class="past" :style="bar(day.start,now)" />
+          <span v-if="start && end > start" class="chosen" :style="bar(start,end)" />
+          <i v-if="start" class="pin" :style="{ left: percent(start) }" />
+          <i v-if="end" class="pin" :style="{ left: percent(end) }" />
+          <i v-if="now >= day.start && now < day.end" class="now" :style="{ left: percent(now) }" />
+          <button
+            v-for="[a,b] in windows"
+            :key="'pick-' + a"
+            :aria-label="slotLabel(a,b)"
+            :style="bar(a, returning && b > a ? b : b + minute)"
+            :title="slotLabel(a,b)"
+            type="button"
+            @click="$emit('suggest', returning ? b : a)"
+          />
+        </div>
+        <div class="ticks"><span v-for="tick in ticks" :key="tick" :style="{ left: percent(tick) }">{{ clock(tick).slice(0,5) }}</span></div>
+      </div>
+      <div class="key">
+        <span class="free">{{ t('calendar.free') }}</span>
+        <span class="busy">{{ t('calendar.busy') }}</span>
+        <span v-if="day.temporary?.length || (earliest > day.start && now < day.end)" class="hold">{{ t('calendar.temporary') }}</span>
+        <span v-if="now > day.start" class="past">{{ t('calendar.past') }}</span>
+      </div>
+      <div class="slots">
+        <button
+          v-for="[a,b] in windows"
           :key="a"
           class="slot"
-          color="primary"
-          rounded="pill"
-          size="small"
-          :variant="+start === a && +end === b ? 'flat' : 'tonal'"
-          @click="choose(a,b)"
-        >{{ clock(a) }} – {{ b === day.end ? '24:00' : clock(b) }}</v-btn>
+          type="button"
+          @click="$emit('suggest', returning ? b : a)"
+        >
+          <v-icon :icon="returning ? 'mdi-clock-end' : 'mdi-clock-start'" size="16" />
+          {{ slotLabel(a,b) }}
+        </button>
       </div>
-      <small v-if="date === today">{{ t('calendar.lead', { n: lead }) }}</small>
+      <RentalTimePicker v-model="field" :title="hint" :windows="windows" />
+    </template>
+    <div v-else class="empty-selection">
+      <v-icon icon="mdi-calendar-month-outline" size="38" />
+      <strong>{{ hint }}</strong>
+      <span v-if="lead">{{ t('calendar.lead', { n: lead }) }}</span>
     </div>
-    <div class="heading">{{ t('calendar.selected') }}</div>
-    <RentalPeriodFields v-model="fields" :min="today" @date="emit('date', $event)" />
-    <div aria-live="polite">
-      <v-progress-linear v-if="loading" color="primary" indeterminate />
-      <p v-else-if="problem || error" class="text-error">{{ problem || error }}</p>
-      <div v-else-if="quote" class="preview">
-        <b><v-icon icon="mdi-check-circle-outline" size="18" /> {{ t('calendar.free') }} · {{ t('rental.' + quote.unit) }}</b>
-        <div>{{ quote.units }} × {{ formatPrice(quote.unit_price) }} · {{ t('map.total') }} <strong>{{ formatPrice(quote.total) }}</strong></div>
-        <small v-if="quote.settings?.daily_pricing_type === 'fixed' && quote.unit === 'day'">{{ t('rental.until') }} · {{ format(quote.paid_until) }}</small>
-      </div>
-    </div>
+    <p v-if="problem" class="text-error" role="alert">{{ problem }}</p>
+    <v-btn v-if="problem === t('calendar.error')" size="small" variant="text" @click="$emit('retry')">{{ t('rental.retry') }}</v-btn>
   </section>
 </template>
 <script setup>
-  import { computed, ref, watch } from 'vue'
-  import { apiFetch } from '@/services/auth'
+  import { computed } from 'vue'
   import { useLocale } from '@/stores/locale'
-  import { clock, instant, localFields, zone } from '@/utils/calendar'
-  import RentalPeriodFields from './RentalPeriodFields.vue'
+  import { clock, formatDate, instant, minute } from '@/utils/calendar'
+  import RentalTimePicker from './RentalTimePicker.vue'
 
   const props = defineProps({
-    day: Object, date: String, today: String, title: String, lead: Number, vehicleId: Number, revision: Number,
+    day: Object, date: String, active: Boolean, returning: Boolean, windows: Array, hint: String,
+    problem: String, now: Number, earliest: Number, start: Number, end: Number, lead: Number,
   })
-  const fields = defineModel({ type: Array, required: true })
-  const emit = defineEmits(['price', 'date'])
-  const { t, formatPrice, getIntlLocale } = useLocale()
-  const start = computed(() => instant(fields.value[0]))
-  const end = computed(() => instant(fields.value[1]))
-  const quote = ref(null)
-  const error = ref('')
-  const loading = ref(false)
-  const problem = computed(() => {
-    if (!start.value || !end.value) return t('booking.invalidPeriod')
-    if (start.value >= end.value) return t('booking.endAfterStart')
-    if (+start.value <= Date.now()) return t('booking.startInFuture')
-    return ''
-  })
+  const field = defineModel({ type: Object, required: true })
+  defineEmits(['suggest', 'retry', 'back'])
+  const { t } = useLocale()
   const ticks = computed(() => [props.day.start, ...['06:00', '12:00', '18:00'].map(time => +instant({ date: props.date, time })), props.day.end])
   function percent (ms) {
     return 100 * (ms - props.day.start) / (props.day.end - props.day.start) + '%'
   }
   function bar (a, b) {
-    return { left: percent(a), width: 100 * (b - a) / (props.day.end - props.day.start) + '%' }
+    const { start, end } = props.day
+    return { left: percent(Math.max(a, start)), width: Math.max(0, Math.min(b, end) - Math.max(a, start)) * 100 / (end - start) + '%' }
   }
-  function choose (a, b) {
-    fields.value = [localFields(Math.ceil(a / 60_000) * 60_000), localFields(b)]
+  function slotLabel (a, b) {
+    if (props.returning) return t('calendar.availableUntil', { time: clock(b) })
+    const until = b + minute
+    return clock(a) + ' – ' + clock(until) + (until === props.day.end ? ' (+1)' : '')
   }
-  function format (value) {
-    return new Intl.DateTimeFormat(getIntlLocale(), { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-  }
-
-  watch([start, end, () => props.revision], (_, __, cleanup) => {
-    emit('price', null)
-    quote.value = null
-    error.value = ''
-    loading.value = !problem.value
-    if (!loading.value) return
-    const controller = new AbortController()
-    const { signal } = controller
-    const timer = setTimeout(async () => {
-      try {
-        const query = new URLSearchParams({ start: +start.value, end: +end.value })
-        const response = await apiFetch('/api/transport/' + props.vehicleId + '/preview?' + query, { signal, cache: 'no-store' })
-        const result = await response.json()
-        if (signal.aborted) return
-        if (response.ok) {
-          quote.value = result
-          emit('price', result.total)
-        } else {
-          error.value = result.message || t('calendar.error')
-        }
-      } catch {
-        if (!signal.aborted) error.value = t('calendar.error')
-      } finally {
-        if (!signal.aborted) loading.value = false
-      }
-    }, 300)
-    cleanup(() => {
-      clearTimeout(timer)
-      controller.abort()
-    })
-  }, { immediate: true })
 </script>
 <style scoped>
-.selection { border-radius: var(--er-radius-md); padding: 18px; background: var(--er-bg-soft); display: grid; align-content: start; gap: 16px; grid-template-columns: minmax(0, 1fr); font-size: .88rem; }
-.track { overflow: hidden; position: relative; border-radius: 6px; height: 24px; background: repeating-linear-gradient(120deg, var(--er-stroke-strong) 0 4px, var(--er-surface) 4px 7px); }
-.track span, .track i { position: absolute; inset-block: 0; background: var(--er-primary); }
-.track i { background: var(--er-text); inset-block: 8px; border: 2px solid var(--er-surface); border-radius: 8px; }
-.ticks { position: relative; height: 28px; margin: 3px 7px 0; font-size: .74rem; color: var(--er-text-muted); }
+.selection { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--er-radius-md); background: var(--er-bg-soft); outline: none; font-size: .88rem; }
+.day-heading, .slots, .key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.day-heading { justify-content: space-between; }
+.day-heading b { font-size: 1.05rem; }
+.day-heading .back { margin-right: -2px; }
+.day-heading .back + b { margin-right: auto; }
+@media (min-width: 960px) { .day-heading .back { display: none; } }
+.day-heading span, .key { font-size: .74rem; color: var(--er-text-muted); }
+.track { position: relative; overflow: hidden; border-radius: 7px; height: 24px; background: var(--busy); }
+.track span, .track i, .track button { position: absolute; inset-block: 0; }
+.track button { min-width: 1px; cursor: pointer; }
+.track button:hover, .track button:focus-visible { box-shadow: inset 0 0 0 2px var(--er-text); }
+.selection { --busy: repeating-linear-gradient(120deg, rgba(var(--v-theme-error), .56) 0 3px, rgba(var(--v-theme-error), .22) 3px 6px); }
+.key span { display: inline-flex; align-items: center; gap: 4px; }
+.key span::before { content: ''; width: 10px; height: 10px; border-radius: 3px; }
+.track .free, .key .free::before { background: var(--er-primary); }
+.key .busy::before { background: var(--busy); }
+.track .hold, .key .hold::before { background: #e7a334; }
+.track .past, .key .past::before { background: var(--er-text-muted); }
+.track .chosen { inset-block: 8px; background: var(--er-text); border-block: 1px solid var(--er-surface); }
+.track .pin, .track .now { width: 4px; transform: translateX(-50%); background: var(--er-text); box-shadow: 0 0 0 1px var(--er-surface); }
+.track .now { background: var(--er-surface); width: 2px; box-shadow: 0 0 0 1px var(--er-text); }
+.ticks { position: relative; height: 16px; margin: 3px 16px 0; font-size: .68rem; }
 .ticks span { position: absolute; transform: translateX(-50%); }
-.heading { font-weight: 800; border-top: 1px solid var(--er-stroke-strong); padding-top: 12px; }
-.slot { min-height: 38px; max-width: 100%; }
-.preview { display: grid; gap: 4px; }
-.preview b { color: var(--er-primary-strong); }
-@media (max-width: 479px) { .selection { padding: 14px 10px; } }
+.slots { max-height: 88px; overflow-y: auto; }
+.slot { display: inline-flex; align-items: center; gap: 4px; border-radius: 99px; padding: 6px 10px; background: var(--er-surface); color: var(--er-primary-strong); min-height: 36px; font-size: .79rem; font-weight: 800; }
+.empty-selection { margin: auto; display: grid; justify-items: center; gap: 10px; text-align: center; padding: 22px 10px; color: var(--er-text-muted); }
+.empty-selection strong { font-size: 1rem; color: var(--er-text); }
+.empty-selection .v-icon { color: var(--er-primary-strong); }
+@media (max-width: 479px) { .selection { padding: 12px 8px; } }
 </style>

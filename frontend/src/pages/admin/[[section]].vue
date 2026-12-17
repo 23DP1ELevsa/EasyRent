@@ -53,8 +53,9 @@
             <template v-for="filter in definition.filters" :key="filter.key">
               <v-select v-if="filter.options" v-model="filters[filter.key]" :label="label(filter.label)" :items="choices(filter.options)"
                 clearable hide-details variant="outlined" density="compact" />
+              <DateField v-else-if="filter.type === 'date'" v-model="filters[filter.key]" :label="label(filter.label)" clearable hide-details density="compact" variant="outlined" />
               <v-text-field v-else v-model="filters[filter.key]" :label="label(filter.label)" :type="filter.type"
-                :min="filter.type === 'number' ? 1 : undefined" :persistent-placeholder="filter.type === 'date'"
+                :min="filter.type === 'number' ? 1 : undefined"
                 clearable hide-details density="compact" variant="outlined" />
             </template>
             <v-btn icon="mdi-filter-off-outline" :aria-label="label('reset')" :title="label('reset')" size="small" variant="text" @click="clearFilters" />
@@ -126,7 +127,11 @@
               <v-select v-model="change.data.veids" :label="label('restrictionType')" :items="choices(restrictionTypes)" variant="outlined" />
               <v-select v-model="change.data.iemesla_kods" :label="label('reasonCategory')" :items="choices(reportReasons)" clearable variant="outlined" />
               <v-select v-model="change.data.duration" :label="label('duration')" :items="choices(durations)" variant="outlined" />
-              <v-text-field v-if="change.data.duration === 'custom'" v-model="change.date" type="datetime-local" :label="label('end')" persistent-placeholder required variant="outlined" />
+              <template v-if="change.data.duration === 'custom'">
+                <DateField v-model="change.date" :label="label('end')" required variant="outlined" />
+                <TimeField v-model="change.time" :label="t('map.endTime') + ' · ' + zone" required variant="outlined" />
+                <v-checkbox v-if="repeated(change)" v-model="change.late" :label="t('rental.second')" />
+              </template>
             </template>
             <template v-if="change.kind === 'category'">
               <v-text-field v-model="change.data.nosaukums" :label="label('categoryName')" required maxlength="50" variant="outlined" />
@@ -157,6 +162,9 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE } from '@/router/paths'
 import { apiFetch, logoutRequest } from '@/services/auth'
 import AppPreferences from '@/components/AppPreferences.vue'
+import DateField from '@/components/DateField.vue'
+import TimeField from '@/components/TimeField.vue'
+import { instant, repeated, zone } from '@/utils/calendar'
 import { useLocale } from '@/stores/locale'
 
 const route = useRoute()
@@ -363,12 +371,16 @@ function openDecision () {
 
 async function submitChange () {
   if (!change.value || saving.value || !change.value.data.iemesls.trim()) return
-  const { path, method, data, date } = change.value
+  const { path, method, data } = change.value
   saving.value = true
   changeError.value = ''
   try {
     const payload = { ...data }
-    if (data.duration === 'custom') payload.beigu_laiks = new Date(date).toISOString().replace(/\.\d{3}Z$/, '+00:00')
+    if (data.duration === 'custom') {
+      const end = instant(change.value)
+      if (!end || end <= new Date()) throw new Error(t('booking.invalidPeriod'))
+      payload.beigu_laiks = end.toISOString().replace(/\.\d{3}Z$/, '+00:00')
+    }
     await json(path, { method, body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } })
     change.value = null
     detailOpen.value = false

@@ -35,7 +35,7 @@
     </template>
     <RentalDialog
       :is-mobile="mobile"
-      :model-value="!!selected"
+      :model-value="!!selected && !bookingActive"
       :title="t('map.vehicleDetails')"
       width="600"
       @update:model-value="selected = null"
@@ -64,6 +64,7 @@
   import RentalDialog from './RentalDialog.vue'
   import RentalVehicleCard from './RentalVehicleCard.vue'
 
+  defineProps({ bookingActive: Boolean })
   const emit = defineEmits(['reserve', 'calendar'])
   const { t } = useLocale()
   const { buildVehicleDetails } = useVehicleLabels()

@@ -40,6 +40,7 @@
       <BookingFlow v-if="isClient && showReservationsSection" ref="bookingFlow" @finished="loadReservations(currentClientId)" />
       <FavoritesSection
         v-if="isClient && showReservationsSection && route.query.section === 'favorites'"
+        :booking-active="bookingFlow?.active"
         @calendar="bookingFlow.openCalendar($event)"
         @reserve="bookingFlow.open($event)"
       />
@@ -611,6 +612,7 @@
   import { apiFetch, clearAuthSession, getStoredUser, googlePending, logoutRequest, setAuthSession } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
   import { useLoadingState } from '@/stores/loading'
+  import { formatDateTime } from '@/utils/calendar'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { paymentDeadline } from '@/utils/paymentTime'
@@ -618,7 +620,7 @@
 
   const router = useRouter()
   const route = useRoute()
-  const { t, getIntlLocale, formatPrice } = useLocale()
+  const { t, formatPrice } = useLocale()
   const { attributeLabel, typeLabel } = useVehicleLabels()
   const { notifyError, notifySuccess } = useNotifications()
   const persona = ref(null)
@@ -1080,12 +1082,6 @@
     } finally {
       refreshing = false
     }
-  }
-
-  function formatDateTime (value) {
-    if (!value) return '—'
-    const date = new Date(value)
-    return date.toLocaleString(getIntlLocale())
   }
 
   function normalizeVehicleField (value) {

@@ -133,7 +133,12 @@ class RentalBookingTest extends TestCase
         $url = $this->path.'/availability'.$range;
         $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
         $this->getJson($url)->assertJsonPath('days.2026-12-16.status', 'partial');
+        $this->getJson($url.'&timeline=1')->assertOk()
+            ->assertJsonPath('server_time', now()->getTimestampMs())
+            ->assertJsonPath('days.2026-12-16.temporary', [[$this->ms('2026-12-16 10:00'), $this->ms('2026-12-16 12:00')]])
+            ->assertDontSee('expires_at')->assertDontSee('rezervacija_id')->assertDontSee('klients');
         $this->deleteJson("/api/rezervacijas/$id")->assertOk();
+        $this->getJson($url.'&timeline=1')->assertJsonPath('days.2026-12-16.temporary', []);
         $this->getJson($url)->assertJsonPath('days.2026-12-16.status', 'free');
         $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period('14:00', '15:00')))->assertCreated()->json('rezervacija_id');
         Maksajums::create(['rezervacija_id' => $id, 'summa' => '50.00', 'statuss' => 'gaida',

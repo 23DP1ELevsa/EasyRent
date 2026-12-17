@@ -133,6 +133,7 @@
   import { useDisplay } from 'vuetify'
   import { PROFILE_ROUTE } from '@/router/paths'
   import { apiFetch } from '@/services/auth'
+  import { formatDateTime as date } from '@/utils/calendar'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { paymentDeadline } from '@/utils/paymentTime'
@@ -143,7 +144,7 @@
 
   const props = defineProps({ paymentId: { type: Number, required: true }, cancelFirst: Boolean })
   const emit = defineEmits(['close', 'choose', 'bookings'])
-  const { t, getIntlLocale, formatPrice } = useLocale()
+  const { t, formatPrice } = useLocale()
   const { notifyInfo, notifySuccess } = useNotifications()
   const { xs } = useDisplay()
   const path = '/api/rezervacijas/' + props.paymentId
@@ -188,11 +189,6 @@
     return [minutes >= 60 && Math.floor(minutes / 60) + ' ' + t('rental.h'), minutes % 60 && minutes % 60 + ' ' + t('rental.min')].filter(Boolean).join(' ')
   })
 
-  function date (value) {
-    return new Date(value).toLocaleString(getIntlLocale(), {
-      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Riga', timeZoneName: 'shortOffset',
-    })
-  }
 
   const controller = new AbortController()
   async function sync () {

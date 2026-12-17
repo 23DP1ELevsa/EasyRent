@@ -1,24 +1,20 @@
 <template>
   <div class="reservation-period-fields">
     <template v-for="(field, index) in fields" :key="index">
-      <v-text-field
+      <DateField
         v-model="field.date"
         density="comfortable"
         :disabled="disabled"
         hide-details
         :label="t(index ? 'map.endDate' : 'map.startDate')"
-        :min="index ? fields[0].date : min"
-        type="date"
         variant="outlined"
-        @change="$emit('date', index)"
       />
-      <v-text-field
+      <TimeField
         v-model="field.time"
         density="comfortable"
         :disabled="disabled"
         hide-details
         :label="t(index ? 'map.endTime' : 'map.startTime')"
-        type="time"
         variant="outlined"
       />
       <v-checkbox
@@ -38,9 +34,10 @@
   import { useLocale } from '@/stores/locale'
   import { repeated } from '@/utils/calendar'
 
+  import DateField from './DateField.vue'
+  import TimeField from './TimeField.vue'
   const fields = defineModel({ type: Array, required: true })
-  defineEmits(['date'])
-  defineProps({ disabled: Boolean, min: String })
+  defineProps({ disabled: Boolean })
   const { t } = useLocale()
 </script>
 

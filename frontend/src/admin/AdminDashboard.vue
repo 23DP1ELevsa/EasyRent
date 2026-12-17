@@ -19,15 +19,15 @@
         <div class="chart" role="group" :aria-label="label(chart.title)">
           <div class="chart-axis" aria-hidden="true"><span>{{ number(chart.max) }}</span><span>0</span></div>
           <div class="chart-bars" :class="`chart-bars--${chart.color}`" :style="{ '--days': data.series.length }">
-            <span v-for="point in data.series" :key="point.date" class="chart-bar-slot" :title="`${date(point.date + 'T00:00:00', false)} · ${number(point[chart.field])}`">
+            <span v-for="point in data.series" :key="point.date" class="chart-bar-slot" :title="`${date(point.date, false)} · ${number(point[chart.field])}`">
               <span :style="{ height: `${point[chart.field] / chart.max * 100}%` }" class="chart-bar">
-                <span class="chart-value">{{ date(point.date + 'T00:00:00', false) }} · {{ number(point[chart.field]) }}</span>
+                <span class="chart-value">{{ date(point.date, false) }} · {{ number(point[chart.field]) }}</span>
               </span>
             </span>
           </div>
         </div>
         <div class="chart-dates" aria-hidden="true">
-          <span v-for="day in axisDays" :key="day">{{ date(day + 'T00:00:00', false) }}</span>
+          <span v-for="day in axisDays" :key="day">{{ date(day, false) }}</span>
         </div>
       </section>
     </div>

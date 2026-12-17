@@ -60,6 +60,7 @@
   }
 
   function open (item, fields = null) {
+    if (!fields) return openCalendar(item)
     period.value = fields
     vehicle.value = item
   }
@@ -86,5 +87,6 @@
     open(reservation.transportlidzeklis)
   }
 
-  defineExpose({ open, openCalendar, resume })
+  const active = computed(() => Boolean(calendar.value || vehicle.value || paymentId.value))
+  defineExpose({ active, open, openCalendar, resume })
 </script>

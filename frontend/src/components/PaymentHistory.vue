@@ -29,10 +29,11 @@
 
 <script setup>
   import { computed, ref } from 'vue'
+  import { formatDateTime as date } from '@/utils/calendar'
   import { useLocale } from '@/stores/locale'
 
   const props = defineProps({ bookings: { type: Array, required: true } })
-  const { t, formatPrice, getIntlLocale } = useLocale()
+  const { t, formatPrice } = useLocale()
   const items = computed(() => props.bookings.flatMap(booking => {
     const vehicle = booking.transporta_snapshot || booking.transportlidzeklis
     return (booking.maksajumi || []).map(payment => ({
@@ -42,7 +43,6 @@
   const page = ref(1)
   const pages = computed(() => Math.ceil(items.value.length / 5))
   const pageItems = computed(() => items.value.slice((page.value - 1) * 5, page.value * 5))
-  const date = value => value ? new Date(value).toLocaleString(getIntlLocale()) : '—'
   const method = payment => payment.payment_method === 'unknown' ? '—' : t('payment.' + payment.payment_method)
 
   function status (payment) {

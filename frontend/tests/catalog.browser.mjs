@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { hour, localFields, midnight, shift } from '../src/utils/calendar.js'
+import { formatDate, hour, localFields, midnight, shift } from '../src/utils/calendar.js'
 
 const base = process.env.CATALOG_URL || 'http://127.0.0.1:3000'
 const captchaEnabled = process.env.CATALOG_TURNSTILE === '1'
@@ -121,6 +121,8 @@ let transportFixture = 'default'
 let bookingSequence = 300
 let latestBooking
 let calendarBlock
+let calendarNow
+let takenDay
 const documentsFromServiceWorker = new Map()
 const signIn = { scenario: null, persona: null, pending: null, selectedRole: null, language: null, lastProfile: null }
 const deletion = { blockers: 0, conflict: false, google: false, confirmed: false, checks: 0 }
@@ -214,6 +216,9 @@ function catalogResponse (method) {
 }
 
 function bookingFixture (pathname, request) {
+  if (takenDay && pathname === '/api/rezervacijas' && request.method === 'POST') {
+    return { result: { message: 'Conflict' }, responseCode: 409 }
+  }
   const result = bookingResponse(pathname, request)
   return { result, responseCode: result.pending_id ? 409 : 200 }
 }
@@ -508,7 +513,10 @@ socket.addEventListener('message', async event => {
       } else if (url.pathname.endsWith('/availability') || url.pathname.endsWith('/calendar')) {
         result = calendarFixture(url)
       } else if (url.pathname.endsWith('/preview')) {
-        result = { total: '20.00', unit_price: '20.00', units: 1, unit: 'day' }
+        const seconds = (Number(url.searchParams.get('end')) - Number(url.searchParams.get('start'))) / 1000
+        result = seconds === 61 * 3600
+          ? { total: '60.00', unit_price: '20.00', units: 3, unit: 'day', duration_seconds: seconds }
+          : { total: '20.00', unit_price: '5.00', units: 4, unit: 'hour', duration_seconds: seconds }
       } else if (url.pathname === '/api/transport/veidi') {
         result = types
       } else if (url.pathname === '/api/transport') {
@@ -535,6 +543,9 @@ socket.addEventListener('message', async event => {
         body: responseCode === 204 ? '' : (responseBody ?? Buffer.from(JSON.stringify(result)).toString('base64')),
       })
     } catch (error) {
+      // Changing months aborts stale calendar fetches. Chromium can retire
+      // the interception before the asynchronous fixture response arrives.
+      if (/\/(availability|preview)\?/.test(request.url) && error.message.includes('Invalid InterceptionId')) return
       failures.push(String(error))
       await send('Fetch.failRequest', { requestId, errorReason: 'Failed' })
     }
@@ -592,7 +603,7 @@ async function checkFavorites () {
   await evaluate(`[...document.querySelectorAll('.v-list-item')].find(item => item.textContent.includes('Favorites')).click()`)
   await waitFor('!!document.querySelector(".favorites-grid .rental-vehicle")')
   await click('.favorites-grid .rental-vehicle__actions .v-btn:last-child')
-  await waitFor('!!document.querySelector(".reservation-period-fields")')
+  await waitFor('!!document.querySelector(".rental-picker")')
   await send('Page.navigate', { url: base + '/profile?section=favorites' })
   await waitFor('!!document.querySelector(".favorites-grid .favorite-button[aria-pressed=true]")')
   await click('.profile-hero__logout')
@@ -767,33 +778,88 @@ try {
 function calendarFixture (url) {
   const days = {}
   const events = []
-  const today = localFields(Date.now()).date
+  const today = localFields(calendarNow ?? Date.now()).date
   for (let date = url.searchParams.get('from'); date < url.searchParams.get('until'); date = shift(date, 1)) {
     const start = midnight(date)
     const end = midnight(shift(date, 1))
-    const status = date < today ? 'past' : date === today || date.endsWith('8') ? 'partial' : date.endsWith('5') ? 'busy' : 'free'
+    const status = date === takenDay ? 'busy' : date < today ? 'past' : date === today || date.endsWith('8') ? 'partial' : date.endsWith('5') ? 'busy' : 'free'
     const free = status === 'partial' ? [[start, start + 10 * hour], [start + 13 * hour, start + 17 * hour], [start + 20 * hour, end]] : status === 'free' ? [[start, end]] : []
-    days[date] = { start, end, status, free }
+    days[date] = { start, end, status, free, temporary: status === 'partial' ? [[start + 17 * hour, start + 20 * hour]] : [] }
     if (date === today || date.endsWith('8')) {
       events.push({ id: 8, start: start + 10 * hour, end: start + 13 * hour, status: 'confirmed', client: 'Anna Ozola', total: '45.00', test: true },
         { id: 9, start: start + 17 * hour, end: start + 20 * hour, status: 'blocked', reason: 'Remonts' })
     }
   }
   if (calendarBlock) events.push(calendarBlock)
-  return url.pathname.endsWith('/availability') ? { days, lead_minutes: 15 } : { events }
+  return url.pathname.endsWith('/availability') ? { days, lead_minutes: 15, server_time: calendarNow ?? Date.now() } : { events }
+}
+
+async function choosePeriod () {
+  await waitFor('!!document.querySelector(".rental-picker .confirm-pickup:disabled")')
+  assert.equal(await evaluate('document.querySelectorAll(".rental-picker input[type=date],.rental-picker input[type=time]").length'), 0)
+  await click('.schedule nav button:nth-of-type(2)')
+  await waitFor('!!document.querySelector(".month-grid .partial:enabled")')
+  assert.ok(await evaluate('!!document.querySelector(".month-grid .busy:disabled")'))
+  await click('.month-grid .partial')
+  assert.ok(await evaluate(`document.querySelector('[data-hour="10"]').disabled`))
+  await click('.selection .slot:nth-of-type(2)')
+  await input('.manual-time input', '1307')
+  assert.equal(await evaluate('document.querySelector(".manual-time input").value'), '13:07')
+  await click('[data-minute="00"]')
+  await click('.confirm-pickup')
+  await click('.month-grid .pickup')
+  await click('[data-hour="17"]')
+  assert.ok(await evaluate('document.querySelector(".minutes button:nth-of-type(2)").disabled'))
+  await waitFor('!!document.querySelector(".apply:enabled")')
+  const day = await evaluate('document.querySelector(".month-grid .pickup.dropoff").dataset.date')
+  assert.ok(await evaluate('document.querySelector(".endpoints").textContent.includes(' + JSON.stringify(formatDate(day) + ' · 13:00') + ')'))
+  assert.doesNotMatch(await evaluate('document.querySelector(".rental-picker").textContent'), /\b(AM|PM)\b/i)
+  return day
 }
 
 async function checkCalendar () {
+  await send('Emulation.setLocaleOverride', { locale: 'en-US' })
+  await send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' })
   await click('.point-row__select')
   await click('.rental-vehicle__actions .v-btn:first-child')
   await click('.rental-dialog .calendar-link')
   await waitFor('!!document.querySelector(".schedule .month-grid")')
-  await waitFor('document.querySelector(".apply")?.textContent.includes("Sign in")')
+  await waitFor('!!document.querySelector(".confirm-pickup:disabled")')
+  for (const date of ['2026-12-30', '2026-12-31', '2027-01-01']) {
+    calendarNow = midnight(date) + 1000
+    await evaluate("window.dispatchEvent(new Event('focus'))")
+    await waitFor(`document.querySelector('.month-grid [aria-current=date]')?.dataset.date === '${date}'`)
+  }
+  calendarNow = midnight('2026-12-30') + hour
+  await evaluate("window.dispatchEvent(new Event('focus'))")
+  await waitFor(`!!document.querySelector('[data-date="2026-12-30"]:enabled')`)
+  await click('[data-date="2026-12-30"]')
+  await click('.selection .track button:last-child')
+  assert.equal(await evaluate('document.querySelector(".manual-time input").value'), '20:00')
+  await click('.confirm-pickup')
+  await click('.schedule nav button:nth-of-type(2)')
+  await waitFor(`!!document.querySelector('[data-date="2027-01-02"]:enabled')`)
+  await click('[data-date="2027-01-02"]')
+  await click('[data-hour="09"]')
+  await waitFor('!!document.querySelector(".preview")')
+  assert.match(await evaluate('document.querySelector(".period-footer").textContent'), /61 h.*3 ×.*60\.00/)
+  assert.ok(await evaluate(`!!document.querySelector('[data-date="2027-01-01"].range')`))
+  await evaluate("window.realNow=Date.now;Date.now=()=>Date.UTC(2035,5,12);window.dispatchEvent(new Event('focus'))")
+  await delay(500)
+  assert.ok(await evaluate('!!document.querySelector(".apply:enabled")'))
+  await evaluate('Date.now=window.realNow')
+  await click('.schedule nav button:first-of-type')
+  assert.ok(await evaluate(`!!document.querySelector('[data-date="2026-12-31"].range')`))
+  await click('.schedule nav button:nth-of-type(2)')
+  await waitFor('!!document.querySelector(".preview")')
+  assert.equal(await evaluate('document.querySelector(".manual-time input").value'), '09:00')
+  await screenshot('calendar-cross-year')
+  calendarNow = undefined
   await key('Escape')
   assert.ok(await evaluate('!!document.querySelector(".rental-dialog .calendar-link")'))
   assert.ok(!writes.some(w => w.path.startsWith('/api/rezervacijas')))
   await click('.rental-dialog .calendar-link')
-  await waitFor('!!document.querySelector(".apply:enabled")')
+  await choosePeriod()
   await click('.apply')
   await waitFor('!!document.querySelector(".auth-form-card input[autocomplete=username]")')
   verification.active = true
@@ -815,13 +881,7 @@ async function checkCalendar () {
       await click('.calendar-link')
       await waitFor('!!document.querySelector(".schedule [data-date]:enabled")')
       assert.equal(await evaluate('document.documentElement.dataset.theme'), theme)
-      if (!provider) {
-        await click('.schedule nav button:nth-of-type(2)')
-        await waitFor('!!document.querySelector(".month-grid .partial")')
-        await click('.month-grid .partial')
-        await click('.selection .slot:nth-of-type(2)')
-        await waitFor('!!document.querySelector(".apply:enabled")')
-      }
+      const selectedDay = !provider && await choosePeriod()
       for (const [width, height] of sizes) {
         await resize(width, height)
         const overflow = await evaluate(`[...document.querySelectorAll('.vehicle-calendar .rental-panel-body,.vehicle-calendar .rental-panel-footer,.schedule,.month-grid,.selection,.agenda')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`)
@@ -830,6 +890,15 @@ async function checkCalendar () {
         const box = await bounds('.vehicle-calendar .rental-panel-card')
         const viewport = await evaluate('document.documentElement.clientWidth')
         assert.ok(Math.abs(box.x + box.width / 2 - viewport / 2) <= 3 && box.height <= height + 1, JSON.stringify({ box, viewport, height }))
+        if (width === 390 && !provider) {
+          await evaluate("document.querySelector('.manual-time input').focus();Object.defineProperty(visualViewport,'height',{value:435,configurable:true});visualViewport.dispatchEvent(new Event('resize'))")
+          await delay(200)
+          const footer = await bounds('.vehicle-calendar .rental-panel-footer')
+          assert.ok(Math.abs(footer.bottom - 435) < 2, JSON.stringify(footer))
+          const manual = await bounds('.manual-time input')
+          assert.ok(manual.bottom <= footer.top && manual.top > 50, JSON.stringify(manual))
+          await evaluate("document.activeElement.blur();delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))")
+        }
         if (width === 320) {
           await evaluate('document.querySelector(".vehicle-calendar .rental-panel-body").scrollTop = 5000')
           await delay(150)
@@ -838,17 +907,19 @@ async function checkCalendar () {
         }
       }
       if (!provider) {
-        const inputValues = 'Array.from(document.querySelectorAll(".reservation-period-fields input")).map(el=>el.value)'
-        const values = await evaluate(inputValues)
         await click('.apply')
         await waitFor('!!document.querySelector(".summary")')
-        assert.deepEqual(await evaluate(inputValues), values)
+        assert.ok(await evaluate('document.querySelector(".open-calendar").textContent.includes("17:00")'))
         const payload = JSON.parse(writes.filter(w => w.path === '/api/rezervacijas/quote').at(-1).body)
-        assert.equal(Date.parse(payload.sakuma_laiks), midnight(values[0]) + 13 * hour)
-        assert.equal(Date.parse(payload.beigu_laiks), midnight(values[0]) + 17 * hour)
+        assert.equal(Date.parse(payload.sakuma_laiks), midnight(selectedDay) + 13 * hour)
+        assert.equal(Date.parse(payload.beigu_laiks), midnight(selectedDay) + 17 * hour)
         await click('.open-calendar')
-        await waitFor('!!document.querySelector(".vehicle-calendar .selection .preview")')
-        assert.deepEqual(await evaluate(inputValues.replace('.reservation-period-fields', '.vehicle-calendar .reservation-period-fields')), values)
+        await waitFor('!!document.querySelector(".vehicle-calendar .preview")')
+        assert.equal(await evaluate('document.querySelector(".manual-time input").value'), '17:00')
+        await input('.manual-time input', '1701')
+        assert.ok(await evaluate('document.querySelector(".apply").disabled'))
+        await click('.reset')
+        assert.ok(await evaluate('!!document.querySelector(".confirm-pickup:disabled")'))
         assert.ok(!writes.some(w => w.path === '/api/rezervacijas'))
       } else {
         await click('.agenda .entry')
@@ -882,7 +953,47 @@ async function checkCalendar () {
       }
     }
   }
-  console.log('PASS calendar: public and provider, both themes, ten sizes, Riga time, BookingFlow, no hold')
+  await resize(1280, 720)
+  signIn.persona = signedInPersona('klients', true)
+  await evaluate("localStorage.setItem('theme-mode','light');localStorage.setItem('easy-rent-locale','en')")
+  await send('Page.navigate', { url: base + '/company/1' })
+  await waitFor('!!document.querySelector(".vehicle-card__actions .calendar-link")')
+  await click('.calendar-link')
+  takenDay = await choosePeriod()
+  await click('.apply')
+  await waitFor('!!document.querySelector(".summary")')
+  await clickDialogButton('Reservation', 'Reserve')
+  await waitFor('!!document.querySelector(".month-grid .pickup.busy:disabled")')
+  assert.ok(await evaluate('document.querySelector(".feedback").textContent.includes("no longer available")'))
+  assert.ok(await evaluate('document.querySelector(".apply").disabled'))
+  takenDay = undefined
+  await evaluate("window.dispatchEvent(new Event('focus'))")
+  await waitFor('!!document.querySelector(".apply:enabled")')
+  await click('.apply')
+  await waitFor('!!document.querySelector(".summary")')
+  await checkPayment()
+  console.log('PASS calendar: public and provider, both themes, ten sizes, keyboard, Riga midnight, conflict, BookingFlow and simulated checkout')
+}
+
+async function checkPayment () {
+  await clickDialogButton('Reservation', 'Reserve')
+  await waitFor('!!document.querySelector(".checkout [role=timer]")')
+  assert.match(await evaluate('document.querySelector(".checkout [role=timer]").textContent'), /^1[45]:\d\d$/)
+  await delay(350)
+  await screenshot('payment-desktop')
+  await waitFor('document.querySelector(".checkout .pay")?.disabled === false')
+  assert.equal(await evaluate('paymentQA.methods.expressCheckout.paymentMethods.googlePay'), 'auto')
+  assert.equal(await evaluate('paymentQA.methods.payment.wallets.googlePay'), 'never')
+  assert.equal(await evaluate('paymentQA.options.appearance.theme'), 'stripe')
+  await click('.checkout .pay')
+  assert.ok(await evaluate('document.querySelector(".checkout").textContent.includes("Test decline")'))
+  await click('.checkout .pay')
+  await waitFor('!!document.querySelector(".checkout .processing")')
+  assert.ok(await evaluate('!!document.querySelector(".checkout [role=timer]")'), 'Frontend result cannot confirm a booking')
+  latestBooking = { ...latestBooking, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed' }
+  await evaluate("window.dispatchEvent(new Event('online'))")
+  await waitFor('document.querySelector(".checkout")?.textContent.includes("Payment successful")')
+  await clickDialogButton('Reservation payment', 'Close')
 }
 
 async function checkCatalog () {
@@ -1373,33 +1484,23 @@ async function checkCatalog () {
   await click(switchToMap)
   await click('.point-row__select')
   await click('.vehicle-grid .rental-vehicle:first-child .rental-vehicle__actions .v-btn:last-child')
-  assert.ok(await evaluate('document.querySelector(".v-dialog.v-overlay--active").textContent.includes("Reservation")'), 'Client reservation action')
-  assert.equal(await evaluate('document.querySelectorAll(".reservation-period-fields input").length'), 4, 'Date and time fields retained')
-  await clickDialogButton('Reservation', 'Reserve')
-  await waitFor('!!document.querySelector(".checkout [role=timer]")')
-  assert.match(await evaluate('document.querySelector(".checkout [role=timer]").textContent'), /^1[45]:\d\d$/)
-  await delay(350)
-  await screenshot('payment-desktop')
-  await waitFor('document.querySelector(".checkout .pay")?.disabled === false')
-  assert.equal(await evaluate('paymentQA.methods.expressCheckout.paymentMethods.googlePay'), 'auto')
-  assert.equal(await evaluate('paymentQA.methods.payment.wallets.googlePay'), 'never')
-  assert.equal(await evaluate('paymentQA.options.appearance.theme'), 'stripe')
-  await click('.checkout .pay')
-  assert.ok(await evaluate('document.querySelector(".checkout").textContent.includes("Test decline")'))
-  await click('.checkout .pay')
-  await waitFor('!!document.querySelector(".checkout .processing")')
-  assert.ok(await evaluate('!!document.querySelector(".checkout [role=timer]")'), 'Frontend result cannot confirm a booking')
-  latestBooking = { ...latestBooking, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed' }
-  await evaluate("window.dispatchEvent(new Event('online'))")
-  await waitFor('document.querySelector(".checkout")?.textContent.includes("Payment successful")')
-  await clickDialogButton('Reservation payment', 'Close')
+  await choosePeriod()
+  await click('.apply')
+  await waitFor('!!document.querySelector(".open-calendar") && !!document.querySelector(".summary")')
+  await checkPayment()
   await click(switchToList)
   await click('.location-back')
   await click(`${listingCards}:nth-child(2) .rental-vehicle__actions .v-btn:last-child`)
+  await choosePeriod()
+  await click('.apply')
+  await waitFor('!!document.querySelector(".open-calendar") && !!document.querySelector(".summary")')
   await clickDialogButton('Reservation', 'Reserve')
   await clickDialogButton('Reservation payment', 'Pay later')
   await waitFor(`!(${dialogWithTitle('Reservation payment')})`)
   await click(`${listingCards}:nth-child(3) .rental-vehicle__actions .v-btn:last-child`)
+  await choosePeriod()
+  await click('.apply')
+  await waitFor('!!document.querySelector(".open-calendar") && !!document.querySelector(".summary")')
   await clickDialogButton('Reservation', 'Reserve')
   await clickDialogButton('Reservation', 'Continue payment')
   await clickDialogButton('Reservation payment', 'Cancel reservation')

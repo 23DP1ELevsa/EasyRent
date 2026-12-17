@@ -487,7 +487,7 @@ import { AUTH_ROUTE, MAP_ROUTE } from '@/router/paths'
 import { apiFetch, syncCurrentUser } from '@/services/auth'
 import { useLoadingState } from '@/stores/loading'
 import { useLocale } from '@/stores/locale'
-import { localFields } from '@/utils/calendar'
+import { formatDate as formatReviewDate, localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
 import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
@@ -601,7 +601,7 @@ watch([bookingFlow, isClient, vehicles], ([flow, client, listings]) => {
   if (!rental || !flow || !client || !listings.length) return
   window.history.replaceState({ ...window.history.state, rental: null }, '')
   const vehicle = listings.find(item => item.transportlidzeklis_id === rental.id)
-  if (vehicle && rental.start > Date.now() && rental.end > rental.start && rental.end < 253402214400000) {
+  if (vehicle && Number.isFinite(rental.start) && rental.start > 0 && rental.end > rental.start && rental.end < 253402214400000) {
     flow.open(vehicle, [localFields(rental.start), localFields(rental.end)])
   }
 }, { flush: 'post' })
@@ -770,17 +770,6 @@ function reviewerName(review) {
   if (!persona) return t('profile.roles.client')
   const fullName = `${persona.vards || ''} ${persona.uzvards || ''}`.trim()
   return fullName || t('profile.roles.client')
-}
-
-function formatReviewDate(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat(intlLocale.value, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date)
 }
 
 function resetReviewForm() {

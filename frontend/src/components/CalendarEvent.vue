@@ -67,13 +67,13 @@
   import { computed, ref } from 'vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
-  import { clock, instant, localFields, zone } from '@/utils/calendar'
+  import { formatDateTime as format, instant, localFields, zone } from '@/utils/calendar'
   import BookingPrice from './BookingPrice.vue'
   import RentalPeriodFields from './RentalPeriodFields.vue'
 
   const props = defineProps({ event: { type: Object, required: true }, vehicleId: Number })
   const emit = defineEmits(['close', 'changed'])
-  const { t, getIntlLocale, formatPrice } = useLocale()
+  const { t, formatPrice } = useLocale()
   const block = props.event.status === 'blocked'
   const title = computed(() => t('calendar.' + (block && !props.event.id ? 'block' : props.event.status)))
   const fields = ref([localFields(props.event.start), localFields(props.event.end)])
@@ -82,10 +82,6 @@
   const saving = ref(false)
   const removing = ref(false)
   const error = ref('')
-  function format (value) {
-    const ms = +new Date(value)
-    return new Intl.DateTimeFormat(getIntlLocale(), { timeZone: zone, dateStyle: 'medium' }).format(ms) + ' ' + clock(ms)
-  }
   async function save () {
     const [start, end] = fields.value.map(field => instant(field))
     if (!removing.value && (!start || !end || start >= end)) {

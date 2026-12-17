@@ -387,7 +387,7 @@
 
     <RentalDialog
       :is-mobile="isMobile"
-      :model-value="!!detailVehicle"
+      :model-value="!!detailVehicle && !bookingFlow?.active"
       :title="copy.vehicleDetails"
       width="600"
       @update:model-value="detailVehicle = null"
@@ -644,6 +644,7 @@
   import { AUTH_ROUTE, buildCompanyRoute } from '@/router/paths'
   import { apiFetch, syncCurrentUser } from '@/services/auth'
   import { useLoadingState } from '@/stores/loading'
+  import { formatDate as formatReviewDate } from '@/utils/calendar'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { formatPublicAddress, toValidCoordinate } from '@/utils/addressNavigation'
@@ -1223,17 +1224,6 @@
     if (!persona) return t('profile.roles.client')
     const fullName = `${persona.vards || ''} ${persona.uzvards || ''}`.trim()
     return fullName || t('profile.roles.client')
-  }
-
-  function formatReviewDate (value) {
-    if (!value) return '—'
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return '—'
-    return new Intl.DateTimeFormat(intlLocale.value, {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(date)
   }
 
   function resetReviewForm () {

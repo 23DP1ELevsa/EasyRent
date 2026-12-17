@@ -11,7 +11,7 @@ use Illuminate\Support\Arr;
 final class VehicleSchedule
 {
     // All intervals are half-open. Only calendar boundaries use local wall time.
-    public function read(Transportlidzeklis $vehicle, CarbonImmutable $from, CarbonImmutable $until, bool $owner): array
+    public function read(Transportlidzeklis $vehicle, CarbonImmutable $from, CarbonImmutable $until, bool $owner, bool $timeline = false): array
     {
         $bookings = RentalAvailability::overlapping($vehicle->rezervacijas(), $from, $until);
         if ($owner) {
@@ -23,12 +23,18 @@ final class VehicleSchedule
             ]);
         } else {
             $bookings->blocking()->select(['sakuma_laiks', 'beigu_laiks']);
+            if ($timeline) {
+                $bookings->addSelect(['apmaksas_statuss', 'expires_at']);
+            }
         }
 
         $events = [];
         foreach ($bookings->get() as $booking) {
-            $events[] = $this->interval($booking->sakuma_laiks, $booking->beigu_laiks)
-                + ($owner ? $this->details($booking) : []);
+            $interval = $this->interval($booking->sakuma_laiks, $booking->beigu_laiks);
+            if ($timeline && $booking->apmaksas_statuss === 'neapmaksata' && $booking->expires_at) {
+                $interval['temporary'] = true;
+            }
+            $events[] = $interval + ($owner ? $this->details($booking) : []);
         }
         $columns = $owner ? ['id', 'sakuma_laiks', 'beigu_laiks', 'reason'] : ['sakuma_laiks', 'beigu_laiks'];
         foreach (RentalAvailability::overlapping($vehicle->blocks(), $from, $until)->get($columns) as $block) {
@@ -76,9 +82,23 @@ final class VehicleSchedule
                 default => 'partial',
             };
             $days[$day->toDateString()] = $bounds + compact('status', 'free');
+            if ($timeline) {
+                // Only paint the visible occupied minutes. Never expose a hold ID or deadline.
+                $temporary = [];
+                foreach ($events as $event) {
+                    if (! empty($event['temporary'])) {
+                        $a = max($event['start'], $bounds['start'], $earliest);
+                        $b = min($event['end'], $bounds['end']);
+                        if ($a < $b) {
+                            $temporary[] = [$a, $b];
+                        }
+                    }
+                }
+                $days[$day->toDateString()]['temporary'] = $temporary;
+            }
         }
 
-        return ['days' => $days, 'lead_minutes' => $lead];
+        return ['days' => $days, 'lead_minutes' => $lead] + ($timeline ? ['server_time' => $now->getTimestampMs()] : []);
     }
 
     private function interval(CarbonInterface $start, CarbonInterface $end): array

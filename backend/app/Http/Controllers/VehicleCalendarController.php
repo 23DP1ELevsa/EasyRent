@@ -34,7 +34,7 @@ class VehicleCalendarController extends Controller
         $until = CarbonImmutable::parse($data['until'], RentalPricing::ZONE);
         abort_if($until > $from->addDays(42), 422, __('rental.too_large'));
 
-        return response()->json($schedule->read($vehicle, $from, $until, $owner))
+        return response()->json($schedule->read($vehicle, $from, $until, $owner, ! $owner && $request->boolean('timeline')))
             ->header('Cache-Control', 'private, no-store');
     }
 

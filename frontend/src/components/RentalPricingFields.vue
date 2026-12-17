@@ -52,13 +52,12 @@
       <v-radio :label="t('rental.rolling')" value="24h" />
       <v-radio :label="t('rental.fixed')" value="fixed" />
     </v-radio-group>
-    <v-text-field
+    <TimeField
       v-if="vehicle.daily_pricing_type === 'fixed'"
       v-model="vehicle.daily_return_time"
       density="compact"
       hide-details
       :label="t('rental.returnTime') + ' · Europe/Riga'"
-      type="time"
       variant="outlined"
     />
     <v-alert
@@ -75,25 +74,27 @@
       <div v-if="vehicle.daily_pricing_type === '24h'">24 {{ t('rental.h') }} + 1 {{ t('rental.min') }} · {{ formatPrice(cents(vehicle.dienas_nomas_cena) * 2 / 100) }}</div>
       <small v-else>{{ formatPrice(cents(vehicle.dienas_nomas_cena) / 100) }} · {{ t('rental.fixedHint', { time: vehicle.daily_return_time }) }}</small>
     </div>
-    <v-text-field
+    <DateField
       v-model="blockedDay"
       append-inner-icon="mdi-plus-circle-outline"
       density="compact"
       hide-details
       :label="t('rental.block')"
-      type="date"
       variant="outlined"
       @click:append-inner="addDate"
       @keydown.enter.prevent="addDate"
     />
     <div v-if="vehicle.blocked_dates?.length" class="d-flex flex-wrap ga-1">
-      <v-chip v-for="(date, i) in vehicle.blocked_dates" :key="date" closable @click:close="vehicle.blocked_dates.splice(i, 1)">{{ date }}</v-chip>
+      <v-chip v-for="(date, i) in vehicle.blocked_dates" :key="date" closable @click:close="vehicle.blocked_dates.splice(i, 1)">{{ formatDate(date) }}</v-chip>
     </div>
   </section>
 </template>
 <script setup>
   import { computed, ref } from 'vue'
   import { useLocale } from '@/stores/locale'
+  import { formatDate } from '@/utils/calendar'
+  import DateField from './DateField.vue'
+  import TimeField from './TimeField.vue'
   import { cents, priceExamples, pricingError } from '@/utils/rentalPricing'
 
   const vehicle = defineModel({ type: Object, required: true })
