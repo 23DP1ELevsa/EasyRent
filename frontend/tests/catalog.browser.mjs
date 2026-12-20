@@ -1,5 +1,6 @@
 // UI regression checks with isolated API fixtures; no requests reach a real backend.
 // Set CATALOG_FAVORITES=1 to run only the favorites scenario.
+// Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -113,6 +114,8 @@ let sequence = 0
 const pending = new Map()
 const failures = []
 const writes = []
+let bookingLists = 0
+let failBookings = false
 const photoReads = []
 const spentCaptchaTokens = new Set()
 let rejectContactOnce = false
@@ -216,6 +219,7 @@ function catalogResponse (method) {
 }
 
 function bookingFixture (pathname, request) {
+  if (failBookings && request.method === 'GET') return { result: {}, responseCode: 503 }
   if (takenDay && pathname === '/api/rezervacijas' && request.method === 'POST') {
     return { result: { message: 'Conflict' }, responseCode: 409 }
   }
@@ -228,6 +232,7 @@ function bookingResponse (pathname, { method, postData }) {
     return { ...latestBooking, server_time: new Date().toISOString() }
   }
   if (method === 'GET') {
+    bookingLists++
     const reservations = [{
       rezervacija_id: 1, apmaksas_statuss: 'apmaksata', kopa_summa: '99.98', invoice_available: true,
       sakuma_laiks: '2025-10-01T10:00:00Z', beigu_laiks: '2025-10-03T10:00:00Z',
@@ -237,6 +242,12 @@ function bookingResponse (pathname, { method, postData }) {
       transportlidzeklis: { marka: 'Audi', modelis: 'A4', sniedzejs: { persona_deleted: true, persona: null } },
       klients: { persona_deleted: true, persona: null },
     }]
+    if (process.env.CATALOG_PROFILE === '1') {
+      Object.assign(reservations[0].maksajumi[0], {
+        payment_method: 'google_pay', is_test: true, refund_status: 'partial',
+        refunds: [{ status: 'succeeded', amount_cents: 500, refunded_at: '2025-09-10T12:05:00Z' }],
+      })
+    }
     if (showPickupReservations) {
       const upcoming = {
         transportlidzeklis: vehicles[0],
@@ -481,6 +492,9 @@ socket.addEventListener('message', async event => {
           signIn.persona = null
           responseCode = 204
         }
+      } else if (url.pathname === '/api/rezervacijas/1/invoice') {
+        responseHeaders[0].value = 'text/html'
+        responseBody = Buffer.from('<title>EasyRent #1</title>').toString('base64')
       } else if (/^\/api\/rezervacijas(?:\/|$)/.test(url.pathname)) {
         ;({ result, responseCode } = bookingFixture(url.pathname, request))
       } else if (url.pathname === '/api/profile/99') {
@@ -760,7 +774,10 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  if (process.env.CATALOG_CALENDAR === '1') {
+  if (process.env.CATALOG_PROFILE === '1') {
+    await checkDashboard()
+    assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_CALENDAR === '1') {
     await checkCalendar()
     assert.deepEqual(failures, [])
   } else if (process.env.CATALOG_FAVORITES === '1') {
@@ -773,6 +790,134 @@ try {
   socket.close()
   await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {})
   if (browser) browser.kill()
+}
+
+async function checkDashboard () {
+  const screens = [[320, 568], [360, 800], [390, 844], [412, 915], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1920, 1080], [2560, 1440]]
+  savedVehicles.add(1)
+  showPickupReservations = true
+  for (const role of ['klients', providerRole]) {
+    const provider = role === providerRole
+    signIn.persona = signedInPersona(role, true)
+    if (provider) signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+    else signIn.persona.klients.lietotajvards = 'Anna'
+    await evaluate("localStorage.setItem('easy-rent-locale', 'ru')")
+    await send('Page.navigate', { url: base + '/profile?qa=' + role })
+    await waitFor('!!document.querySelector(".metrics")')
+    assert.equal(await evaluate('document.querySelectorAll(".metrics a").length'), provider ? 4 : 3)
+    assert.ok(!await evaluate('document.querySelector("[data-section=' + (provider ? 'favorites' : 'vehicles') + ']") !== null'))
+    const reads = bookingLists
+    await click('[data-section=personal]')
+    await click('[data-section=overview]')
+    await waitFor('!!document.querySelector(".metrics")')
+    assert.equal(bookingLists, reads)
+    if (!provider) {
+      assert.equal(await evaluate('document.querySelectorAll("[role=timer]").length'), 1)
+      const before = await evaluate('document.querySelector("[role=timer]").textContent')
+      await click('[data-section=favorites]')
+      await delay(1100)
+      await click('[data-section=overview]')
+      const after = await evaluate('document.querySelector("[role=timer]").textContent')
+      assert.ok(after < before)
+    }
+    await click('[data-section=reservations]')
+    await click('[data-tab=history]')
+    const downloadPath = path.join(artifacts, 'invoice-' + Date.now())
+    await mkdir(downloadPath, { recursive: true })
+    await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath })
+    await click('.reservation-card-history button:has(.mdi-download-outline)')
+    assert.match(await readFile(path.join(downloadPath, 'EasyRent-1.html'), 'utf8'), /EasyRent #1/)
+    await click('[data-tab=active]')
+    await click('[data-tab=pending]')
+    await waitFor('!!document.querySelector(".reservation-card-unpaid [role=timer]")')
+    await evaluate('history.back()')
+    await waitFor('document.querySelector("[data-tab=active]")?.ariaCurrent === "page"')
+    await evaluate('history.forward()')
+    await waitFor('!!document.querySelector(".reservation-card-unpaid [role=timer]")')
+    await evaluate('window.beforeReload = true')
+    await send('Page.reload')
+    await waitFor('!window.beforeReload && !!document.querySelector(".reservation-card-unpaid [role=timer]")')
+    assert.ok(await evaluate("location.search.includes('qa=')"))
+    const sections = provider
+      ? ['overview', 'vehicles', 'calendar', 'statistics', 'reservations', 'personal', 'security']
+      : ['overview', 'favorites', 'payments', 'reservations', 'personal', 'security']
+    for (const section of sections) {
+      await click('[data-section=' + section + ']')
+      await waitFor('!!document.querySelector("#account-title") && !document.querySelector(".account-main .v-skeleton-loader")')
+      if (section === 'vehicles') {
+        assert.equal(await evaluate('document.querySelectorAll(".fleet-grid article").length'), 6)
+        for (const [width, height] of [[1280, 720], [320, 568]]) {
+          await resize(width, height)
+          await click('.section-header button')
+          await waitFor('!!document.querySelector(".provider-panel")')
+          await noOverflow()
+          await screenshot('dashboard-add-' + width)
+          await key('Escape')
+          await click('.fleet-grid .rental-vehicle__actions button:last-child')
+          await waitFor('!!document.querySelector(".v-overlay--active .rental-dialog__card")')
+          const box = await bounds('.v-overlay--active .rental-dialog__card')
+          assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 10)
+          assert.ok(await evaluate('document.querySelector(".v-overlay--active .rental-dialog__card").scrollWidth <= innerWidth'))
+          await screenshot('dashboard-edit-' + width)
+          await key('Escape')
+        }
+      }
+      if (section === 'statistics') assert.match(await evaluate('document.querySelector(".account-panel").innerText'), /99[.,]98/)
+      if (section === 'payments') assert.match(await evaluate('document.querySelector(".history").innerText'), /Google Pay[\s\S]*5[.,]00/)
+      if (section === 'calendar') {
+        await click('.calendar-choice')
+        await waitFor('!!document.querySelector(".vehicle-calendar .tools")')
+        await key('Escape')
+      }
+      if (section === 'personal' && !provider) {
+        await input('.profile-details input', 'Anna Maria')
+        await evaluate("window.confirm = () => false")
+        await click('[data-section=overview]')
+        assert.equal(await evaluate('document.querySelector(".profile-details input").value'), 'Anna Maria')
+        await click('.profile-details button[type=submit]')
+        await waitFor('document.querySelector(".profile-name").textContent.includes("Anna Maria")')
+        assert.equal(signIn.lastProfile.vards, 'Anna Maria')
+      }
+      if (section === 'security') {
+        await input('.account-main input[autocomplete=new-password]', 'NewTest123!')
+        await click('.account-main button[type=submit]')
+        assert.deepEqual(signIn.lastProfile, { password: 'NewTest123!' })
+        assert.ok(await evaluate('!document.querySelector(".account-main .v-input--error")'))
+      }
+      await evaluate("window.scrollTo({top:0, behavior:'instant'})")
+      for (const [width, height] of screens) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 })
+        await delay(110)
+        const theme = width < 768 ? 'dark' : 'light'
+        if (await evaluate('document.documentElement.dataset.theme') !== theme) {
+          await changeSetting('[data-mode="' + theme + '"]')
+        }
+        await noOverflow()
+        if (width < 768 && section === 'overview') {
+          assert.ok(await evaluate('document.querySelector(".account-side nav").getBoundingClientRect().top >= document.querySelector(".account-main").getBoundingClientRect().bottom'))
+        }
+        if (width === 390 || width === 1280) await screenshot('dashboard-' + role + '-' + section + '-' + width)
+      }
+      console.log('PASS', role, section, '10 screen sizes')
+    }
+    if (provider) {
+      transportFixture = 'error'
+      await send('Page.navigate', { url: base + '/profile?section=favorites' })
+      await waitFor('!!document.querySelector(".account-main .v-alert")')
+      assert.ok(await evaluate('!document.querySelector(".favorites, .metrics")'))
+      transportFixture = null
+      await click('.account-main .v-alert button')
+      await waitFor('!!document.querySelector(".metrics")')
+    } else {
+      failBookings = true
+      await send('Page.navigate', { url: base + '/profile?section=statistics' })
+      await waitFor('!!document.querySelector(".account-main .v-alert")')
+      assert.ok(await evaluate('!document.querySelector(".metrics, .fleet-grid")'))
+      failBookings = false
+      await click('.account-main .v-alert button')
+      await waitFor('!!document.querySelector(".metrics")')
+    }
+  }
 }
 
 function calendarFixture (url) {
@@ -1728,27 +1873,39 @@ async function checkCatalog () {
   await resize(360, 800)
   signIn.persona = signedInPersona(providerRole, true)
   deletion.blockers = 2
-  await send('Page.navigate', { url: `${base}/profile` })
+  await send('Page.navigate', { url: `${base}/profile?section=security` })
   await waitFor(`document.querySelector('${deletionSection}')?.textContent.includes('rezervāciju skaits: 2')`)
   assert.ok(await evaluate(`document.querySelector('${deletionSection} button').disabled`))
   assert.ok(await evaluate(`document.querySelector('${deletionSection} a').hash === '#profile-reservations'`))
+  await click(`${deletionSection} a`)
+  await click('[data-tab=history]')
   await waitFor('document.querySelector(".reservation-card-history")?.textContent.includes("Dzēsts lietotājs")')
 
   signIn.persona = signedInPersona('klients', true)
   deletion.blockers = 0
   showPickupReservations = true
-  await send('Page.navigate', { url: `${base}/profile?qa=client` })
-  await waitFor('document.querySelector(".reservation-card-history")?.textContent.includes("Dzēsts pakalpojumu sniedzējs")')
+  await send('Page.navigate', { url: `${base}/profile?qa=client&section=reservations` })
+  await waitFor('!!document.querySelector("#profile-reservations .reservation-card")')
   assert.equal(await evaluate(`document.querySelectorAll('#profile-reservations ${navigationTrigger}').length`), 1)
-  assert.ok(await evaluate(`!document.querySelector('.profile-details ${navigationTrigger}, .reservation-card-unpaid ${navigationTrigger}')`))
   await click(`#profile-reservations ${navigationTrigger}`)
   assert.equal(await evaluate(`new URL(document.querySelector('${navigationMenu} a[href*="waze.com"]').href).searchParams.get('q')`), fullPickupAddress)
   await key('Escape')
+  await click('[data-tab=pending]')
+  assert.ok(await evaluate(`!!document.querySelector('.reservation-card-unpaid') && !document.querySelector('.reservation-card-unpaid ${navigationTrigger}')`))
+  await click('[data-tab=history]')
+  await waitFor('document.querySelector(".reservation-card-history")?.textContent.includes("Dzēsts pakalpojumu sniedzējs")')
   showPickupReservations = false
   console.log('PASS: pickup navigation in the map sidebar, selected supplier, marker popup, vehicle catalog, company and paid reservations. Verified clipboard, external navigation, LV/RU/EN, light/dark and the mobile bottom sheet.')
   const history = await evaluate('document.querySelector(".reservation-card-history").textContent')
   assert.match(history, /Volkswagen Golf/)
-  assert.match(await evaluate('document.querySelector("#payments-title").parentElement.innerText'), /Agrāks maksājums/)
+  await changeLanguage('en')
+  assert.match(await evaluate('document.querySelector(".reservation-card-history").textContent'), /Deleted provider/)
+  await changeLanguage('lv')
+  await click('.back')
+  await click('[data-section=payments]')
+  assert.match(await evaluate('document.querySelector(".history").innerText'), /Agrāks maksājums/)
+  await click('.back')
+  await click('[data-section=security]')
   await input('.profile-content input[autocomplete=new-password]', 'NewTest123!')
   await checkPasswordToggles('.profile-content')
   await input('.profile-content input[autocomplete=new-password]', '')
@@ -1758,7 +1915,6 @@ async function checkCatalog () {
   assert.ok(await evaluate(`document.querySelector('${deleteSubmit}').disabled`))
   await changeLanguage('en')
   assert.match(await evaluate(`document.querySelector('${deletionDialog}').textContent`), /Enter DELETE/)
-  assert.match(await evaluate('document.querySelector(".reservation-card-history").textContent'), /Deleted provider/)
   await changeLanguage('lv')
   await input(`${deletionDialog} input:not([type=password])`, 'DZĒST')
   await input(`${deletionDialog} input[type=password]`, 'Current123!')
@@ -1781,14 +1937,14 @@ async function checkCatalog () {
   deletion.google = true
   signIn.persona = signedInPersona('klients', true)
   await changeLanguage('ru')
-  await send('Page.navigate', { url: `${base}/profile?qa=google-deletion` })
+  await send('Page.navigate', { url: `${base}/profile?qa=google-deletion&section=security` })
   await waitFor(`!!document.querySelector('${deletionSection} button')`)
   assert.match(await evaluate(`document.querySelector('${deletionSection}').textContent`), /Удаление аккаунта/)
   await click(`${deletionSection} button`)
   await waitFor(`!!document.querySelector('${deleteSubmit}')`)
   assert.ok(await evaluate(`!document.querySelector('${deletionDialog} input[type=password]')`))
   await click(`${deletionDialog} .v-card-text button`)
-  await waitFor(`!location.search && document.querySelector('${deletionDialog}')?.textContent.includes('Личность подтверждена через Google')`)
+  await waitFor(`location.search === '?section=security' && document.querySelector('${deletionDialog}')?.textContent.includes('Личность подтверждена через Google')`)
   await input(`${deletionDialog} input`, 'УДАЛИТЬ')
   await click(deleteSubmit)
   await waitFor('location.pathname === "/" && localStorage.length === 0 && document.body.innerText.includes("Ваш аккаунт успешно удалён.")')

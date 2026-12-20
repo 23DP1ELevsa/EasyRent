@@ -31,15 +31,16 @@
   import { useRoute, useRouter } from 'vue-router'
   import { AUTH_ROUTE, PROFILE_ROUTE } from '@/router/paths'
   import { instant } from '@/utils/calendar'
+  import { paymentIdFromQuery } from '@/utils/paymentTime'
   import BookingDialog from './BookingDialog.vue'
   import PaymentDialog from './PaymentDialog.vue'
   import VehicleCalendar from './VehicleCalendar.vue'
 
-  const props = defineProps({ guest: Boolean })
+  const props = defineProps({ guest: Boolean, owner: Boolean })
   const emit = defineEmits(['finished', 'changed'])
   const route = useRoute()
   const router = useRouter()
-  const paymentId = computed(() => /^\d+$/.test(route.query.payment) ? Number(route.query.payment) : null)
+  const paymentId = computed(() => props.owner ? null : paymentIdFromQuery(route.query.payment))
   const vehicle = ref(null)
   const cancelFirst = ref(false)
 

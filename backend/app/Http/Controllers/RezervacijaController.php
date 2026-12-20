@@ -84,7 +84,7 @@ class RezervacijaController extends Controller
             ? $q->select('maksajums_id', 'rezervacija_id', 'summa', 'currency', 'payment_method', 'is_test',
                 'statuss', 'stripe_status', 'paid_at', 'created_at', 'refund_status')
                 ->with('refunds:maksajums_id,amount_cents,status,requested_at,refunded_at')
-            : $q->select('rezervacija_id', 'is_test')]);
+            : $q->select('rezervacija_id', 'is_test', 'statuss', 'summa')]);
 
         $reservations = $query->get()->each(function (Rezervacija $reservation) {
             $reservation->append('reservation_status');
@@ -101,18 +101,21 @@ class RezervacijaController extends Controller
             $reservation->transportlidzeklis?->makeHidden('adrese');
         });
 
-        if ($persona->loma === 'klients') {
-            $paid = $reservations->where('apmaksas_statuss', 'apmaksata');
-            if ($paid->isNotEmpty()) {
-                $publicVehicles = Transportlidzeklis::listed()->with('sniedzejs')
-                    ->whereKey($paid->pluck('transportlidzeklis_id')->unique()->all())->get()->keyBy('transportlidzeklis_id');
-
-                foreach ($paid as $reservation) {
-                    $location = $publicVehicles->get($reservation->transportlidzeklis_id)?->sniedzejs?->publicPickupLocation();
-                    if ($location && $location['address'] !== '') {
-                        $reservation->setAttribute('pickup_location', $location);
-                    }
-                }
+        // Only expose images that are still public, including for historical bookings.
+        $publicVehicles = Transportlidzeklis::listed()->withPhotoSummary()
+            ->when($persona->loma === 'klients', fn ($query) => $query->with('sniedzejs'))
+            ->whereKey($reservations->pluck('transportlidzeklis_id')->unique()->all())->get()->keyBy('transportlidzeklis_id');
+        foreach ($reservations as $reservation) {
+            $vehicle = $publicVehicles->get($reservation->transportlidzeklis_id);
+            if ($vehicle && $vehicle->statuss !== 'neaktivs') {
+                $reservation->transportlidzeklis?->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
+            }
+            if ($persona->loma !== 'klients' || $reservation->apmaksas_statuss !== 'apmaksata') {
+                continue;
+            }
+            $location = $vehicle?->sniedzejs?->publicPickupLocation();
+            if ($location && $location['address'] !== '') {
+                $reservation->setAttribute('pickup_location', $location);
             }
         }
 

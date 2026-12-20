@@ -1,36 +1,39 @@
 <template>
-  <section aria-labelledby="payments-title" class="history">
-    <h3 id="payments-title">{{ t('payment.history') }}</h3>
-    <p v-if="items.length === 0">{{ t('payment.empty') }}</p>
+  <section aria-labelledby="account-title" class="history">
+    <p v-if="items.length === 0" class="surface account-panel text-center">{{ t('payment.empty') }}</p>
     <article v-for="{ payment, vehicle } in pageItems" :key="payment.maksajums_id">
       <div class="summary">
         <strong>#{{ payment.rezervacija_id }} · {{ vehicle }}</strong>
-        <strong>{{ formatPrice(payment.summa) }} {{ payment.currency.toUpperCase() }}</strong>
+        <p>{{ date(payment.paid_at || payment.created_at) }}</p>
       </div>
-      <p>{{ date(payment.paid_at || payment.created_at) }} · {{ method(payment) }}</p>
+      <p>{{ method(payment) }}</p>
       <p>
         {{ status(payment) }}
-        <span v-if="payment.is_test"> · {{ t('payment.testMode') }}</span>
+        <span v-if="payment.is_test">{{ t('payment.testMode') }}</span>
       </p>
-      <p v-if="payment.refund_status">{{ t('payment.refund') }} · {{ refundStatus(payment.refund_status) }}</p>
-      <p v-for="(refund, index) in payment.refunds" :key="index">
-        {{ date(refund.refunded_at || refund.requested_at) }} · {{ formatPrice(refund.amount_cents / 100) }} · {{ refundStatus(refund.status) }}
-      </p>
+      <strong class="amount">{{ formatPrice(payment.summa) }}</strong>
+      <div v-if="payment.refund_status || payment.refunds?.length" class="refund">
+        <strong>{{ payment.refund_status === 'partial' ? t('payment.partial') : t('payment.refund') }}</strong>
+        <span v-if="payment.refund_status && payment.refund_status !== 'partial'">{{ refundStatus(payment.refund_status) }}</span>
+        <p v-for="(refund, index) in payment.refunds" :key="index">
+          {{ date(refund.refunded_at || refund.requested_at) }} · {{ formatPrice(refund.amount_cents / 100) }} · {{ refundStatus(refund.status) }}
+        </p>
+      </div>
     </article>
     <v-pagination
       v-if="pages > 1"
       v-model="page"
       density="comfortable"
       :length="pages"
-      :total-visible="5"
+      :total-visible="3"
     />
   </section>
 </template>
 
 <script setup>
-  import { computed, ref } from 'vue'
-  import { formatDateTime as date } from '@/utils/calendar'
+  import { computed, ref, watch } from 'vue'
   import { useLocale } from '@/stores/locale'
+  import { formatDateTime as date } from '@/utils/calendar'
 
   const props = defineProps({ bookings: { type: Array, required: true } })
   const { t, formatPrice } = useLocale()
@@ -39,11 +42,20 @@
     return (booking.maksajumi || []).map(payment => ({
       payment, vehicle: [vehicle?.marka, vehicle?.modelis].filter(Boolean).join(' '),
     }))
-  }))
+  // eslint-disable-next-line unicorn/no-array-sort -- flatMap creates a new list, including on older mobile browsers
+  }).sort((a, b) => Date.parse(b.payment.paid_at || b.payment.created_at) - Date.parse(a.payment.paid_at || a.payment.created_at)))
   const page = ref(1)
   const pages = computed(() => Math.ceil(items.value.length / 5))
   const pageItems = computed(() => items.value.slice((page.value - 1) * 5, page.value * 5))
-  const method = payment => payment.payment_method === 'unknown' ? '—' : t('payment.' + payment.payment_method)
+  watch(pages, n => {
+    page.value = Math.max(1, Math.min(n, page.value))
+  })
+  function method (payment) {
+    if (payment.payment_method === 'card' && payment.card_brand && /^\d{4}$/.test(payment.card_last4)) {
+      return payment.card_brand + ' •••• ' + payment.card_last4
+    }
+    return ['card', 'google_pay', 'legacy'].includes(payment.payment_method) ? t('payment.' + payment.payment_method) : '—'
+  }
 
   function status (payment) {
     if (payment.stripe_status === 'canceled') return t('payment.canceled')
@@ -59,8 +71,14 @@
 </script>
 
 <style scoped>
-.history { margin-top: 24px; display: grid; gap: 12px; }
-article { border-top: 1px solid var(--er-stroke); padding-top: 12px; overflow-wrap: anywhere; }
-.summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
-p { font-size: .88rem; color: var(--er-text-muted); margin-top: 4px; }
+.history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+article { display: grid; grid-template-columns: 2fr 1.15fr 1.25fr auto; align-items: center; gap: 16px; padding: 18px; border: 1px solid var(--er-stroke); border-radius: 16px; background: var(--er-surface); }
+.refund { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--er-stroke); }
+p { font-size: .9rem; color: var(--er-text-muted); }
+span { display: block; font-weight: 750; color: var(--er-primary-strong); }
+.amount { font-size: 1.1rem; }
+@media (max-width: 700px) {
+  article { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .summary { border-bottom: 1px solid var(--er-stroke); padding-bottom: 10px; margin-bottom: 4px; }
+}
 </style>

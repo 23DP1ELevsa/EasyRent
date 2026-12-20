@@ -1,3 +1,8 @@
+export function paymentIdFromQuery (value) {
+  const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : 0
+  return id > 0 && Number.isSafeInteger(id) ? id : null
+}
+
 // Anchor the server deadline to a monotonic clock, independent of device time.
 export function paymentDeadline (booking, received = performance.now()) {
   const ms = Date.parse(booking.expires_at || booking.sakuma_laiks) - Date.parse(booking.server_time)

@@ -119,7 +119,10 @@
     </v-navigation-drawer>
 
     <RouterView v-if="administration" />
-    <v-main v-else class="app-main"><RouterView /><AppFooter v-if="!profileLocked && route.path !== MAP_ROUTE" /></v-main>
+    <v-main v-else class="app-main">
+      <RouterView :key="route.path === PROFILE_ROUTE ? user?.persona_id : undefined" />
+      <AppFooter v-if="!profileLocked && route.path !== MAP_ROUTE" />
+    </v-main>
 
     <v-snackbar
       v-model="notificationVisible"
@@ -292,6 +295,7 @@
   }
 
   async function logout () {
+    if (!window.dispatchEvent(new Event('before-logout', { cancelable: true }))) return
     if (!await logoutRequest()) {
       notifyError(t('common.logoutError'))
       return

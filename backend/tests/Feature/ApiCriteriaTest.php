@@ -7,6 +7,7 @@ use App\Models\Klients;
 use App\Models\Maksajums;
 use App\Models\PakalpojumuSniedzejs;
 use App\Models\Persona;
+use App\Models\TransportlidzeklaFoto;
 use App\Models\TransportliedzieklsVeids;
 use App\Models\Transportlidzeklis;
 use Carbon\Carbon;
@@ -159,6 +160,7 @@ class ApiCriteriaTest extends TestCase
         $vehicle = $this->createVehicle($provider->pakalpojumuSniedzejs, $this->createVehicleType(), [
             'adrese' => 'Brīvības iela 10-42, Rīga',
         ]);
+        $photo = $vehicle->photos()->create(TransportlidzeklaFoto::attributesFromUpload(VehicleImages::file()));
 
         $catalog = $this->getJson('/api/transport')->assertOk()
             ->assertJsonPath('0.pickup_location.address', 'Brīvības iela 10')
@@ -182,18 +184,25 @@ class ApiCriteriaTest extends TestCase
             'beigu_laiks' => now()->addDays(2)->toISOString(),
         ]))->assertCreated()->assertJsonMissingPath('transportlidzeklis.adrese')
             ->assertJsonMissingPath('transportlidzeklis.sniedzejs.dzivokla_numurs');
-        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location');
+        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location')
+            ->assertJsonPath('0.transportlidzeklis.primary_photo_url', $photo->publicUrl());
 
         $this->postJson('/api/rezervacijas/'.$booking->json('rezervacija_id').'/payment-intent')->assertOk();
         $this->getJson('/api/rezervacijas')->assertOk()->assertJsonPath('0.pickup_location', $location)
             ->assertJsonMissingPath('0.transportlidzeklis.adrese');
 
         Sanctum::actingAs($provider);
-        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location');
+        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location')
+            ->assertJsonPath('0.transportlidzeklis.primary_photo_url', $photo->publicUrl())
+            ->assertJsonPath('0.maksajumi.0.is_test', true)
+            ->assertJsonPath('0.maksajumi.0.statuss', 'apstiprinats')
+            ->assertJsonPath('0.maksajumi.0.summa', $booking->json('kopa_summa'))
+            ->assertJsonMissingPath('0.maksajumi.0.tranzakcijas_numurs');
 
         $vehicle->forceFill(['moderation_hidden_at' => now()])->save();
         Sanctum::actingAs($client);
-        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location');
+        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonMissingPath('0.pickup_location')
+            ->assertJsonMissingPath('0.transportlidzeklis.primary_photo_url');
     }
 
     public function test_provider_can_create_transport_but_client_cannot(): void

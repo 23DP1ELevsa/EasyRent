@@ -251,7 +251,7 @@
                   :vehicle="vehicle"
                   @calendar="openCalendar(vehicle)"
                   @details="detailVehicle = vehicle"
-                  @edit="openEditVehicle(vehicle)"
+                  @edit="manager.openEditVehicle(vehicle)"
                   @reserve="openReservation(vehicle)"
                   @reviews="openReviews(vehicle)"
                   @select-provider="selectPoint(vehicleProviders.get(vehicle.transportlidzeklis_id)?.id, { focusResults: true })"
@@ -306,84 +306,18 @@
         </v-btn>
       </template>
     </RentalDialog>
-    <RentalDialog
-      v-if="isProvider"
+    <VehicleManager
+      v-if="isProvider && providerId"
+      ref="manager"
+      v-model="providerDialog"
+      :dialog-viewport-style="dialogViewportStyle"
       :is-mobile="isMobile"
-      :model-value="providerDialog"
+      :provider-id="providerId"
       return-focus=".toolbar-add"
-      :style="dialogViewportStyle"
-      :title="copy.addVehicle"
-      width="680"
-      @update:model-value="closeProvider"
-    >
-      <div class="provider-panel">
-        <v-form @submit.prevent="submitVehicle">
-          <v-select
-            v-model="newVehicle.veids_id"
-            density="compact"
-            item-title="title"
-            item-value="value"
-            :items="typeOptions"
-            :label="copy.vehicleFields.type"
-            variant="outlined"
-          />
-          <v-text-field v-model="newVehicle.marka" density="compact" :label="copy.vehicleFields.brand" variant="outlined" />
-          <v-text-field v-model="newVehicle.modelis" density="compact" :label="copy.vehicleFields.model" variant="outlined" />
-          <DrivingLicenceSelect v-model="newVehicle.vaditaja_apliecibas_kategorija" />
-          <v-select
-            v-model="newVehicle.atrumkarba"
-            density="compact"
-            :items="gearboxOptions"
-            :label="copy.vehicleFields.gearbox"
-            variant="outlined"
-          />
-          <v-select
-            v-model="newVehicle.degvielas_veids"
-            density="compact"
-            :items="fuelOptions"
-            :label="copy.vehicleFields.fuel"
-            variant="outlined"
-          />
-
-          <RentalPricingFields v-model="newVehicle" />
-          <v-select
-            v-model="newVehicle.statuss"
-            density="compact"
-            :items="statusOptions"
-            :label="copy.vehicleFields.status"
-            variant="outlined"
-          />
-          <v-text-field
-            v-model="newVehicle.registracijas_numurs"
-            density="compact"
-            :label="copy.vehicleFields.registrationNumber"
-            variant="outlined"
-          />
-          <section class="provider-photos mb-3">
-            <h3 class="text-subtitle-2 font-weight-bold">{{ t('vehiclePhotos.title') }}</h3>
-            <p class="text-caption text-medium-emphasis mb-2">{{ t('vehiclePhotos.hint') }}</p>
-            <VehiclePhotoPicker
-              v-model="newPhotos"
-              v-model:primary="newPrimaryPhoto"
-              v-model:processing="processingNewPhotos"
-              :disabled="providerLoading"
-              select-primary
-            />
-          </section>
-          <v-btn
-            block
-            class="mt-2"
-            color="primary"
-            :disabled="newPhotos.length === 0 || processingNewPhotos || !!pricingError(newVehicle) || !newVehicle.vaditaja_apliecibas_kategorija"
-            :loading="providerLoading"
-            rounded="pill"
-            type="submit"
-          >
-            {{ copy.save }}
-          </v-btn>
-        </v-form>
-      </div>
-    </RentalDialog>
+      :transport-items="transportItems"
+      :type-options="typeOptions"
+      @changed="loadTransport"
+    />
 
     <RentalDialog
       :is-mobile="isMobile"
@@ -403,7 +337,7 @@
           :vehicle="detailVehicle"
           @calendar="openCalendar(detailVehicle)"
           @details="detailVehicle = null"
-          @edit="openEditVehicle(detailVehicle); detailVehicle = null"
+          @edit="manager.openEditVehicle(detailVehicle); detailVehicle = null"
           @reserve="openReservation(detailVehicle); detailVehicle = null"
           @reviews="openReviews(detailVehicle); detailVehicle = null"
           @select-provider="selectPoint(vehicleProviders.get(detailVehicle.transportlidzeklis_id)?.id); detailVehicle = null"
@@ -427,96 +361,6 @@
     </RentalDialog>
 
     <BookingFlow ref="bookingFlow" :guest="!user" @changed="loadTransport({ quiet: true })" @finished="updateAvailability(transportItems, $event)" />
-
-    <v-dialog max-width="520" :model-value="editDialog" @update:model-value="closeEdit">
-      <v-card class="rental-dialog__card">
-        <v-card-title class="font-weight-bold">{{ copy.editVehicleTitle }}</v-card-title>
-        <v-divider />
-        <v-card-text class="pa-4">
-          <v-alert
-            v-if="editNotice"
-            class="mb-3"
-            density="compact"
-            type="info"
-            variant="tonal"
-          >{{ editNotice }}</v-alert>
-          <v-select
-            v-model="editVehicle.veids_id"
-            density="compact"
-            item-title="title"
-            item-value="value"
-            :items="typeOptions"
-            :label="copy.vehicleFields.type"
-            variant="outlined"
-          />
-          <v-text-field v-model="editVehicle.marka" density="compact" :label="copy.vehicleFields.brand" variant="outlined" />
-          <v-text-field v-model="editVehicle.modelis" density="compact" :label="copy.vehicleFields.model" variant="outlined" />
-          <DrivingLicenceSelect v-model="editVehicle.vaditaja_apliecibas_kategorija" />
-          <v-select
-            v-model="editVehicle.atrumkarba"
-            density="compact"
-            :items="gearboxOptions"
-            :label="copy.vehicleFields.gearbox"
-            variant="outlined"
-          />
-          <v-select
-            v-model="editVehicle.degvielas_veids"
-            density="compact"
-            :items="fuelOptions"
-            :label="copy.vehicleFields.fuel"
-            variant="outlined"
-          />
-
-          <RentalPricingFields v-model="editVehicle" />
-          <v-select
-            v-model="editVehicle.statuss"
-            density="compact"
-            :items="statusOptions"
-            :label="copy.vehicleFields.status"
-            variant="outlined"
-          />
-          <v-text-field
-            v-model="editVehicle.registracijas_numurs"
-            density="compact"
-            :label="copy.vehicleFields.registrationNumber"
-            variant="outlined"
-          />
-          <VehiclePhotos v-if="editDialog && editVehicle.transportlidzeklis_id" :key="editVehicle.transportlidzeklis_id" :vehicle-id="editVehicle.transportlidzeklis_id" @changed="loadTransport({ quiet: true })" />
-        </v-card-text>
-        <v-card-actions class="px-4 pb-4">
-          <v-btn
-            color="error"
-            :disabled="editLoading"
-            :loading="deleteVehicleLoading"
-            variant="tonal"
-            @click="deleteVehicle"
-          >
-            {{ copy.delete }}
-          </v-btn>
-          <v-spacer />
-          <v-btn variant="text" @click="closeEdit">{{ copy.cancel }}</v-btn>
-          <v-btn color="primary" :disabled="deleteVehicleLoading || !!pricingError(editVehicle)" :loading="editLoading" @click="saveVehicle">{{ copy.save }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-dialog v-model="deleteVehicleDialog" max-width="420" persistent>
-      <v-card class="rental-dialog__card">
-        <v-card-title class="font-weight-bold">{{ copy.deleteVehicleTitle }}</v-card-title>
-        <v-divider />
-        <v-card-text class="pa-4">
-          <div class="text-body-2">{{ copy.deleteVehicleConfirm }}</div>
-          <div v-if="editVehicle?.marka || editVehicle?.modelis" class="text-caption opacity-70 mt-2">
-            {{ editVehicle.marka }} {{ editVehicle.modelis }}
-          </div>
-        </v-card-text>
-        <v-card-actions class="px-4 pb-4">
-          <v-spacer />
-          <v-btn :disabled="deleteVehicleLoading" variant="text" @click="cancelDeleteVehicle">{{ copy.cancel }}</v-btn>
-          <v-btn color="error" :loading="deleteVehicleLoading" @click="confirmDeleteVehicle">{{ copy.delete }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
 
     <v-dialog max-width="760" :model-value="reviewDialog" @update:model-value="closeReview">
       <v-card class="rental-dialog__card">
@@ -631,31 +475,28 @@
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
   import DiscardChanges from '@/components/DiscardChanges.vue'
-  import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
   import MapViewSwitch from '@/components/MapViewSwitch.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
   import RentalFilterGroups from '@/components/RentalFilterGroups.vue'
   import RentalPointList from '@/components/RentalPointList.vue'
-  import RentalPricingFields from '@/components/RentalPricingFields.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
   import ReportButton from '@/components/ReportButton.vue'
-  import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
-  import VehiclePhotos from '@/components/VehiclePhotos.vue'
+  import VehicleManager from '@/components/VehicleManager.vue'
   import { AUTH_ROUTE, buildCompanyRoute } from '@/router/paths'
   import { apiFetch, syncCurrentUser } from '@/services/auth'
   import { useLoadingState } from '@/stores/loading'
-  import { formatDate as formatReviewDate } from '@/utils/calendar'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { formatPublicAddress, toValidCoordinate } from '@/utils/addressNavigation'
+  import { formatDate as formatReviewDate } from '@/utils/calendar'
   import { activeRentalFilters, countActiveRentalFilters, createRentalFilters, filterRentalPoints, hasValidPriceRange, pointsInMapBounds, sortRentalVehicles } from '@/utils/rentalFilters'
-  import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
+  import { isVehicleAvailable, updateAvailability } from '@/utils/rentalPricing'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import 'leaflet/dist/leaflet.css'
 
   const router = useRouter()
   const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
-  const { buildVehicleDetails, attributeLabel, attributeOptions, typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
+  const { buildVehicleDetails, attributeLabel, typeLabel, licenceLabel } = useVehicleLabels()
   const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
   const copy = computed(() => t('map'))
   const intlLocale = computed(() => getIntlLocale())
@@ -720,16 +561,7 @@
 
   const bookingFlow = ref(null)
 
-  const providerLoading = ref(false)
-  const providerError = ref('')
-  const providerSuccess = ref('')
-  const editDialog = ref(false)
-  const editLoading = ref(false)
-  const editError = ref('')
-  const editVehicle = ref({})
-  const deleteVehicleLoading = ref(false)
-  const deleteVehicleDialog = ref(false)
-
+  const manager = ref(null)
   const reviewDialog = ref(false)
   const reviewLoading = ref(false)
   const reviewSaving = ref(false)
@@ -743,20 +575,7 @@
   })
 
   const snackbar = ref({ show: false, text: '', color: 'error' })
-  useLoadingState(isWorkspaceLoading, providerLoading, editLoading, deleteVehicleLoading, reviewLoading, reviewSaving)
-
-  watch(providerError, value => {
-    if (value) notifyError(value)
-  })
-
-  watch(providerSuccess, value => {
-    if (value) notifySuccess(value)
-  })
-
-  watch(editError, value => {
-    if (value) notifyError(value)
-  })
-
+  useLoadingState(isWorkspaceLoading, reviewLoading, reviewSaving)
   watch(reviewError, value => {
     if (value) notifyError(value)
   })
@@ -795,38 +614,8 @@
     },
   )
 
-  function blankVehicle () {
-    return {
-      veids_id: null,
-      vaditaja_apliecibas_kategorija: null,
-      marka: '',
-      modelis: '',
-      atrumkarba: '-',
-      degvielas_veids: '-',
-      registracijas_numurs: '',
-      ...pricingFields(),
-      statuss: 'pieejams',
-    }
-  }
-  const newVehicle = ref(blankVehicle())
-  const newPhotos = ref([])
-  const newPrimaryPhoto = ref(0)
-  const processingNewPhotos = ref(false)
   const discardChanges = ref(null)
-  let originalEdit
   let originalReview
-
-  function closeProvider () {
-    if (providerLoading.value || processingNewPhotos.value) return
-    if (newPhotos.value.length > 0 || JSON.stringify(newVehicle.value) !== JSON.stringify(blankVehicle())) {
-      discardChanges.value.request(() => {
-        newVehicle.value = blankVehicle()
-        newPhotos.value = []
-        newPrimaryPhoto.value = 0
-        providerDialog.value = false
-      })
-    } else providerDialog.value = false
-  }
 
   function closeForm (dialog, form, original, busy) {
     if (busy.value) return
@@ -840,22 +629,9 @@
     })
   }
 
-  function closeEdit () {
-    closeForm(editDialog, editVehicle, originalEdit, editLoading)
-  }
   function closeReview () {
     closeForm(reviewDialog, reviewForm, originalReview, reviewSaving)
   }
-
-  const originalVehicleStatus = ref(null)
-  const editNotice = computed(() => listingNotice({
-    ...editVehicle.value,
-    photos_count: transportItems.value.find(vehicle => vehicle.transportlidzeklis_id === editVehicle.value.transportlidzeklis_id)?.photos_count,
-  }))
-
-  const statusOptions = computed(() => attributeOptions(['pieejams', 'aiznemts', 'neaktivs']))
-  const gearboxOptions = computed(() => attributeOptions(['Automāts', 'Mehānika', '-']))
-  const fuelOptions = computed(() => attributeOptions(['Benzīns', 'Dīzelis', 'Elektro', '-']))
 
   const isClient = computed(() => user.value?.loma === 'klients')
   const isProvider = computed(() => user.value?.loma === 'pakalpojumu_sniedzejs')
@@ -1333,7 +1109,7 @@
   }
 
   function openCalendar (vehicle) {
-    const fleet = isProvider.value && isOwnVehicle(vehicle) ? transportItems.value.filter(isOwnVehicle) : []
+    const fleet = isProvider.value && isOwnVehicle(vehicle) ? transportItems.value.filter(item => isOwnVehicle(item)) : []
     bookingFlow.value.openCalendar(vehicle, fleet)
   }
 
@@ -1348,167 +1124,6 @@
       return
     }
     bookingFlow.value.open(vehicle)
-  }
-
-  function openEditVehicle (vehicle) {
-    editVehicle.value = {
-      transportlidzeklis_id: vehicle.transportlidzeklis_id,
-      veids_id: vehicle.veids_id,
-      vaditaja_apliecibas_kategorija: vehicle.vaditaja_apliecibas_kategorija ?? null,
-      marka: vehicle.marka,
-      modelis: vehicle.modelis,
-      atrumkarba: vehicle.atrumkarba || '-',
-      degvielas_veids: vehicle.degvielas_veids || '-',
-      ...pricingFields(vehicle),
-      statuss: vehicle.statuss,
-      registracijas_numurs: vehicle.registracijas_numurs,
-    }
-    originalEdit = JSON.stringify(editVehicle.value)
-    originalVehicleStatus.value = vehicle.statuss
-    editError.value = ''
-    editDialog.value = true
-  }
-
-  async function saveVehicle () {
-    if (pricingError(editVehicle.value)) {
-      editError.value = t(pricingError(editVehicle.value))
-      return
-    }
-    const category = editVehicle.value.vaditaja_apliecibas_kategorija
-    const unpublishing = editVehicle.value.statuss === 'neaktivs' && originalVehicleStatus.value !== 'neaktivs'
-    if (!category && !unpublishing) {
-      editError.value = t('vehicleLicence.required')
-      return
-    }
-    editLoading.value = true
-    editError.value = ''
-    try {
-      const response = await apiFetch(`/api/transport/${editVehicle.value.transportlidzeklis_id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          veids_id: editVehicle.value.veids_id,
-          vaditaja_apliecibas_kategorija: category || undefined,
-          marka: editVehicle.value.marka,
-          modelis: editVehicle.value.modelis,
-          atrumkarba: editVehicle.value.atrumkarba,
-          degvielas_veids: editVehicle.value.degvielas_veids,
-          ...pricingPayload(editVehicle.value),
-          statuss: editVehicle.value.statuss,
-          registracijas_numurs: editVehicle.value.registracijas_numurs,
-        }),
-      })
-      const result = await response.json()
-      if (!response.ok) {
-        editError.value = result?.message || copy.value.messages.saveFailed
-        return
-      }
-      editDialog.value = false
-      await loadTransport()
-    } catch {
-      editError.value = copy.value.messages.saveError
-    } finally {
-      editLoading.value = false
-    }
-  }
-
-  async function deleteVehicle () {
-    editDialog.value = false
-    nextTick().then(() => {
-      deleteVehicleDialog.value = true
-    })
-  }
-
-  function cancelDeleteVehicle () {
-    deleteVehicleDialog.value = false
-    nextTick().then(() => {
-      editDialog.value = true
-    })
-  }
-
-  async function confirmDeleteVehicle () {
-    if (!editVehicle.value.transportlidzeklis_id || !providerId.value) {
-      editError.value = copy.value.messages.providerMissing
-      return
-    }
-
-    deleteVehicleDialog.value = false
-    deleteVehicleLoading.value = true
-    editError.value = ''
-
-    try {
-      const response = await apiFetch(`/api/transport/${editVehicle.value.transportlidzeklis_id}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-      })
-
-      const result = await response.json()
-      if (!response.ok) {
-        editError.value = result?.message || copy.value.messages.deleteVehicleFailed
-        nextTick().then(() => {
-          editDialog.value = true
-        })
-        return
-      }
-
-      editDialog.value = false
-      snackbar.value = { show: true, text: result?.message || copy.value.messages.vehicleDeleted, color: 'success' }
-      await loadTransport()
-    } catch {
-      editError.value = copy.value.messages.deleteVehicleError
-      nextTick().then(() => {
-        editDialog.value = true
-      })
-    } finally {
-      deleteVehicleLoading.value = false
-    }
-  }
-
-  async function submitVehicle () {
-    if (pricingError(newVehicle.value)) {
-      providerError.value = t(pricingError(newVehicle.value))
-      return
-    }
-    if (providerLoading.value || processingNewPhotos.value || newPhotos.value.length === 0 || !newVehicle.value.vaditaja_apliecibas_kategorija) return
-    providerLoading.value = true
-    providerError.value = ''
-    providerSuccess.value = ''
-
-    if (!providerId.value) {
-      providerError.value = copy.value.messages.providerMissing
-      providerLoading.value = false
-      return
-    }
-
-    try {
-      const body = new FormData()
-      for (const [key, value] of Object.entries({ ...newVehicle.value, ...pricingPayload(newVehicle.value) })) {
-        if (key === 'blocked_dates') {
-          for (const date of value) body.append('blocked_dates[]', date)
-        } else body.append(key, value ?? '')
-      }
-      for (const file of newPhotos.value) body.append('photos[]', file)
-      body.append('primary_photo_index', newPrimaryPhoto.value)
-
-      const response = await apiFetch('/api/transport', { method: 'POST', body })
-
-      if (!response.ok) {
-        const result = await response.json().catch(() => null)
-        providerError.value = response.status < 500 && result?.message ? result.message : copy.value.messages.addVehicleFailed
-        return
-      }
-
-      providerDialog.value = false
-      providerSuccess.value = copy.value.messages.vehicleAdded
-      newVehicle.value = blankVehicle()
-      newPhotos.value = []
-      newPrimaryPhoto.value = 0
-      await loadTransport()
-    } catch {
-      providerError.value = copy.value.messages.addVehicleError
-    } finally {
-      providerLoading.value = false
-    }
   }
 
   // Datu ielāde no API.
@@ -2186,9 +1801,4 @@
  .rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 14px !important; }
 }
 
-.provider-panel :deep(.v-form) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
-.provider-panel :deep(.pricing), .provider-photos, .provider-panel :deep(.v-form > .v-btn) { grid-column: 1 / -1; }
-.provider-panel :deep(.v-form > .v-btn) { min-height: 44px; }
-.provider-panel :deep(.v-input) { min-width: 0; }
-@media (max-width: 699px) { .provider-panel :deep(.v-form) { grid-template-columns: minmax(0, 1fr); } }
 </style>

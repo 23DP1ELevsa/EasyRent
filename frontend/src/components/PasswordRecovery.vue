@@ -44,19 +44,19 @@
             <PasswordField
               v-model="password"
               autocomplete="new-password"
-              name="password"
               class="mb-2"
               :error-messages="fieldError('password')"
               :label="t('passwordRecovery.newPassword')"
+              name="password"
               @update:model-value="serverField = ''"
             />
             <PasswordField
               v-model="confirmation"
               autocomplete="new-password"
-              name="password_confirmation"
               class="mb-2"
               :error-messages="fieldError('confirmation')"
               :label="t('auth.fields.passwordConfirmation')"
+              name="password_confirmation"
               @update:model-value="serverField = ''"
             />
           </template>
@@ -96,6 +96,7 @@
   import { apiFetch, syncCurrentUser } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
   import { useLocale } from '@/stores/locale'
+  import { passwordError } from '@/utils/password'
 
   const props = defineProps({ reset: Boolean })
   const { enabled: captchaEnabled, token: captchaToken, widget: captcha, ready: captchaReady, post: postRecovery } = useTurnstile()
@@ -131,16 +132,10 @@
 
   const rules = computed(() => {
     const value = password.value
-    let passwordError = ''
-    if (!value) passwordError = 'auth.messages.passwordRequired'
-    else if ([...value].length < 8) passwordError = 'auth.messages.passwordMin'
-    else if (!/(\p{Ll}+.*\p{Lu})|(\p{Lu}+.*\p{Ll})/u.test(value)) passwordError = 'passwordRecovery.mixed'
-    else if (!/[\p{Z}\p{S}\p{P}]/u.test(value)) passwordError = 'auth.messages.passwordSpecial'
-    else if (new TextEncoder().encode(value).length > 72 || value.includes('\0')) passwordError = 'passwordRecovery.passwordLength'
 
     return {
       email: emailError(email.value),
-      password: props.reset ? passwordError : '',
+      password: props.reset ? passwordError(value) : '',
       confirmation: props.reset && confirmation.value !== value ? 'auth.messages.passwordMismatch' : '',
     }
   })

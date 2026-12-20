@@ -1,6 +1,5 @@
 <template>
-  <section aria-labelledby="favorites-heading" class="favorites">
-    <h2 id="favorites-heading" class="mb-5">{{ t('favorites.title') }} <span v-if="total !== null">({{ total }})</span></h2>
+  <section aria-labelledby="account-title" class="favorites">
     <v-alert v-if="error || favorites?.failed" type="error" variant="tonal">
       {{ t('favorites.error') }}
       <v-btn variant="text" @click="retry">{{ t('favorites.retry') }}</v-btn>
@@ -30,7 +29,7 @@
         v-model="page"
         class="mt-5"
         :length="pages"
-        :total-visible="5"
+        :total-visible="3"
       />
     </template>
     <RentalDialog
@@ -53,12 +52,13 @@
 </template>
 
 <script setup>
-  import { onUnmounted, ref, watch } from 'vue'
+  import { onActivated, onDeactivated, onUnmounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import { buildCompanyRoute, MAP_ROUTE } from '@/router/paths'
   import { apiFetch } from '@/services/auth'
   import { favorites, retryFavorites } from '@/stores/favorites'
   import { useLocale } from '@/stores/locale'
+  import { paymentIdFromQuery } from '@/utils/paymentTime'
   import { isVehicleAvailable } from '@/utils/rentalPricing'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
   import RentalDialog from './RentalDialog.vue'
@@ -108,14 +108,26 @@
     else attempts.value++
   }
 
+  let visible = true
+  let stale = false
+  onDeactivated(() => {
+    visible = false
+    selected.value = null
+  })
+  onActivated(() => {
+    visible = true
+    if (stale) attempts.value++
+  })
   watch([page, attempts, favorites, () => favorites.value?.ready, () => favorites.value?.revision, () => route.query.payment], async (_, previous, cleanup) => {
+    stale = !visible
+    if (stale) return
     selected.value = null
     const state = favorites.value
     loading.value = true
     error.value = false
     total.value = null
     vehicles.value = []
-    if (!state?.ready || route.query.payment) return
+    if (!state?.ready || paymentIdFromQuery(route.query.payment)) return
     const controller = new AbortController()
     const { signal } = controller
     cleanup(() => controller.abort())
@@ -145,7 +157,6 @@
 
 <style scoped>
 .favorites-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 20px; }
-.favorites h2 span { color: var(--er-text-muted); }
 .favorites .v-btn { max-width: 100%; height: auto; min-height: 44px; }
 .favorites :deep(.v-btn__content) { white-space: normal; }
 </style>
