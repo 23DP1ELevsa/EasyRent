@@ -1,5 +1,6 @@
 // UI regression checks with isolated API fixtures; no requests reach a real backend.
 // Set CATALOG_FAVORITES=1 to run only the favorites scenario.
+// Set CATALOG_IDENTITY=1 for identity verification and returning to interrupted forms.
 // Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
 // Set CATALOG_DISCOUNTS=1 for the discount editor, calendar and checkout.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
@@ -128,6 +129,7 @@ let calendarBlock
 let calendarNow
 let takenDay
 const documentsFromServiceWorker = new Map()
+let identitySession
 const signIn = { scenario: null, persona: null, pending: null, selectedRole: null, language: null, lastProfile: null }
 const deletion = { blockers: 0, conflict: false, google: false, confirmed: false, checks: 0 }
 const recovery = { requestLimit: false, invalidLink: false }
@@ -481,6 +483,25 @@ socket.addEventListener('message', async event => {
       } else if (url.pathname === '/oauth/google/deletion') {
         deletion.confirmed = true
         result = { authorization_url: '/profile?delete_google=ok' }
+      } else if (url.pathname.startsWith('/api/profile/identity')) {
+        const { method, action } = JSON.parse(request.postData || '{}')
+        if (method) {
+          identitySession = {
+            is_demo: true, method, status: 'pending', session_id: 'qa-session',
+            challenge: method === 'smart_id' ? '0123' : 'DEMO-1234ABCD',
+            server_time: new Date().toISOString(), expires_at: new Date(Date.now() + 120000).toISOString(),
+          }
+        } else if (action) {
+          identitySession = {
+            is_demo: true, method: identitySession.method,
+            ...(action === 'confirm' ? { status: 'verified', verified_at: new Date().toISOString() } : { status: 'failed', failure_reason: 'rejected' }),
+          }
+        }
+        result = identitySession || signIn.persona.identity
+        signIn.persona.identity = { is_demo: true, method: result.method, status: result.status, verified_at: result.verified_at }
+      } else if (url.pathname === '/api/rezervacijas' && request.method === 'POST' && signIn.persona?.identity?.status === 'unverified') {
+        result = { code: 'identity_required' }
+        responseCode = 403
       } else if (url.pathname === '/api/profile/deletion-check') {
         deletion.checks++
         result = {
@@ -784,7 +805,10 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  if (testDiscounts) {
+  if (process.env.CATALOG_IDENTITY === '1') {
+    await checkIdentity()
+    assert.deepEqual(failures, [])
+  } else if (testDiscounts) {
     await checkDiscounts()
     assert.deepEqual(failures, [])
   } else if (process.env.CATALOG_PROFILE === '1') {
@@ -803,6 +827,111 @@ try {
   socket.close()
   await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {})
   if (browser) browser.kill()
+}
+
+async function checkIdentity () {
+  const account = role => {
+    identitySession = null
+    signIn.persona = { ...signedInPersona(role, true), identity: { status: 'unverified', is_demo: true } }
+    if (role === providerRole) signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+  }
+  async function checkPanel () {
+    await noOverflow()
+    assert.ok(await evaluate(`[...document.querySelectorAll('.identity-panel,.identity-method,.identity-panel .v-btn')].every(el => el.scrollWidth <= el.clientWidth + 1)`))
+    assert.ok(!await evaluate('!!document.querySelector(".identity-panel input")'))
+  }
+  for (const [lang, heading, width] of [['lv', 'Identitātes verifikācija', 1280], ['ru', 'Проверка личности', 320], ['en', 'Identity verification', 768]]) {
+    for (const theme of ['light', 'dark']) {
+      account(theme === 'light' ? 'klients' : providerRole)
+      await resize(width, 800)
+      await evaluate(`localStorage.setItem('token','qa');localStorage.setItem('theme-mode','${theme}');localStorage.setItem('easy-rent-locale','${lang}')`)
+      await send('Page.navigate', { url: base + '/profile' })
+      await waitFor('!!document.querySelector(".verification a")')
+      assert.equal(await evaluate('document.documentElement.dataset.theme'), theme)
+      assert.equal(await evaluate('document.querySelector(".verification h2").textContent'), heading)
+      await click('.verification a')
+      await waitFor('document.querySelectorAll(".identity-method").length === 2')
+      await checkPanel()
+      await waitFor('!document.querySelector(".loading-screen")')
+      await screenshot('identity-' + lang + '-' + theme)
+      await click('[data-method=smart_id]')
+      await waitFor('document.querySelector(".control-code")?.textContent === "0123"')
+      await checkPanel()
+      assert.ok(!await evaluate('localStorage.user.includes("qa-session") || localStorage.user.includes("0123")'))
+      if (lang === 'ru') {
+        await screenshot('identity-pending-' + theme)
+        await evaluate('window.beforeReload = true')
+        await send('Page.reload')
+        await waitFor('!window.beforeReload && document.querySelector(".control-code")?.textContent === "0123"')
+      }
+      await click('.identity-panel .actions button:nth-child(2)')
+      await waitFor('!!document.querySelector(".identity-panel .v-alert")')
+      await click('[data-method=eid]')
+      await waitFor('document.querySelector(".identity-panel .challenge")?.textContent.includes("DEMO-1234ABCD")')
+      await click('.identity-panel .actions button')
+      await waitFor('!!document.querySelector(".identity-panel .mdi-account-check-outline")')
+      await checkPanel()
+    }
+  }
+  console.log('PASS identity verification in three languages and two themes, both roles and methods')
+  account('klients')
+  await resize(1280, 800)
+  await send('Page.navigate', { url: base + '/company/1' })
+  await waitFor('!!document.querySelector(".vehicle-card__actions .calendar-link")')
+  await click('.calendar-link')
+  await choosePeriod()
+  await click('.apply')
+  await waitFor('!!document.querySelector(".summary")')
+  const dates = await evaluate('document.querySelector(".open-calendar").textContent')
+  await clickDialogButton('Reservation', 'Reserve')
+  await waitFor('!!document.querySelector(".identity-method")')
+  await click('[data-method=smart_id]')
+  await click('.identity-panel .actions button')
+  await click('.identity-panel .challenge button')
+  await waitFor('!!document.querySelector(".summary") && !document.querySelector(".identity-panel")')
+  assert.equal(await evaluate('document.querySelector(".open-calendar").textContent'), dates)
+  await clickDialogButton('Reservation', 'Reserve')
+  await waitFor('!!document.querySelector(".checkout")')
+  console.log('PASS return to booking with original dates and continue to checkout')
+  account(providerRole)
+  await resize(390, 844)
+  await send('Page.navigate', { url: base + '/profile?section=vehicles' })
+  await waitFor('!!document.querySelector(".section-header button")')
+  await click('.section-header button')
+  await evaluate(`document.querySelector('.provider-panel .driving-licence-select .v-field').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+  await waitFor(`[...document.querySelectorAll('.v-menu.v-overlay--active .v-list-item-title')].some(el => el.textContent === 'B')`)
+  await evaluate(`[...document.querySelectorAll('.v-menu.v-overlay--active .v-list-item-title')].find(el => el.textContent === 'B').closest('.v-list-item').click()`)
+  await input('.provider-panel .pricing input[inputmode=decimal]', '50')
+  await evaluate(`(async () => {
+    const dataTransfer = new DataTransfer()
+    const blob = await new Promise(resolve => document.createElement('canvas').toBlob(resolve))
+    dataTransfer.items.add(new File([blob], 'test.png', { type: 'image/png' }))
+    document.querySelector('.photo-picker__drop').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }))
+  })()`)
+  await waitFor('!!document.querySelector(".provider-panel button[type=submit]:enabled")')
+  await click('.provider-panel button[type=submit]')
+  await waitFor('!!document.querySelector(".identity-method")')
+  await checkPanel()
+  await click('[data-method=smart_id]')
+  await click('.identity-panel .actions button')
+  await click('.identity-panel .challenge button')
+  assert.equal(await evaluate('document.querySelector(".provider-panel .pricing input[inputmode=decimal]").value'), '50')
+  assert.ok(await evaluate('!!document.querySelector(".photo-picker__grid img")'))
+  await click('.provider-panel button[type=submit]')
+  await waitFor('!document.querySelector(".provider-panel")')
+  assert.equal(writes.at(-1).path, '/api/transport')
+  console.log('PASS return to listing with photos and pricing intact')
+  signIn.persona = signedInPersona('administrators', true)
+  adminUser.identity = { is_demo: true, method: 'eid', status: 'verified', verified_at: '2026-12-21T11:23:00Z' }
+  await resize(1280, 800)
+  await send('Page.navigate', { url: base + '/admin/users?identity=verified' })
+  await waitFor('document.querySelector(".records-table tbody")?.textContent.includes("Test identity verified")')
+  assert.equal(adminQueries.at(-1).identity, 'verified')
+  assert.ok(await evaluate('document.querySelector(".admin-filters").textContent.includes("Test identity verified")'))
+  await click('button[aria-label="View #18"]')
+  await waitFor('document.querySelector(".record-fields")?.textContent.includes("eID (DEMO)")')
+  assert.match(await evaluate('document.querySelector(".record-fields").textContent'), /21\/12\/26 · 13:23/)
+  console.log('PASS admin verification filter, status, test method and date')
 }
 
 async function checkDashboard () {

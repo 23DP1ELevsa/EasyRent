@@ -49,6 +49,7 @@ class GoogleOAuthTest extends TestCase
 
     public function test_new_client_is_authenticated_and_can_only_use_profile_until_it_is_complete(): void
     {
+        config(['identity.mode' => 'demo']);
         $this->fakeGoogle();
         $start = $this->start('client', 'klients');
         $this->assertSame('openid email profile', $start['scope']);
@@ -72,6 +73,7 @@ class GoogleOAuthTest extends TestCase
             ->assertJsonMissingPath('persona.parole')
             ->assertJsonMissingPath('token');
         $id = $account->json('persona.persona_id');
+        $this->browser('client', 'GET', '/api/profile/identity')->assertForbidden()->assertJsonPath('code', 'profile_incomplete');
         $this->assertEqualsCanonicalizing(['kontakttalrunis', 'lietotajvards'], $account->json('persona.profile_missing_fields'));
         $this->assertDatabaseHas('persona', ['persona_id' => $id, 'google_id' => '123456', 'parole' => null]);
         $this->assertTrue(Persona::findOrFail($id)->hasVerifiedEmail());
@@ -104,6 +106,7 @@ class GoogleOAuthTest extends TestCase
             ->assertOk()->assertJsonPath('persona.profile_completed', true)
             ->assertJsonPath('persona.klients.lietotajvards', 'annaozola');
         $this->browser('client', 'GET', '/api/transport')->assertOk();
+        $this->browser('client', 'GET', '/api/profile/identity')->assertOk()->assertJsonPath('status', 'unverified');
         $this->browser('client', 'GET', '/api/rezervacijas')->assertOk();
         $this->browser('client', 'PUT', '/api/profile/'.$id, ['bankas_konts' => 'ignored'])
             ->assertOk()->assertJsonMissingPath('persona.bankas_konts');

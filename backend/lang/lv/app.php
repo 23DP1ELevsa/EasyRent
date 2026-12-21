@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'identityRequired' => 'Lai turpinātu, verificējiet testa identitāti.',
     'authenticationRequired' => 'Nepieciešama autentifikācija.',
     'notFound' => 'Nav atrasts',
     'retryLater' => 'Pārāk daudz mēģinājumu. Lūdzu, uzgaidiet un mēģiniet vēlreiz.',

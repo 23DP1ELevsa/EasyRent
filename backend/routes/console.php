@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\IdentitatesVerifikacija;
 use App\Models\Maksajums;
 use App\Models\Rezervacija;
 use App\Payments\StripePayments;
@@ -12,6 +13,8 @@ Artisan::command('reservations:expire', function () {
 })->purpose('Mark unpaid reservations past their payment deadline');
 
 Schedule::command('reservations:expire')->everyMinute();
+
+Schedule::call(fn () => IdentitatesVerifikacija::expireDue())->name('identity:expire')->everyMinute();
 
 Artisan::command('payments:reconcile', function (StripePayments $payments) {
     $failures = 0;

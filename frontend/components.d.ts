@@ -32,6 +32,8 @@ declare module 'vue' {
     FavoritesSection: typeof import('./src/components/FavoritesSection.vue')['default']
     GoogleRole: typeof import('./src/components/profile/GoogleRole.vue')['default']
     HomePage: typeof import('./src/components/HomePage.vue')['default']
+    IdentityDialog: typeof import('./src/components/IdentityDialog.vue')['default']
+    IdentityVerification: typeof import('./src/components/IdentityVerification.vue')['default']
     LoadingScreen: typeof import('./src/components/LoadingScreen.vue')['default']
     MapViewSwitch: typeof import('./src/components/MapViewSwitch.vue')['default']
     PasswordField: typeof import('./src/components/PasswordField.vue')['default']

@@ -64,6 +64,7 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
+  <IdentityDialog v-if="identityOpen" context="booking" @close="identityOpen = false; retry++" />
   <VehicleCalendar
     v-if="calendar"
     :conflict="conflict"
@@ -81,12 +82,14 @@
   import { useLocale } from '@/stores/locale'
   import { durationLabel, formatDateTime, instant, zone as timezone } from '@/utils/calendar'
   import DiscountBreakdown from './DiscountBreakdown.vue'
+  import IdentityDialog from './IdentityDialog.vue'
   import RentalRates from './RentalRates.vue'
   import VehicleCalendar from './VehicleCalendar.vue'
 
   const props = defineProps({ vehicle: { type: Object, required: true }, initial: { type: Array, required: true } })
   const emit = defineEmits(['booked', 'close'])
   const { t, formatPrice } = useLocale()
+  const identityOpen = ref(false)
   const calendar = ref(false)
   const conflict = ref(false)
   const quote = ref(null)
@@ -163,6 +166,7 @@
       const response = await request(true)
       const result = await response.json()
       if (response.ok) emit('booked', result.rezervacija_id)
+      else if (result.code === 'identity_required') identityOpen.value = true
       else handleFailure(response, result)
     } catch {
       error.value = t('map.messages.createReservationError')

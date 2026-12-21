@@ -361,9 +361,28 @@ class AccountConcurrencyTest extends TestCase
         $this->assertDatabaseCount('rezervacija', 1);
     }
 
+    #[Group('mysql-race')]
+    public function test_parallel_demo_decisions_only_accept_the_first_outcome(): void
+    {
+        $this->migrateDisposableDatabase();
+        config(['identity.mode' => 'demo']);
+        $client = $this->account('klients');
+        $token = $client->createToken('identity')->plainTextToken;
+        $id = $this->withToken($token)->postJson('/api/profile/identity/sessions', ['method' => 'smart_id'])
+            ->assertCreated()->json('session_id');
+        $path = "/api/profile/identity/sessions/$id/decision";
+        $request = ['method' => 'POST', 'path' => $path, 'token' => $token, 'body' => ['action' => 'confirm']];
+        $this->assertConcurrentRequest($request, function (Process $worker) use ($client, $token, $path) {
+            Persona::lockActiveAccounts($client->getKey());
+            $this->startBlockedRequest($worker);
+            $this->withToken($token)->postJson($path, ['action' => 'reject'])->assertOk();
+        }, 409);
+        $this->assertDatabaseHas('identitates_verifikacija', ['session_id' => $id, 'failure_reason' => 'rejected', 'verified_at' => null]);
+    }
+
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void
     {
-        $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key')]);
+        $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key'), 'IDENTITY_VERIFICATION_MODE' => config('identity.mode')]);
         try {
             DB::transaction(fn () => $whileBlocked($worker));
             $this->assertSame(0, $worker->wait(), $worker->getErrorOutput());

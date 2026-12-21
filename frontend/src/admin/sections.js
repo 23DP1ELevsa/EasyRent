@@ -8,6 +8,7 @@ export const durations = ['24h', '3d', '7d', '14d', '30d', '90d', 'custom', 'ind
 const availability = ['pieejams', 'aiznemts', 'neaktivs']
 const accountStates = ['active', 'blocked', 'deleted']
 const visibleStates = ['visible', 'hidden', 'archived']
+const identities = ['unverified', 'pending', 'verified', 'failed'].map(value => ({ value, key: 'identity.' + value }))
 const yesNo = [{ value: '1', key: 'yes' }, { value: '0', key: 'no' }]
 const dates = [
   { key: 'from', label: 'from', type: 'date' },
@@ -21,17 +22,36 @@ const date = (key, label, sort = key) => column(key, label, 'date', sort)
 const money = (key, label) => column(key, label, 'money', key)
 const state = (key, label, sort, read = row => row[key]) => column(key, label, 'state', sort, read)
 const party = (key, label, read) => column(key, label, 'person', null, read)
-const visibility = row => row.moderation_hidden_at ? 'hidden' : row.archived_at ? 'archived' : row.owner_blocked ? 'blocked' : 'visible'
+function visibility (row) {
+  if (row.moderation_hidden_at) {
+    return 'hidden'
+  }
+  if (row.archived_at) {
+    return 'archived'
+  }
+  return row.owner_blocked ? 'blocked' : 'visible'
+}
+
+function identityMethod ({ identity }) {
+  if (!identity) {
+    return null
+  }
+  const method = { smart_id: 'Smart-ID', eid: 'eID' }[identity.method] || identity.method
+  return identity.is_demo ? method + ' (DEMO)' : method
+}
 
 export const sections = {
   dashboard: { icon: 'mdi-view-dashboard-outline' },
   users: {
     icon: 'mdi-account-group-outline', id: 'persona_id',
-    filters: [select('role', 'role', roles), select('verified', 'verified', yesNo), select('status', 'status', accountStates), select('restriction', 'restrictionType', restrictionTypes), ...dates],
+    filters: [select('role', 'role', roles), select('verified', 'verified', yesNo), select('identity', 'identity.title', identities), select('status', 'status', accountStates), select('restriction', 'restrictionType', restrictionTypes), ...dates],
     columns: [
       id('persona_id'), column('vards', 'name', 'person', 'vards', row => row), column('epasts', 'email', 'text', 'epasts'),
       state('loma', 'role', 'loma'), date('created_at', 'registered'), state('verified_at', 'verified', 'email_verified_at', row => row.verified_at ? 'yes' : 'no'),
-      state('status', 'status', null, row => row.removed_at ? 'deleted' : row.blocked ? 'blocked' : 'active'),
+      column('identity', 'identity.title', 'identity', null, row => row.identity?.status || 'unverified'),
+      column('identity_method', 'identity.method', 'text', null, identityMethod),
+      column('identity_date', 'identity.date', 'date', null, row => row.identity?.verified_at),
+      state('status', 'status', null, row => row.removed_at ? 'deleted' : (row.blocked ? 'blocked' : 'active')),
       column('active_restrictions', 'activeRestrictions', 'number'),
     ],
   },

@@ -30,6 +30,18 @@ class VehicleListingTest extends TestCase
         $this->categoryId = TransportliedzieklsVeids::create(['nosaukums' => 'Auto', 'tips' => 'auto'])->getKey();
     }
 
+    public function test_identity_required_only_for_new_listings(): void
+    {
+        $existing = $this->legacy();
+        config(['identity.mode' => 'demo']);
+        $this->api($this->owner, 'PUT', '/api/transport/'.$existing->getKey(), ['dienas_nomas_cena' => 45])->assertOk();
+        $payload = $this->payload();
+        $this->api($this->owner, 'POST', '/api/transport', $payload)->assertForbidden()->assertJsonPath('code', 'identity_required');
+        $id = $this->api($this->owner, 'POST', '/api/profile/identity/sessions', ['method' => 'smart_id'])->assertCreated()->json('session_id');
+        $this->api($this->owner, 'POST', "/api/profile/identity/sessions/$id/decision", ['action' => 'confirm'])->assertOk();
+        $this->api($this->owner, 'POST', '/api/transport', $payload)->assertCreated();
+    }
+
     public function test_multipart_create_saves_the_selected_cover_and_returns_only_catalog_metadata(): void
     {
         $payload = $this->payload([

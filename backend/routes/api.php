@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\ContactController;
+use App\Http\Controllers\IdentityController;
+use App\Http\Middleware\RequireIdentity;
 use App\Http\Controllers\TransportController;
 use App\Http\Controllers\TransportVeidsController;
 use App\Http\Controllers\AuthController;
@@ -51,12 +53,19 @@ Route::middleware(RequireCompletedProfile::class)->group(function () {
 });
 
 Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedEmail::class, RequireCompletedProfile::class])->group(function () {
+    Route::prefix('profile/identity')->group(function () {
+        Route::get('/', [IdentityController::class, 'show'])->middleware('throttle:60,1,identity-read');
+        Route::post('/sessions', [IdentityController::class, 'store'])->middleware('throttle:10,1,identity-start');
+        Route::post('/sessions/{session}/decision', [IdentityController::class, 'decide'])
+            ->whereUuid('session')->middleware('throttle:30,1,identity-decision');
+    });
+
     Route::get('/favorites', [TransportController::class, 'favorites']);
     Route::put('/favorites/{id}', [TransportController::class, 'addFavorite'])->whereNumber('id');
     Route::delete('/favorites/{id}', [TransportController::class, 'removeFavorite'])->whereNumber('id');
 
     Route::prefix('transport')->group(function () {
-        Route::post('/', [TransportController::class, 'store']);
+        Route::post('/', [TransportController::class, 'store'])->middleware(RequireIdentity::class.':pakalpojumu_sniedzejs');
         Route::get('/{id}/calendar', [VehicleCalendarController::class, 'calendar'])->whereNumber('id')->middleware('throttle:60,1,calendar');
         Route::post('/{id}/blocks', [VehicleCalendarController::class, 'changeBlock'])->whereNumber('id')->middleware('throttle:30,1,blocks');
         Route::match(['put', 'delete'], '/{id}/blocks/{block}', [VehicleCalendarController::class, 'changeBlock'])
@@ -74,7 +83,7 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
     Route::prefix('rezervacijas')->group(function () {
         Route::get('/', [RezervacijaController::class, 'index']);
         Route::post('/quote', [RezervacijaController::class, 'quote'])->middleware('throttle:60,1,quotes');
-        Route::post('/', [RezervacijaController::class, 'store'])->middleware('throttle:reservation-holds');
+        Route::post('/', [RezervacijaController::class, 'store'])->middleware([RequireIdentity::class.':klients', 'throttle:reservation-holds']);
         Route::get('/{id}', [RezervacijaController::class, 'show'])->whereNumber('id');
         Route::post('/{id}/payment-intent', [RezervacijaController::class, 'paymentIntent'])->whereNumber('id')->middleware('throttle:30,1,pay');
         Route::get('/{id}/invoice', [RezervacijaController::class, 'invoice'])->whereNumber('id');

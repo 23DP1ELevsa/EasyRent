@@ -1,4 +1,5 @@
 <template>
+  <IdentityDialog v-if="identityOpen" context="listing" @close="identityOpen = false" />
   <DiscardChanges ref="discardChanges" />
   <RentalDialog
     :is-mobile="isMobile"
@@ -91,11 +92,12 @@
 <script setup>
   import { computed, nextTick, ref, toRefs, watch } from 'vue'
   import DiscardChanges from '@/components/DiscardChanges.vue'
+  import IdentityDialog from '@/components/IdentityDialog.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
   import VehicleFields from '@/components/VehicleFields.vue'
   import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
   import VehiclePhotos from '@/components/VehiclePhotos.vue'
-  import { apiFetch } from '@/services/auth'
+  import { apiFetch, getStoredUser } from '@/services/auth'
   import { useLoadingState } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
@@ -117,6 +119,7 @@
   const { listingNotice } = useVehicleLabels()
   const { notifySuccess, notifyError } = useNotifications()
   const copy = computed(() => t('map'))
+  const identityOpen = ref(false)
   const providerLoading = ref(false)
   const providerError = ref('')
   const providerSuccess = ref('')
@@ -316,6 +319,11 @@
       return
     }
     if (providerLoading.value || processingNewPhotos.value || newPhotos.value.length === 0 || !newVehicle.value.vaditaja_apliecibas_kategorija) return
+    const identity = getStoredUser()?.identity
+    if (identity?.is_demo && identity.status !== 'verified') {
+      identityOpen.value = true
+      return
+    }
     providerLoading.value = true
     providerError.value = ''
     providerSuccess.value = ''
@@ -344,6 +352,10 @@
 
       if (!response.ok) {
         const result = await response.json().catch(() => null)
+        if (result?.code === 'identity_required') {
+          identityOpen.value = true
+          return
+        }
         providerError.value = response.status < 500 && result?.message ? result.message : copy.value.messages.addVehicleFailed
         return
       }

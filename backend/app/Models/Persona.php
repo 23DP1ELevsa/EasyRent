@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Identity\IdentityVerification;
 use App\Notifications\ResetPersonaPassword;
 use App\Support\AccountMail;
 use App\Support\EmailVerification;
@@ -157,7 +158,12 @@ class Persona extends Authenticatable implements MustVerifyEmail
             $this->loadMissing($relation);
         }
 
-        return $this->toArray() + [
+        $profile = $this->toArray();
+        if (IdentityVerification::available($this)) {
+            $profile['identity'] = $this->identity()->first()?->ownerSummary() ?? ['status' => 'unverified', 'is_demo' => true];
+        }
+
+        return $profile + [
             'profile_completed' => $this->profile_completed,
             'profile_missing_fields' => $this->profile_completed ? [] : $this->missingProfileFields($relation),
         ];
@@ -183,6 +189,12 @@ class Persona extends Authenticatable implements MustVerifyEmail
             $this->requiredProfileFields(),
             fn (string $field) => blank($fields[$field] ?? null),
         ));
+    }
+
+    public function identity(): HasOne
+    {
+        return $this->hasOne(IdentitatesVerifikacija::class, 'persona_id')
+            ->ofMany(['verifikacija_id' => 'max'], fn (Builder $query) => $query->where('is_demo', true));
     }
 
     public function klients(): HasOne

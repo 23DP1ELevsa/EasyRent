@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'identityRequired' => 'Verify your test identity to continue.',
     'authenticationRequired' => 'Please sign in.',
     'notFound' => 'Not found.',
     'retryLater' => 'Too many attempts. Please wait and try again.',

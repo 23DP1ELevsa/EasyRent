@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\IdentitatesVerifikacija;
 use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Support\EmailVerification;
@@ -75,6 +76,7 @@ class AccountDeletionController extends Controller
                 Password::deleteToken($persona);
             }
             $verification->forget($persona);
+            IdentitatesVerifikacija::where('persona_id', $persona->getKey())->delete();
             $this->anonymize($persona);
             $persona->tokens()->delete();
             $persona->purgeDatabaseSessions();

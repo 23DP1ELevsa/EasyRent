@@ -63,6 +63,7 @@ class AdminDataController extends Controller
         $filters = $request->validate([
             'role' => [Rule::in(self::ROLES)],
             'verified' => ['boolean'],
+            'identity' => [Rule::in(['unverified', 'pending', 'verified', 'failed'])],
             'status' => [Rule::in(['active', 'blocked', 'deleted'])],
             'restriction' => [Rule::in(Restriction::TYPES)],
             ...$this->dateRules(),
@@ -74,6 +75,14 @@ class AdminDataController extends Controller
         if (isset($filters['verified'])) {
             $query->whereNull('email_verified_at', not: $request->boolean('verified'));
         }
+        match ($filters['identity'] ?? null) {
+            'unverified' => $query->whereDoesntHave('identity'),
+            'verified' => $query->whereHas('identity', fn ($q) => $q->where('statuss', 'verified')),
+            'pending' => $query->whereHas('identity', fn ($q) => $q->where('statuss', 'pending')->where('expires_at', '>', now())),
+            'failed' => $query->whereHas('identity', fn ($q) => $q->where(fn ($q) => $q->where('statuss', 'failed')
+                ->orWhere(fn ($q) => $q->where('statuss', 'pending')->where('expires_at', '<=', now())))),
+            default => null,
+        };
         match ($filters['status'] ?? null) {
             'active' => $query->whereNull('deleted_at')->whereDoesntHave('restrictions', fn ($query) => $query->blocking()),
             'blocked' => $query->whereNull('deleted_at')->whereHas('restrictions', fn ($query) => $query->blocking()),
@@ -334,6 +343,7 @@ class AdminDataController extends Controller
     private function usersQuery(): Builder
     {
         return Persona::withTrashed()
+            ->with('identity')
             ->select('persona_id', 'vards', 'uzvards', 'epasts', 'loma', 'created_at', 'deleted_at', 'email_verified_at', 'profile_completed')
             ->selectRaw('email_verified_at as verified_at, deleted_at as removed_at, profile_completed as completed')
             ->withCasts(['verified_at' => 'datetime', 'removed_at' => 'datetime', 'completed' => 'boolean'])

@@ -24,6 +24,7 @@
     </template>
     <GoogleRole v-if="rolePending" />
     <ProfilePersonalData v-else-if="setup || section === 'personal'" v-model="persona" />
+    <IdentityVerification v-else-if="section === 'identity'" class="account-panel surface" />
     <ProfileSecurity v-else-if="section === 'security'" v-model="persona" />
     <template v-else-if="client || provider">
       <v-alert v-if="error" type="error" variant="tonal">
@@ -35,6 +36,7 @@
         <ProfileOverview
           v-if="section === 'overview'"
           :groups="groups"
+          :identity="persona.identity"
           :provider="provider"
           :vehicles="vehicles"
           @add="manager.add()"
@@ -79,10 +81,11 @@
 </template>
 
 <script setup>
-  import { computed, ref, watch } from 'vue'
+  import { computed, onUnmounted, ref, watch } from 'vue'
   import { useRoute } from 'vue-router'
   import BookingFlow from '@/components/BookingFlow.vue'
   import FavoritesSection from '@/components/FavoritesSection.vue'
+  import IdentityVerification from '@/components/IdentityVerification.vue'
   import PaymentHistory from '@/components/PaymentHistory.vue'
   import GoogleRole from '@/components/profile/GoogleRole.vue'
   import ProfileLayout from '@/components/profile/ProfileLayout.vue'
@@ -109,7 +112,7 @@
   const client = computed(() => persona.value?.loma === 'klients')
   const provider = computed(() => persona.value?.loma === 'pakalpojumu_sniedzejs')
   const providerId = computed(() => provider.value && (persona.value.pakalpojumuSniedzejs || persona.value.pakalpojumu_sniedzejs)?.sniedzejs_id)
-  const sections = computed(() => profileSections(provider.value))
+  const sections = computed(() => profileSections(provider.value, persona.value?.identity?.is_demo === true))
   const section = computed(() => {
     if (!persona.value || setup.value) return 'setup'
     if (route.query.delete_google) return 'security'
@@ -123,6 +126,11 @@
   function resume (id, cancel) {
     if (client.value) flow.value.resume(id, cancel)
   }
+  function updateIdentity ({ detail }) {
+    if (detail && detail.persona_id === persona.value?.persona_id) persona.value.identity = detail.identity
+  }
+  window.addEventListener('user-updated', updateIdentity)
+  onUnmounted(() => window.removeEventListener('user-updated', updateIdentity))
   watch(() => route.fullPath, () => {
     persona.value = getStoredUser()
   })

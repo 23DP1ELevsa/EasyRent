@@ -62,6 +62,25 @@ class RentalBookingTest extends TestCase
         return ['start' => $this->ms($start), 'end' => $this->ms($end)];
     }
 
+    public function test_identity_only_gates_new_holds_and_preserves_existing_stripe_checkout(): void
+    {
+        $this->stripe();
+        $cancel = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
+        config(['identity.mode' => 'demo']);
+        $this->deleteJson("/api/rezervacijas/$cancel")->assertOk()->assertJsonPath('reservation_status', 'cancelled');
+        config(['identity.mode' => 'off']);
+        $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
+        config(['identity.mode' => 'demo']);
+        $this->getJson("/api/rezervacijas/$id")->assertOk();
+        $this->postJson("/api/rezervacijas/$id/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
+        $this->get("/api/rezervacijas/$id/invoice")->assertOk();
+        $payload = $this->quoted($this->period('14:00', '16:00'));
+        $this->postJson('/api/rezervacijas', $payload + ['identity' => 'verified'])->assertForbidden()->assertJsonPath('code', 'identity_required');
+        $session = $this->postJson('/api/profile/identity/sessions', ['method' => 'eid'])->assertCreated()->json('session_id');
+        $this->postJson("/api/profile/identity/sessions/$session/decision", ['action' => 'confirm'])->assertOk();
+        $this->postJson('/api/rezervacijas', $payload)->assertCreated();
+    }
+
     public function test_discount_validation_is_atomic_and_thresholds_are_unique(): void
     {
         Sanctum::actingAs($this->owner);

@@ -8,6 +8,16 @@
       <span>{{ t(label) }}</span>
     </RouterLink>
   </div>
+  <section v-if="identity?.is_demo" class="surface account-panel verification">
+    <v-avatar color="primary" icon="mdi-card-account-details-outline" variant="tonal" />
+    <div>
+      <h2>{{ t('identity.title') }}</h2>
+      <span>DEMO · {{ t('identity.' + identity.status) }}</span>
+    </div>
+    <v-btn color="primary" rounded="pill" :to="sectionLink(route, 'identity')" variant="tonal">
+      {{ identity.status === 'verified' ? t('identity.details') : t('identity.start') }}
+    </v-btn>
+  </section>
   <v-alert v-if="!provider && favorites?.failed" type="error" variant="tonal">
     {{ t('favorites.error') }} <v-btn variant="text" @click="retryFavorites">{{ t('favorites.retry') }}</v-btn>
   </v-alert>
@@ -48,18 +58,26 @@
 </template>
 
 <script setup>
-  import { computed } from 'vue'
+  import { computed, watch } from 'vue'
   import { useRoute } from 'vue-router'
+  import { syncCurrentUser } from '@/services/auth'
   import { favorites, retryFavorites } from '@/stores/favorites'
   import { useLocale } from '@/stores/locale'
   import { isVehicleAvailable } from '@/utils/rentalPricing'
   import ReservationCard from './ReservationCard.vue'
   import { sectionLink } from './sections'
 
-  const props = defineProps({ groups: { type: Object, required: true }, provider: Boolean, vehicles: { type: Array, default: () => [] } })
+  const props = defineProps({ identity: { type: Object, default: null }, groups: { type: Object, required: true }, provider: Boolean, vehicles: { type: Array, default: () => [] } })
   const emit = defineEmits(['add', 'resume', 'sync'])
   const route = useRoute()
   const { t, formatPrice } = useLocale()
+  watch(() => props.identity, (identity, _, cleanup) => {
+    if (identity?.status !== 'pending') return
+    const remaining = Date.parse(identity.expires_at) - Date.parse(identity.server_time)
+    if (!Number.isFinite(remaining)) return
+    const timer = setTimeout(() => syncCurrentUser(), Math.max(0, remaining) + 250)
+    cleanup(() => clearTimeout(timer))
+  }, { immediate: true })
   const shortcuts = [['reservations', 'view'], ['calendar', 'open'], ['vehicles', 'fleet']]
   const metrics = computed(() => [
     ...(props.provider
@@ -78,6 +96,9 @@
   })
 </script>
 <style scoped>
+.verification { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.verification > div:not(.v-avatar) { flex: 1 1 200px; }
+.verification span { font-size: .9rem; color: var(--er-text-muted); }
 .metrics { display: flex; padding: 20px 0; }
 a { text-decoration: none; }
 .metrics a { flex: 1 1 0; display: grid; align-content: start; justify-items: start; gap: 4px; padding: 0 clamp(16px, 2.2vw, 30px); }

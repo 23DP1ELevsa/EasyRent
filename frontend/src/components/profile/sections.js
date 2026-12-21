@@ -1,4 +1,4 @@
-export function profileSections (provider) {
+export function profileSections (provider, identity = false) {
   return [
     ['overview', 'mdi-view-dashboard-outline', 'dashboard.overview'],
     ...(provider ? [['vehicles', 'mdi-car-multiple', 'dashboard.vehicles']] : []),
@@ -13,6 +13,7 @@ export function profileSections (provider) {
           ['payments', 'mdi-credit-card-outline', 'payment.history'],
         ]),
     ['personal', 'mdi-account-outline', 'dashboard.personal'],
+    ...(identity ? [['identity', 'mdi-card-account-details-outline', 'identity.title']] : []),
     ['security', 'mdi-shield-lock-outline', 'dashboard.security'],
   ]
 }
