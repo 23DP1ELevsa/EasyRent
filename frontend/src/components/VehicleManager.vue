@@ -101,6 +101,7 @@
   import { useLoadingState } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
+  import { insuranceError, insuranceFields, insurancePayload } from '@/utils/insurance'
   import { pricingError, pricingFields, pricingPayload } from '@/utils/rentalPricing'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
 
@@ -154,6 +155,7 @@
       degvielas_veids: '-',
       registracijas_numurs: '',
       ...pricingFields(),
+      insurance: insuranceFields(),
       statuss: 'pieejams',
     }
   }
@@ -209,6 +211,7 @@
       atrumkarba: vehicle.atrumkarba || '-',
       degvielas_veids: vehicle.degvielas_veids || '-',
       ...pricingFields(vehicle),
+      insurance: insuranceFields(vehicle.insurance),
       statuss: vehicle.statuss,
       registracijas_numurs: vehicle.registracijas_numurs,
     }
@@ -219,8 +222,9 @@
   }
 
   async function saveVehicle () {
-    if (pricingError(editVehicle.value)) {
-      editError.value = t(pricingError(editVehicle.value))
+    const error = pricingError(editVehicle.value) || insuranceError(editVehicle.value.insurance)
+    if (error) {
+      editError.value = t(error)
       return
     }
     const category = editVehicle.value.vaditaja_apliecibas_kategorija
@@ -243,6 +247,7 @@
           atrumkarba: editVehicle.value.atrumkarba,
           degvielas_veids: editVehicle.value.degvielas_veids,
           ...pricingPayload(editVehicle.value),
+          insurance: insurancePayload(editVehicle.value.insurance),
           statuss: editVehicle.value.statuss,
           registracijas_numurs: editVehicle.value.registracijas_numurs,
         }),
@@ -314,8 +319,9 @@
   }
 
   async function submitVehicle () {
-    if (pricingError(newVehicle.value)) {
-      providerError.value = t(pricingError(newVehicle.value))
+    const error = pricingError(newVehicle.value) || insuranceError(newVehicle.value.insurance)
+    if (error) {
+      providerError.value = t(error)
       return
     }
     if (providerLoading.value || processingNewPhotos.value || newPhotos.value.length === 0 || !newVehicle.value.vaditaja_apliecibas_kategorija) return
@@ -336,7 +342,9 @@
 
     try {
       const body = new FormData()
-      for (const [key, value] of Object.entries({ ...newVehicle.value, ...pricingPayload(newVehicle.value) })) {
+      const { insurance, ...listing } = newVehicle.value
+      for (const [field, entry] of Object.entries(insurancePayload(insurance) || {})) body.append(`insurance[${field}]`, entry)
+      for (const [key, value] of Object.entries({ ...listing, ...pricingPayload(newVehicle.value) })) {
         if (key === 'blocked_dates') {
           for (const date of value) body.append('blocked_dates[]', date)
         } else if (key === 'discounts') {

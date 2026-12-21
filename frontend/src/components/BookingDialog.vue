@@ -27,6 +27,7 @@
             {{ problem || error }}
             <v-btn v-if="error && !quote && !pendingId" size="small" variant="text" @click="retry++">{{ t('rental.retry') }}</v-btn>
           </v-alert>
+          <InsuranceTerms v-if="quote" :key="quote.quote_token" :expanded="!!error" :terms="quote.insurance" />
           <div v-if="quote" class="summary mt-3">
             <div>{{ t('rental.duration') }} <b>{{ duration }}</b></div>
             <div>{{ t('rental.rate') }} <b>{{ t('rental.' + quote.unit) }}</b></div>
@@ -83,6 +84,7 @@
   import { durationLabel, formatDateTime, instant, zone as timezone } from '@/utils/calendar'
   import DiscountBreakdown from './DiscountBreakdown.vue'
   import IdentityDialog from './IdentityDialog.vue'
+  import InsuranceTerms from './InsuranceTerms.vue'
   import RentalRates from './RentalRates.vue'
   import VehicleCalendar from './VehicleCalendar.vue'
 

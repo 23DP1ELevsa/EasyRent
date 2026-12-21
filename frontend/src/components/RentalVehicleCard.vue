@@ -33,6 +33,7 @@
         <span class="rental-vehicle__licence"><v-icon size="17">mdi-card-account-details-outline</v-icon><span><small>{{ t('vehicleLicence.category') }}</small>{{ licenceLabel(vehicle.vaditaja_apliecibas_kategorija) }}</span></span>
       </div>
       <RentalRates v-if="!showDetails" details :vehicle="vehicle" />
+      <InsuranceTerms :compact="showDetails" expanded :terms="vehicle.insurance" />
       <v-btn
         v-if="canEdit || (canReserve && !showDetails)"
         class="calendar-link"
@@ -67,6 +68,7 @@
 <script setup>
   import { computed } from 'vue'
   import FavoriteButton from './FavoriteButton.vue'
+  import InsuranceTerms from './InsuranceTerms.vue'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
   import { useLocale } from '@/stores/locale'

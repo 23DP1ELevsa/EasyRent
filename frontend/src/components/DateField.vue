@@ -15,6 +15,7 @@
   import { formatDate, parseDate } from '@/utils/calendar'
 
   defineOptions({ inheritAttrs: false })
+  const emit = defineEmits(['invalid-date'])
   const value = defineModel({ type: String })
   const text = ref(value.value ? formatDate(value.value) : '')
   const parsed = computed(() => parseDate(text.value, value.value || undefined))
@@ -22,6 +23,7 @@
     const digits = (raw || '').replace(/\D/g, '').slice(0, 6)
     text.value = digits.match(/.{1,2}/g)?.join('/') || ''
     value.value = parsed.value
+    emit('invalid-date', !!text.value && !parsed.value)
   }
   watch(value, next => {
     if (next !== parsed.value) text.value = next ? formatDate(next) : ''

@@ -13,6 +13,7 @@ use App\Models\TransportlidzeklaFoto;
 use App\Models\Transportlidzeklis;
 use App\Support\DrivingLicence;
 use App\Support\RentalSettings;
+use App\Support\VehicleInsurance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -182,6 +183,7 @@ class TransportController extends Controller
         ]);
 
         $data += RentalSettings::validated($request);
+        $data += VehicleInsurance::validated($request);
         $photos = $data['photos'];
         $primaryIndex = (int) ($data['primary_photo_index'] ?? 0);
         if (! isset($photos[$primaryIndex])) {
@@ -265,6 +267,7 @@ class TransportController extends Controller
         }
 
         $data += RentalSettings::validated($request, $transport);
+        $data += VehicleInsurance::validated($request);
         $transport->update($data);
         RentalSettings::saveDiscounts($request, $transport);
 

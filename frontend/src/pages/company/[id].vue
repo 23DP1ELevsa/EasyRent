@@ -209,6 +209,7 @@
                   </div>
                 </div>
                 <p v-if="isOwnVehicle(vehicle) && listingNotice(vehicle)" class="vehicle-notice mb-2">{{ listingNotice(vehicle) }}</p>
+                <InsuranceTerms class="mb-2" :terms="vehicle.insurance" />
                 <div class="vehicle-card__price">
                   <RentalRates details :vehicle="vehicle" />
                 </div>
@@ -281,51 +282,7 @@
           <v-divider />
           <v-card-text class="pa-4">
             <v-alert v-if="editNotice" class="mb-3" density="compact" type="info" variant="tonal">{{ editNotice }}</v-alert>
-            <v-select
-              v-model="editVehicle.veids_id"
-              density="compact"
-              item-title="title"
-              item-value="value"
-              :items="typeOptions"
-              :label="copy.vehicleFields.type"
-              variant="outlined"
-            />
-            <v-text-field v-model="editVehicle.marka" density="compact" :label="copy.vehicleFields.brand" variant="outlined" />
-            <v-text-field v-model="editVehicle.modelis" density="compact" :label="copy.vehicleFields.model" variant="outlined" />
-            <DrivingLicenceSelect v-model="editVehicle.vaditaja_apliecibas_kategorija" />
-            <v-select
-              v-model="editVehicle.atrumkarba"
-              density="compact"
-              item-title="title"
-              item-value="value"
-              :items="editGearboxOptions"
-              :label="copy.vehicleFields.gearbox"
-              variant="outlined"
-            />
-            <v-select
-              v-model="editVehicle.degvielas_veids"
-              density="compact"
-              item-title="title"
-              item-value="value"
-              :items="editFuelOptions"
-              :label="copy.vehicleFields.fuel"
-              variant="outlined"
-            />
-
-            <RentalPricingFields v-model="editVehicle" />
-            <v-select
-              v-model="editVehicle.statuss"
-              density="compact"
-              :items="statusOptions"
-              :label="copy.vehicleFields.status"
-              variant="outlined"
-            />
-            <v-text-field
-              v-model="editVehicle.registracijas_numurs"
-              density="compact"
-              :label="copy.vehicleFields.registrationNumber"
-              variant="outlined"
-            />
+            <VehicleFields v-model="editVehicle" :type-options="typeOptions" />
             <VehiclePhotos v-if="editDialog && editVehicle.transportlidzeklis_id" :key="editVehicle.transportlidzeklis_id" :vehicle-id="editVehicle.transportlidzeklis_id" @changed="loadTransport({ quiet: true })" />
           </v-card-text>
           <v-card-actions class="px-4 pb-4">
@@ -475,9 +432,9 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AddressNavigation from '@/components/AddressNavigation.vue'
 import BookingFlow from '@/components/BookingFlow.vue'
+import InsuranceTerms from '@/components/InsuranceTerms.vue'
 import DrivingLicenceFilters from '@/components/DrivingLicenceFilters.vue'
-import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
-import RentalPricingFields from '@/components/RentalPricingFields.vue'
+import VehicleFields from '@/components/VehicleFields.vue'
 import RentalRates from '@/components/RentalRates.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ReportButton from '@/components/ReportButton.vue'
@@ -490,13 +447,14 @@ import { useLocale } from '@/stores/locale'
 import { formatDate as formatReviewDate, localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
+import { insuranceError, insuranceFields, insurancePayload } from '@/utils/insurance'
 import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
 
 const route = useRoute()
 const router = useRouter()
 const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
-const { attributeLabel, attributeOptions, typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
+const { attributeLabel, typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
 const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
 const copy = computed(() => t('company'))
 const intlLocale = computed(() => getIntlLocale())
@@ -586,9 +544,8 @@ const vehicleSorting = ref({
 const sortOptions = computed(() => copy.value.sortOptions)
 const typeOptions = computed(() => {
   const source = transportTypes.value.length ? transportTypes.value : vehicleTypeOptions.value
-  return source.map(type => ({ title: typeLabel(type.nosaukums || type.title), value: type.veids_id || type.value }))
+  return source.map(type => ({ title: typeLabel(type.nosaukums || type.title), name: type.nosaukums || type.name, tips: type.tips, value: type.veids_id || type.value }))
 })
-const statusOptions = computed(() => attributeOptions(['pieejams', 'aiznemts', 'neaktivs']))
 
 // Kompānijas transporta saraksts ar filtru un kārtošanas loģiku.
 const vehicles = computed(() =>
@@ -612,6 +569,7 @@ const vehicleTypeOptions = computed(() => {
     const typeId = vehicle.veids_id
     if (!typeId || map.has(typeId)) return
     map.set(typeId, {
+      name: vehicle.veids?.nosaukums, tips: vehicle.veids?.tips,
       title: typeLabel(vehicle.veids?.nosaukums) || t('vehicle.typeWithId', { id: typeId }),
       value: typeId,
     })
@@ -638,9 +596,6 @@ const fuelOptions = computed(() => {
   })
   return Array.from(map.values())
 })
-
-const editGearboxOptions = computed(() => attributeOptions(['Automāts', 'Mehānika', '-']))
-const editFuelOptions = computed(() => attributeOptions(['Benzīns', 'Dīzelis', 'Elektro', '-']))
 
 const filteredSortedVehicles = computed(() => {
   const q = (vehicleFilters.value.q || '').trim().toLowerCase()
@@ -812,6 +767,7 @@ function openEditVehicle(vehicle) {
     atrumkarba: vehicle.atrumkarba || '-',
     degvielas_veids: vehicle.degvielas_veids || '-',
     ...pricingFields(vehicle),
+    insurance: insuranceFields(vehicle.insurance),
     statuss: vehicle.statuss,
     registracijas_numurs: vehicle.registracijas_numurs,
   }
@@ -821,8 +777,9 @@ function openEditVehicle(vehicle) {
 }
 
 async function saveVehicle() {
-  if (pricingError(editVehicle.value)) {
-    editError.value = t(pricingError(editVehicle.value))
+  const error = pricingError(editVehicle.value) || insuranceError(editVehicle.value.insurance)
+  if (error) {
+    editError.value = t(error)
     return
   }
   const category = editVehicle.value.vaditaja_apliecibas_kategorija
@@ -846,6 +803,7 @@ async function saveVehicle() {
         atrumkarba: editVehicle.value.atrumkarba,
         degvielas_veids: editVehicle.value.degvielas_veids,
         ...pricingPayload(editVehicle.value),
+        insurance: insurancePayload(editVehicle.value.insurance),
         statuss: editVehicle.value.statuss,
         registracijas_numurs: editVehicle.value.registracijas_numurs,
       }),

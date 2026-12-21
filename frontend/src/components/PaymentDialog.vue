@@ -51,6 +51,7 @@
             </div>
           </dl>
           <DiscountBreakdown :pricing="pricing" />
+          <InsuranceTerms snapshot :terms="booking.insurance_snapshot" />
           <dl class="amount">
             <div><dt>{{ t('payment.total') }}</dt><dd>{{ formatPrice(booking.kopa_summa) }}</dd></div>
           </dl>
@@ -134,12 +135,13 @@
   import { useDisplay } from 'vuetify'
   import { PROFILE_ROUTE } from '@/router/paths'
   import { apiFetch } from '@/services/auth'
-  import { formatDateTime as date } from '@/utils/calendar'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
+  import { formatDateTime as date } from '@/utils/calendar'
   import { paymentDeadline } from '@/utils/paymentTime'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
   import DiscountBreakdown from './DiscountBreakdown.vue'
+  import InsuranceTerms from './InsuranceTerms.vue'
   import PaymentTimer from './PaymentTimer.vue'
   import StripePaymentForm from './StripePaymentForm.vue'
   import VehiclePhoto from './VehiclePhoto.vue'
@@ -190,7 +192,6 @@
     const minutes = Math.ceil(seconds / 60)
     return [minutes >= 60 && Math.floor(minutes / 60) + ' ' + t('rental.h'), minutes % 60 && minutes % 60 + ' ' + t('rental.min')].filter(Boolean).join(' ')
   })
-
 
   const controller = new AbortController()
   async function sync () {

@@ -34,6 +34,8 @@ declare module 'vue' {
     HomePage: typeof import('./src/components/HomePage.vue')['default']
     IdentityDialog: typeof import('./src/components/IdentityDialog.vue')['default']
     IdentityVerification: typeof import('./src/components/IdentityVerification.vue')['default']
+    InsuranceFields: typeof import('./src/components/InsuranceFields.vue')['default']
+    InsuranceTerms: typeof import('./src/components/InsuranceTerms.vue')['default']
     LoadingScreen: typeof import('./src/components/LoadingScreen.vue')['default']
     MapViewSwitch: typeof import('./src/components/MapViewSwitch.vue')['default']
     PasswordField: typeof import('./src/components/PasswordField.vue')['default']

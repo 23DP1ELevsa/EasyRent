@@ -98,7 +98,7 @@
   const manager = ref(null)
   const adding = ref(false)
   const types = ref([])
-  const typeOptions = computed(() => types.value.map(type => ({ title: typeLabel(type.nosaukums), value: type.veids_id })))
+  const typeOptions = computed(() => types.value.map(type => ({ title: typeLabel(type.nosaukums), name: type.nosaukums, tips: type.tips, value: type.veids_id })))
   const selectedId = ref()
   const choices = computed(() => props.vehicles.map(v => ({
     name: [v.marka, v.modelis, v.registracijas_numurs].filter(Boolean).join(' '), id: v.transportlidzeklis_id,

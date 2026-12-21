@@ -81,6 +81,42 @@ class RentalBookingTest extends TestCase
         $this->postJson('/api/rezervacijas', $payload)->assertCreated();
     }
 
+    public function test_insurance_changes_require_a_new_quote_and_never_rewrite_the_hold(): void
+    {
+        $period = $this->period();
+        $old = $this->quoted($period);
+        $terms = ['octa' => 'yes', 'valid_until' => '2026-12-15', 'deductible' => '125.5',
+            'confirmed' => true, 'exclusions' => 'Racing'];
+        Sanctum::actingAs($this->owner);
+        $this->putJson($this->path, ['insurance' => $terms])->assertOk();
+        Sanctum::actingAs($this->client);
+        $changed = $this->postJson('/api/rezervacijas', $old)->assertConflict()
+            ->assertJsonPath('insurance.validity', 'ends_early')->assertJsonPath('insurance.deductible', '125.50');
+        $this->assertDatabaseEmpty('rezervacija');
+        $snapshot = $changed->json('insurance');
+        $id = $this->postJson('/api/rezervacijas', $period + ['quote_token' => $changed->json('quote_token'),
+            'insurance_snapshot' => ['deductible' => '0.00']])->assertCreated()
+            ->assertJsonPath('insurance_snapshot', $snapshot)->assertJsonMissingPath('pricing_snapshot.insurance')
+            ->json('rezervacija_id');
+        Sanctum::actingAs($this->owner);
+        $this->putJson($this->path, ['insurance' => null])->assertOk();
+        Sanctum::actingAs($this->client);
+        $this->getJson("/api/rezervacijas/$id")->assertOk()->assertJsonPath('insurance_snapshot', $snapshot)
+            ->assertJsonMissingPath('transportlidzeklis.insurance');
+        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonPath('0.insurance_snapshot', $snapshot);
+    }
+
+    public function test_insurance_expires_after_the_last_riga_day_and_does_not_block_booking(): void
+    {
+        $this->postJson('/api/rezervacijas/quote', $this->period())->assertJsonPath('insurance.octa', 'unknown');
+        $this->vehicle->update(['insurance' => ['octa' => 'yes', 'valid_until' => '2026-12-15']]);
+        $period = ['sakuma_laiks' => '2026-12-15T20:00:00Z', 'beigu_laiks' => '2026-12-15T22:00:00Z'] + $this->period();
+        $this->postJson('/api/rezervacijas/quote', $period)->assertOk()->assertJsonPath('insurance.validity', 'within_period');
+        $this->travelTo(now()->setDate(2026, 12, 15)->setTime(22, 0));
+        $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()
+            ->assertJsonPath('insurance_snapshot.validity', 'expired')->assertJsonPath('insurance_snapshot.octa', 'yes');
+    }
+
     public function test_discount_validation_is_atomic_and_thresholds_are_unique(): void
     {
         Sanctum::actingAs($this->owner);

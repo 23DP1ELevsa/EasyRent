@@ -25,6 +25,7 @@ class Rezervacija extends Model
         'apmaksas_statuss',
         'transporta_snapshot',
         'pricing_snapshot',
+        'insurance_snapshot',
         'expires_at',
     ];
 
@@ -37,6 +38,7 @@ class Rezervacija extends Model
         'kopa_summa' => 'decimal:2',
         'transporta_snapshot' => 'array',
         'pricing_snapshot' => 'array',
+        'insurance_snapshot' => 'array',
         'expires_at' => 'immutable_datetime',
         'expired_at' => 'immutable_datetime',
         'cancelled_at' => 'immutable_datetime',

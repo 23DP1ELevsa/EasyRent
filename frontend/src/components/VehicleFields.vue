@@ -40,10 +40,12 @@
     :label="copy.vehicleFields.registrationNumber"
     variant="outlined"
   />
+  <InsuranceFields v-model="vehicle.insurance" :category="typeOptions.find(type => type.value === vehicle.veids_id)" />
 </template>
 <script setup>
   import { computed } from 'vue'
   import DrivingLicenceSelect from '@/components/DrivingLicenceSelect.vue'
+  import InsuranceFields from '@/components/InsuranceFields.vue'
   import RentalPricingFields from '@/components/RentalPricingFields.vue'
   import { useLocale } from '@/stores/locale'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
