@@ -15,6 +15,7 @@ Artisan::command('reservations:expire', function () {
 Schedule::command('reservations:expire')->everyMinute();
 
 Schedule::call(fn () => IdentitatesVerifikacija::expireDue())->name('identity:expire')->everyMinute();
+Schedule::call(fn () => \App\Models\ParakstisanasSesija::expireDue())->name('signing:expire')->everyMinute();
 
 Artisan::command('payments:reconcile', function (StripePayments $payments) {
     $failures = 0;

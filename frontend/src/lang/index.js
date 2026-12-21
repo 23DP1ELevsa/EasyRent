@@ -10,11 +10,12 @@ import payment from '@/lang/payment'
 import rental from '@/lang/rental'
 
 import ru from '@/lang/ru'
+import signing from '@/lang/signing'
 import turnstile from '@/lang/turnstile'
 import vehicleListing from '@/lang/vehicleListing'
 
 export const messages = {
-  lv: { ...lv, documents: documents.lv, deposit: deposit.lv, identity: identity.lv, dashboard: dashboard.lv, calendar: calendar.lv, rental: rental.lv, payment: payment.lv, ...vehicleListing.lv, admin: admin.lv, turnstile: turnstile.lv },
-  ru: { ...ru, documents: documents.ru, deposit: deposit.ru, identity: identity.ru, dashboard: dashboard.ru, calendar: calendar.ru, rental: rental.ru, payment: payment.ru, ...vehicleListing.ru, admin: admin.ru, turnstile: turnstile.ru },
-  en: { ...en, documents: documents.en, deposit: deposit.en, identity: identity.en, dashboard: dashboard.en, calendar: calendar.en, rental: rental.en, payment: payment.en, ...vehicleListing.en, admin: admin.en, turnstile: turnstile.en },
+  lv: { ...lv, documents: documents.lv, signing: signing.lv, deposit: deposit.lv, identity: identity.lv, dashboard: dashboard.lv, calendar: calendar.lv, rental: rental.lv, payment: payment.lv, ...vehicleListing.lv, admin: admin.lv, turnstile: turnstile.lv },
+  ru: { ...ru, documents: documents.ru, signing: signing.ru, deposit: deposit.ru, identity: identity.ru, dashboard: dashboard.ru, calendar: calendar.ru, rental: rental.ru, payment: payment.ru, ...vehicleListing.ru, admin: admin.ru, turnstile: turnstile.ru },
+  en: { ...en, documents: documents.en, signing: signing.en, deposit: deposit.en, identity: identity.en, dashboard: dashboard.en, calendar: calendar.en, rental: rental.en, payment: payment.en, ...vehicleListing.en, admin: admin.en, turnstile: turnstile.en },
 }

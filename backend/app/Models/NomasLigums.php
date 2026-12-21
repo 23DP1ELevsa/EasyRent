@@ -16,11 +16,22 @@ final class NomasLigums extends Model
 
     public $timestamps = false;
 
-    protected $visible = ['numurs', 'versija', 'datums'];
+    protected $visible = ['numurs', 'versija', 'datums', 'signing'];
 
     protected $casts = ['saturs' => 'encrypted', 'izveides_datums' => 'immutable_datetime'];
 
-    protected $appends = ['datums'];
+    protected $appends = ['datums', 'signing'];
+
+    public function getSigningAttribute(): bool
+    {
+        return \App\Signing\Signing::enabled() || (bool) $this->attempts_exists;
+    }
+
+    public function attempts(): HasMany
+    {
+        return $this->hasMany(ParakstisanasSesija::class, 'dokuments_id')
+            ->where('dokumenta_tips', \App\Signing\RentalDocument::TYPE)->where('is_demo', true);
+    }
 
     public function getDatumsAttribute(): string
     {

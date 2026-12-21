@@ -127,6 +127,79 @@ let showPickupReservations = false
 let transportFixture = 'default'
 let bookingSequence = 300
 let latestBooking
+const signing = {
+  enabled: true, is_demo: true, session: null, status: 'unsigned', history: [], count: 0,
+  parties: { nomnieks: 'unsigned', iznomatajs: 'unsigned' }, signatures: {}, sha256: 'a'.repeat(64),
+}
+let signingLifetime = 120_000
+
+function agreementFixture (locale, request) {
+  if (locale === 'paraksti') {
+    return signingFixture(request)
+  }
+  const result = { document: {
+    locale, number: latestBooking.ligums.numurs, reference: 'Rezervācija #301 · 16/12/26 15:05 · Europe/Riga · v1.0',
+    title: { lv: 'Transportlīdzekļa nomas līgums', ru: 'Договор аренды транспортного средства', en: 'Vehicle rental agreement' }[locale],
+    warning: 'Projekts juridiskai pārbaudei pirms komerciālas lietošanas.', status: 'DEMO / NAV PARAKSTĪTS',
+    sections: [
+      { title: '1. Līguma puses', parties: [['Iznomātājs', 'SIA Īre', [['E-pasts', 'w'.repeat(65) + '@example.test']]], ['Nomnieks', 'Ирина Тестова', []]] },
+      { title: '3. Nomas periods', fields: [['Saņemšana', '16/12/26 15:05 (+02:00)']] },
+      { title: '4. Nomas maksa un norēķinu kārtība', rows: [['Nomas maksa pēc atlaides', '999999.99 EUR'], ['Kopā maksāšanai', '999999.99 EUR']] },
+      { title: '5. Drošības nauda', note: ['Piezīme', '<img src=x>' + 'Ю'.repeat(500)] },
+      { title: '20. Pušu paraksti', signatures: ['Iznomātājs', 'Nomnieks'] },
+    ],
+  } }
+  if (locale === 'lv' && latestBooking.ligums.signing) {
+    result.review = { token: 'review-lv', sha256: signing.sha256 }
+  }
+  return result
+}
+
+function signingFixture (request) {
+  const role = signIn.persona.loma === providerRole ? 'iznomatajs' : 'nomnieks'
+  const time = '21/12/26 15:05'
+  if (signing.session && Date.parse(signing.session.expires_at) <= Date.now()) {
+    signing.session = null
+    signing.parties[role] = 'expired'
+    signing.history[0].status = 'expired'
+  }
+  if (request.method === 'POST') {
+    const body = JSON.parse(request.postData)
+    if (body.method) {
+      assert.deepEqual(body, { review: 'review-lv', consent: true, method: body.method })
+      const card = body.method === 'eid'
+      signing.session = {
+        id: 'demo-session', step: card ? 'insert' : 'ready', method: body.method,
+        challenge: card ? 'DEMO-ABC01234' : '0123', expires_at: new Date(Date.now() + signingLifetime).toISOString(),
+      }
+      signing.parties[role] = 'pending'
+      signing.history.unshift({ role, method: body.method, time, status: 'pending' })
+    } else if (['connect', 'check'].includes(body.action)) {
+      signing.session.step = body.action === 'connect' ? 'connected' : 'ready'
+    } else {
+      if (body.action === 'confirm') {
+        assert.equal(signing.session.step, 'ready')
+        signing.count++
+        signing.signatures[role] = { method: signing.session.method, name: role === 'nomnieks' ? 'Ирина Тестова' : 'SIA Īre', signed_at: time }
+        signing.status = signing.count === 2 ? 'completed' : 'waiting_iznomatajs'
+        if (signing.count === 2) {
+          signing.final_sha256 = 'f'.repeat(64)
+        }
+        signing.parties[role] = 'signed'
+      } else {
+        assert.equal(body.action, 'reject')
+        signing.status = 'rejected'
+        signing.parties[role] = 'rejected'
+      }
+      signing.history[0].status = signing.parties[role]
+      signing.session = null
+    }
+  }
+  if (signing.session) {
+    signing.session.server_time = new Date().toISOString()
+  }
+  return { ...signing, role, can_sign: !signing.signatures[role] }
+}
 let calendarBlock
 let calendarNow
 let takenDay
@@ -542,18 +615,7 @@ socket.addEventListener('message', async event => {
           responseHeaders[0].value = 'application/pdf'
           responseBody = Buffer.from('%PDF-1.7').toString('base64')
         } else {
-          result = { document: {
-            locale, number: latestBooking.ligums.numurs, reference: 'Rezervācija #301 · 16/12/26 15:05 · Europe/Riga · v1.0',
-            title: { lv: 'Transportlīdzekļa nomas līgums', ru: 'Договор аренды транспортного средства', en: 'Vehicle rental agreement' }[locale],
-            warning: 'Projekts juridiskai pārbaudei pirms komerciālas lietošanas.', status: 'DEMO / NAV PARAKSTĪTS',
-            sections: [
-              { title: '1. Līguma puses', parties: [['Iznomātājs', 'SIA Īre', [['E-pasts', 'w'.repeat(65) + '@example.test']]], ['Nomnieks', 'Ирина Тестова', []]] },
-              { title: '3. Nomas periods', fields: [['Saņemšana', '16/12/26 15:05 (+02:00)']] },
-              { title: '4. Nomas maksa un norēķinu kārtība', rows: [['Nomas maksa pēc atlaides', '999999.99 EUR'], ['Kopā maksāšanai', '999999.99 EUR']] },
-              { title: '5. Drošības nauda', note: ['Piezīme', '<img src=x>' + 'Ю'.repeat(500)] },
-              { title: '20. Pušu paraksti', signatures: ['Iznomātājs', 'Nomnieks'] },
-            ],
-          } }
+          result = agreementFixture(locale, request)
         }
       } else if (url.pathname === '/api/rezervacijas/1/invoice') {
         responseHeaders[0].value = 'text/html'
@@ -843,6 +905,7 @@ try {
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
   if (process.env.CATALOG_CONTRACTS === '1') {
     await checkContracts()
+    await checkSigning()
     assert.deepEqual(failures, [])
   } else if (process.env.CATALOG_DEPOSITS === '1') {
     await checkDeposits()
@@ -1039,6 +1102,80 @@ async function checkContracts () {
   await click('.booking-documents .contract-view')
   await waitFor('!!document.querySelector(".contract[lang=lv] .signature")')
   console.log('PASS client, provider and admin contract preview, translations, escaped terms, PDF download and layout at 320, 768, 1280px')
+}
+
+async function checkSigning () {
+  latestBooking.ligums.signing = true
+  async function visit (role, width, theme, locale) {
+    signIn.persona = signedInPersona(role, true)
+    if (role === providerRole) {
+      signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+    }
+    await evaluate(`localStorage.setItem('easy-rent-locale','${locale}');localStorage.setItem('theme-mode','${theme}')`)
+    await resize(width, width === 320 ? 568 : 900)
+    await send('Page.navigate', { url: base + '/profile?section=reservations' })
+    await waitFor('!!document.querySelector(".reservation-card .signers") && document.documentElement.lang === "' + locale + '"')
+    await evaluate('document.querySelector(".signing").scrollIntoView({block:"center"})')
+    await delay(350)
+    await noOverflow()
+  }
+  async function choose (selector, translations = false) {
+    await click('.review-sign')
+    await waitFor('!!document.querySelector(".consent")')
+    assert.ok(await evaluate('document.querySelector(".sign-document").disabled'))
+    await click('.consent input')
+    if (translations) {
+      await click('.document-tools button:nth-child(2)')
+      assert.equal(await evaluate('!!document.querySelector(".sign-document")'), false)
+      await click('.translation button')
+      assert.ok(await evaluate('document.querySelector(".sign-document").disabled'))
+      await click('.consent input')
+      await evaluate('document.querySelector(".consent").scrollIntoView({block:"end"})')
+      await delay(350)
+      await screenshot('consent-320')
+    }
+    await click('.sign-document')
+    await click('.sign-dialog ' + selector)
+    await waitFor('!!document.querySelector(".sign-dialog [role=timer]")')
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".signing,.sign-dialog,.sign-dialog .v-card-text,.signers")].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)'), [])
+  }
+  await visit('klients', 320, 'dark', 'ru')
+  await screenshot('sign-panel-320')
+  await choose('.smart-id', true)
+  assert.equal(await evaluate('document.querySelector(".challenge .digits").textContent'), '0123')
+  await screenshot('sign-320')
+  await click('.sign-reject')
+  await waitFor('document.querySelector(".signing")?.textContent.includes("Подписание отклонено")')
+  signingLifetime = 2000
+  await choose('.eid')
+  await waitFor('document.querySelector(".signers")?.textContent.includes("Время ожидания истекло")')
+  signingLifetime = 120_000
+  await choose('.smart-id')
+  await click('.sign-dialog .heading button')
+  await waitFor('document.querySelector(".review-sign")?.textContent.includes("Продолжить")')
+  await click('.review-sign')
+  assert.equal(await evaluate('document.querySelector(".challenge .digits").textContent'), '0123')
+  await click('.sign-next')
+  await waitFor('document.querySelector(".progress-label")?.textContent.includes("1/2")')
+  await visit(providerRole, 768, 'light', 'lv')
+  await choose('.eid')
+  await click('.sign-next')
+  await click('.sign-next')
+  await waitFor('document.querySelector(".challenge")?.textContent.includes("Testa karte pārbaudīta")')
+  await screenshot('sign-768')
+  await click('.sign-next')
+  await waitFor('document.querySelector(".progress-label")?.textContent.includes("2/2")')
+  await visit('klients', 1280, 'dark', 'en')
+  await click('.signing summary')
+  await evaluate('document.querySelector(".signing").scrollIntoView({block:"center"})')
+  await delay(400)
+  await screenshot('sign-1280')
+  assert.equal(await evaluate('document.querySelectorAll(".signing li").length'), 4)
+  assert.equal(await evaluate('!!document.querySelector(".review-sign")'), false)
+  await evaluate('HTMLAnchorElement.prototype.click = function () { window.savedAgreement = this.download }')
+  await click('.final-pdf')
+  await waitFor('window.savedAgreement === "ER-NL-00000301-lv-demo.pdf"')
+  console.log('PASS signing consent, Smart-ID rejection and retry, eID, history and final PDF at 320, 768, 1280px')
 }
 
 async function checkDeposits () {

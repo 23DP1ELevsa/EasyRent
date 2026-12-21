@@ -9,6 +9,7 @@ use App\Models\Maksajums;
 use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
+use App\Signing\SigningNotices;
 use App\Support\AccountRestrictions;
 use App\Support\RentalAvailability;
 use App\Support\RentalPricing;
@@ -253,6 +254,7 @@ class StripePayments
         $payment->refresh();
         if ($issued === 'issued') {
             $this->sendReservationInvoiceEmails($booking->refresh(), $payment);
+            SigningNotices::paid($booking->getKey());
         }
 
         return $issued !== 'invalid';

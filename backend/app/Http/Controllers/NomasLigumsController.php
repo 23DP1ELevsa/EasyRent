@@ -6,6 +6,8 @@ use App\Contracts\AgreementPdf;
 use App\Contracts\RentalAgreement;
 use App\Models\NomasLigums;
 use App\Models\Rezervacija;
+use App\Signing\RentalDocument;
+use App\Signing\Signing;
 use Illuminate\Http\Request;
 
 final class NomasLigumsController extends Controller
@@ -41,6 +43,7 @@ final class NomasLigumsController extends Controller
         return response()->json([
             'document' => $document, 'snapshot_sha256' => $agreement->sha256,
             'reservation_status' => $booking->reservation_status,
+            'review' => $locale === 'lv' ? Signing::review(new RentalDocument($booking, $agreement), $actor) : null,
         ])->header('Cache-Control', 'private, no-store');
     }
 }

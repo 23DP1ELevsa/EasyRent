@@ -34,6 +34,15 @@ final class AgreementPdf
         return [$bytes, $file->sha256];
     }
 
+    public static function completed(NomasLigums $agreement, array $signatures, string $sourceHash): string
+    {
+        abort_unless($agreement->versija === TemplateV1::VERSION, 409);
+        $document = RentalAgreement::read($agreement, 'lv');
+        $document['status'] = 'DEMO  /  PARAKSTĪTS TESTA REŽĪMĀ';
+
+        return self::render('contracts.v1', $document + compact('signatures', 'sourceHash'));
+    }
+
     private static function render(string $view, array $document): string
     {
         $pdf = new Dompdf(new Options([

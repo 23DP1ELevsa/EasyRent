@@ -20,6 +20,7 @@
     <php>
         <env name="APP_ENV" value="testing"/>
         <env name="IDENTITY_VERIFICATION_MODE" value="off" force="true"/>
+        <env name="DOCUMENT_SIGNING_MODE" value="off" force="true"/>
         <env name="STRIPE_KEY" value="" force="true"/>
         <env name="STRIPE_SECRET" value="" force="true"/>
         <env name="STRIPE_WEBHOOK_SECRET" value="" force="true"/>

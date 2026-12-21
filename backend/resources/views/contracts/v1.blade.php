@@ -85,5 +85,8 @@
         <p class="note"><b>{{ $section['note'][0] }}</b><br>{{ $section['note'][1] }}</p>
     @endisset
 @endforeach
+@isset($signatures)
+    @include('contracts.signing-appendix')
+@endisset
 </body>
 </html>

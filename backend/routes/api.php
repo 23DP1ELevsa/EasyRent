@@ -13,6 +13,7 @@ use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RezervacijaController;
 use App\Http\Controllers\NomasLigumsController;
+use App\Http\Controllers\ParakstsController;
 use App\Http\Controllers\DepositController;
 use App\Http\Controllers\AtsauksmeController;
 use App\Http\Controllers\AdminDataController;
@@ -83,6 +84,12 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
     });
 
     Route::prefix('rezervacijas')->group(function () {
+        Route::get('/{id}/ligums/paraksti', [ParakstsController::class, 'show'])
+            ->whereNumber('id')->middleware('throttle:90,1,signing-read');
+        Route::post('/{id}/ligums/paraksti/sessions/{session?}', [ParakstsController::class, 'change'])
+            ->whereNumber('id')->whereUuid('session')->middleware('throttle:30,1,signing-change');
+        Route::get('/{id}/ligums/paraksti/pdf', [ParakstsController::class, 'download'])
+            ->whereNumber('id')->middleware('throttle:30,1,signing-file');
         Route::get('/{id}/ligums/{locale}/{format?}', NomasLigumsController::class)
             ->whereNumber('id')->whereIn('locale', ['lv', 'ru', 'en'])->where('format', 'pdf')
             ->middleware('throttle:30,1,ligums');

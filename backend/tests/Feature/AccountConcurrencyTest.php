@@ -380,9 +380,57 @@ class AccountConcurrencyTest extends TestCase
         $this->assertDatabaseHas('identitates_verifikacija', ['session_id' => $id, 'failure_reason' => 'rejected', 'verified_at' => null]);
     }
 
+    #[Group('mysql-race')]
+    public function test_parallel_rental_signatures_archive_one_copy(): void
+    {
+        $this->migrateDisposableDatabase();
+        config(['signing.mode' => 'demo']);
+        Mail::fake();
+        $this->stripe();
+        $owner = $this->account('pakalpojumu_sniedzejs');
+        $client = $this->account('klients');
+        $owner->update(['vards' => 'Demo', 'uzvards' => 'Owner']);
+        $client->update(['vards' => 'Demo', 'uzvards' => 'Client']);
+        $client->klients()->create([]);
+        $vehicle = $owner->pakalpojumuSniedzejs()->create([])->transportlidzekli()->create([
+            'veids_id' => TransportliedzieklsVeids::create(['nosaukums' => 'Auto', 'tips' => 'auto'])->getKey(),
+            'marka' => 'Test', 'modelis' => 'Car', 'registracijas_numurs' => 'TEST-1',
+            'dienas_nomas_cena' => 40, 'adrese' => 'Rīga', 'statuss' => 'pieejams',
+        ]);
+        $tokens = [$client->createToken('client')->plainTextToken, $owner->createToken('owner')->plainTextToken];
+        $this->withToken($tokens[0]);
+        $id = $this->postJson('/api/rezervacijas', $this->quoted([
+            'transportlidzeklis_id' => $vehicle->getKey(),
+            'sakuma_laiks' => now()->addDays(2)->toISOString(), 'beigu_laiks' => now()->addDays(3)->toISOString(),
+        ]))->assertCreated()->json('rezervacija_id');
+        $this->postJson("/api/rezervacijas/$id/payment-intent")->assertJsonPath('status', 'succeeded');
+        $base = "/api/rezervacijas/$id/ligums";
+        $paths = [];
+        foreach ($tokens as $token) {
+            Auth::forgetGuards();
+            $review = $this->withToken($token)->getJson("$base/lv")->assertOk()->json('review.token');
+            $session = $this->postJson("$base/paraksti/sessions", [
+                'method' => 'smart_id', 'consent' => true, 'review' => $review,
+            ])->assertOk()->json('session.id');
+            $paths[] = "$base/paraksti/sessions/$session";
+        }
+        $request = ['method' => 'POST', 'path' => $paths[1], 'token' => $tokens[1], 'body' => ['action' => 'confirm']];
+        $this->assertConcurrentRequest($request, function (Process $worker) use ($id, $paths, $tokens) {
+            Rezervacija::lockForUpdate()->findOrFail($id);
+            $this->startBlockedRequest($worker);
+            $this->withToken($tokens[0])->postJson($paths[0], ['action' => 'confirm'])->assertOk();
+        }, 200);
+        $this->assertDatabaseCount('dokumenta_paraksts', 2);
+        $this->assertDatabaseCount('parakstits_dokuments', 1);
+        $this->getJson("$base/paraksti")->assertJsonPath('status', 'completed');
+        $this->getJson("$base/paraksti/pdf")->assertOk();
+    }
+
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void
     {
-        $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key'), 'IDENTITY_VERIFICATION_MODE' => config('identity.mode')]);
+        $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key'),
+            'IDENTITY_VERIFICATION_MODE' => config('identity.mode'), 'DOCUMENT_SIGNING_MODE' => config('signing.mode'),
+            'MAIL_MAILER' => 'array']);
         try {
             DB::transaction(fn () => $whileBlocked($worker));
             $this->assertSame(0, $worker->wait(), $worker->getErrorOutput());

@@ -115,7 +115,7 @@ class Rezervacija extends Model
     public function ligums(): HasOne
     {
         return $this->hasOne(NomasLigums::class, 'rezervacija_id')
-            ->select('rezervacija_id', 'numurs', 'versija', 'izveides_datums');
+            ->select('rezervacija_id', 'numurs', 'versija', 'izveides_datums')->withExists('attempts');
     }
 
     public function deposit(): HasOne

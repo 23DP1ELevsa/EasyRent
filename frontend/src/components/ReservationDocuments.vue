@@ -8,7 +8,7 @@
         <p>{{ agreement.numurs }} · {{ agreement.datums }} · v{{ agreement.versija }}</p>
         <p class="document-state">
           <template v-if="!paid">{{ t(inactive ? 'documents.inactive' : 'documents.draft') }} · </template>
-          {{ t('documents.unsigned') }}
+          {{ t(signing ? 'signing.original' : 'documents.unsigned') }}
         </p>
       </div>
       <div class="document-buttons">
@@ -27,12 +27,23 @@
           :loading="downloading"
           prepend-icon="mdi-file-pdf-box"
           variant="text"
-          @click="download"
+          @click="download()"
         >
           {{ t('documents.download') }} · {{ language.toUpperCase() }}
         </v-btn>
       </div>
     </div>
+    <DocumentSigning
+      v-if="signing"
+      :key="signingPath"
+      ref="signatures"
+      :agreement="agreement"
+      :downloading="downloading"
+      :path="signingPath"
+      @available="canReview = $event"
+      @download="download(true)"
+      @review="openOriginal"
+    />
     <slot name="additional-documents" />
     <v-dialog
       v-if="agreement"
@@ -65,7 +76,28 @@
             {{ t(error) }}
             <v-btn variant="text" @click="retry++">{{ t('rental.retry') }}</v-btn>
           </v-alert>
-          <ContractPreview v-else-if="content" :content="content" />
+          <template v-else-if="content">
+            <p v-if="signing && language !== 'lv'" class="translation">
+              {{ t('signing.translation') }} · {{ agreement.numurs }} · v{{ agreement.versija }}
+              <v-btn color="primary" variant="text" @click="openOriginal">{{ t('documents.original') }} · LV</v-btn>
+            </p>
+            <ContractPreview :content="content" />
+            <div v-if="signing && review && canReview && language === 'lv'" class="consent">
+              <small>{{ t('signing.original') }} · {{ agreement.numurs }} · v{{ agreement.versija }}</small>
+              <code>SHA-256 · {{ review.sha256 }}</code>
+              <v-checkbox v-model="agreed" color="primary" hide-details :label="t('signing.consent')" />
+              <v-btn
+                class="sign-document"
+                color="primary"
+                :disabled="!agreed"
+                prepend-icon="mdi-draw-pen"
+                @click="choose"
+              >
+                {{ t('signing.sign') }}
+              </v-btn>
+              <small>{{ t('signing.demo') }}</small>
+            </div>
+          </template>
         </v-card-text>
         <v-card-actions>
           <v-btn
@@ -75,7 +107,7 @@
             :loading="downloading"
             prepend-icon="mdi-file-pdf-box"
             variant="flat"
-            @click="download"
+            @click="download()"
           >
             {{ t('documents.download') }} · {{ language.toUpperCase() }}
           </v-btn>
@@ -92,6 +124,7 @@
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import ContractPreview from './ContractPreview.vue'
+  import DocumentSigning from './DocumentSigning.vue'
 
   const props = defineProps({ booking: { type: Object, required: true }, provider: Boolean })
   const { t, supportedLanguages } = useLocale()
@@ -103,7 +136,14 @@
   const inactive = computed(() => ['cancelled', 'expired'].includes(props.booking.reservation_status)
     || props.booking.cancelled_at || props.booking.expired_at)
   const language = ref('lv')
-  const path = computed(() => '/api/rezervacijas/' + props.booking.rezervacija_id + '/ligums/' + language.value)
+  const base = computed(() => '/api/rezervacijas/' + props.booking.rezervacija_id + '/ligums/')
+  const path = computed(() => base.value + language.value)
+  const signingPath = computed(() => base.value + 'paraksti')
+  const signing = computed(() => paid.value && agreement.value?.signing)
+  const signatures = ref(null)
+  const canReview = ref(false)
+  const review = ref(null)
+  const agreed = ref(false)
   const open = ref(false)
   const content = ref(null)
   const loading = ref(false)
@@ -116,8 +156,26 @@
     return response?.status === 409 ? 'documents.integrity' : 'documents.unavailable'
   }
 
+  function openOriginal () {
+    language.value = 'lv'
+    open.value = true
+  }
+
+  function choose () {
+    if (!agreed.value || !canReview.value || !review.value || language.value !== 'lv') return
+    signatures.value.choose(review.value)
+    open.value = false
+  }
+
+  watch([signingPath, signing], () => {
+    canReview.value = false
+    open.value = false
+  })
+
   watch([open, path, retry], async ([active, url], _, cleanup) => {
     content.value = null
+    review.value = null
+    agreed.value = false
     error.value = ''
     if (!active) return
     const controller = new AbortController()
@@ -129,7 +187,10 @@
       if (!response.ok) throw new Error('Agreement unavailable')
       const data = await response.json()
       if (!data.document?.sections) throw new Error('Invalid agreement')
-      if (!controller.signal.aborted) content.value = data.document
+      if (!controller.signal.aborted) {
+        content.value = data.document
+        review.value = data.review
+      }
     } catch {
       if (!controller.signal.aborted) error.value = failure(response)
     } finally {
@@ -137,13 +198,13 @@
     }
   })
 
-  async function download () {
+  async function download (final = false) {
     if (downloading.value) return
     downloading.value = true
-    const filename = agreement.value.numurs + '-' + language.value + '.pdf'
+    const filename = agreement.value.numurs + '-' + (final ? 'lv-demo' : language.value) + '.pdf'
     let response
     try {
-      response = await apiFetch(path.value + '/pdf', { cache: 'no-store', signal: downloads.signal })
+      response = await apiFetch((final ? signingPath.value : path.value) + '/pdf', { cache: 'no-store', signal: downloads.signal })
       if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/pdf')) throw new Error('PDF unavailable')
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
@@ -172,6 +233,13 @@ p, small { color: var(--er-text-muted); font-size: .82rem; }
 .document-tools { flex-wrap: nowrap; padding: 10px 14px; border-bottom: 1px solid var(--er-stroke); }
 .document-tools .v-btn { min-width: 46px; }
 .document-dialog .document-body { padding: clamp(16px, 4vw, 36px); }
+.consent, .translation { display: grid; gap: .6rem; padding: 14px; background: var(--er-bg-soft); border-radius: var(--er-radius-md); overflow-wrap: anywhere; }
+.consent { margin-top: 24px; }
+.translation { margin-bottom: 20px; }
+.consent code { font-size: .75rem; }
+.consent :deep(.v-label) { font-size: .92rem; opacity: 1; }
+.consent .v-btn, .translation .v-btn { min-height: 40px; height: auto; padding: 10px 12px; }
+.consent :deep(.v-btn__content), .translation :deep(.v-btn__content) { white-space: normal; }
 .document-dialog .v-card-actions { justify-content: center; border-top: 1px solid var(--er-stroke); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .document-row .v-btn, .document-dialog .contract-pdf { max-width: 100%; height: auto; min-height: 38px; padding: 8px 10px; }
 .document-row :deep(.v-btn__content), .contract-pdf :deep(.v-btn__content) { white-space: normal; }
