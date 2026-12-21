@@ -6,12 +6,15 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
 class Rezervacija extends Model
 {
     protected $table = 'rezervacija';
     protected $primaryKey = 'rezervacija_id';
+
+    protected $hidden = ['insurance_snapshot'];
 
     protected $fillable = [
         'klients_id',
@@ -25,7 +28,6 @@ class Rezervacija extends Model
         'apmaksas_statuss',
         'transporta_snapshot',
         'pricing_snapshot',
-        'insurance_snapshot',
         'expires_at',
     ];
 
@@ -38,7 +40,6 @@ class Rezervacija extends Model
         'kopa_summa' => 'decimal:2',
         'transporta_snapshot' => 'array',
         'pricing_snapshot' => 'array',
-        'insurance_snapshot' => 'array',
         'expires_at' => 'immutable_datetime',
         'expired_at' => 'immutable_datetime',
         'cancelled_at' => 'immutable_datetime',
@@ -88,8 +89,15 @@ class Rezervacija extends Model
 
     public function expireIfDue(): int
     {
-        return static::whereKey($this->getKey())->due()
-            ->update(['expired_at' => DB::raw('COALESCE(expires_at, sakuma_laiks)')]);
+        return DB::transaction(function () {
+            $count = static::whereKey($this->getKey())->due()
+                ->update(['expired_at' => DB::raw('COALESCE(expires_at, sakuma_laiks)')]);
+            if ($count) {
+                DrosibasNauda::closeUnpaid($this->getKey());
+            }
+
+            return $count;
+        });
     }
 
     public static function expireDue(): int
@@ -102,6 +110,20 @@ class Rezervacija extends Model
         }
 
         return $count;
+    }
+
+    public function deposit(): HasOne
+    {
+        return $this->hasOne(DrosibasNauda::class, 'rezervacija_id');
+    }
+
+    public function showDepositStatus(): void
+    {
+        // Do not wait for the expiry scheduler to display the end of an unpaid hold.
+        if ($this->deposit?->statuss === 'awaiting_payment' && in_array($this->reservation_status, ['expired', 'cancelled'], true)) {
+            $this->deposit->statuss = 'not_collected';
+        }
+        $this->setAttribute('deposit_status', $this->deposit?->statuss ?? 'not_required');
     }
 
     public function klients(): BelongsTo

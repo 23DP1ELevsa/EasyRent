@@ -69,9 +69,13 @@ class StripeGateway
         return $this->client()->refunds->all(['payment_intent' => $id, 'limit' => 100])->autoPagingIterator();
     }
 
-    public function refund(string $id, int $cents, string $key): Refund
+    public function refund(string $id, int $cents, string $key, ?string $depositKey = null): Refund
     {
-        return $this->client()->refunds->create(['payment_intent' => $id, 'amount' => $cents],
-            ['idempotency_key' => $key]);
+        $params = ['payment_intent' => $id, 'amount' => $cents];
+        if ($depositKey !== null) {
+            $params['metadata'] = ['deposit_key' => $depositKey];
+        }
+
+        return $this->client()->refunds->create($params, ['idempotency_key' => $key]);
     }
 }

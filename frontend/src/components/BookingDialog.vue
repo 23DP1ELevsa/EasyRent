@@ -27,13 +27,13 @@
             {{ problem || error }}
             <v-btn v-if="error && !quote && !pendingId" size="small" variant="text" @click="retry++">{{ t('rental.retry') }}</v-btn>
           </v-alert>
-          <InsuranceTerms v-if="quote" :key="quote.quote_token" :expanded="!!error" :terms="quote.insurance" />
           <div v-if="quote" class="summary mt-3">
             <div>{{ t('rental.duration') }} <b>{{ duration }}</b></div>
             <div>{{ t('rental.rate') }} <b>{{ t('rental.' + quote.unit) }}</b></div>
             <div>{{ t(quote.unit === 'hour' ? 'rental.hourPrice' : 'map.pricePerDay') }} <b>{{ quote.units }} × {{ formatPrice(quote.unit_price) }}</b></div>
             <div>{{ t('rental.until') }} <b>{{ formatDateTime(quote.paid_until) }}</b></div>
             <DiscountBreakdown :pricing="quote" />
+            <DepositSummary :key="quote.quote_token" :pricing="quote" />
             <small v-if="new Date(quote.paid_until) > end">{{ t('rental.cutoff') }}</small>
             <small v-if="quote.hold_minutes">{{ t('payment.window', { minutes: quote.hold_minutes }) }}</small>
           </div>
@@ -82,9 +82,9 @@
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { durationLabel, formatDateTime, instant, zone as timezone } from '@/utils/calendar'
+  import DepositSummary from './DepositSummary.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
   import IdentityDialog from './IdentityDialog.vue'
-  import InsuranceTerms from './InsuranceTerms.vue'
   import RentalRates from './RentalRates.vue'
   import VehicleCalendar from './VehicleCalendar.vue'
 

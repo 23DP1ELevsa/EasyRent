@@ -2,7 +2,8 @@
 // Set CATALOG_FAVORITES=1 to run only the favorites scenario.
 // Set CATALOG_IDENTITY=1 for identity verification and returning to interrupted forms.
 // Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
-// Set CATALOG_DISCOUNTS=1 for discounts, insurance, calendar and checkout.
+// Set CATALOG_DEPOSITS=1 for provider, client and admin deposit actions.
+// Set CATALOG_DISCOUNTS=1 for discounts, deposit, calendar and checkout.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -184,11 +185,10 @@ const fullPickupAddress = 'Brīvības iela 10, Rīga, LV-1010'
 const photoFixture = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNkaGhgYGAAAASOAQIcpy90AAAAAElFTkSuQmCC'
 const publicPhotos = '/api/transport/1/public-photos'
 const testDiscounts = process.env.CATALOG_DISCOUNTS === '1'
-const insurance = { octa: 'yes', kasko: 'na', deductible: '0.00', valid_until: '2035-12-31', exclusions: 'Racing', coverage: 'Theft' }
-const quotedInsurance = testDiscounts ? { ...insurance, valid_until: localFields(Date.now()).date, deductible: '125.50', validity: 'ends_early' } : null
-const discountedQuote = { subtotal: '20.00', discount_percent: 10, discount_amount: '2.00', total: '18.00' }
+const depositQuote = { deposit_cents: 12550, deposit_terms: 'Return clean' }
+const discountedQuote = { subtotal: '20.00', discount_percent: 10, discount_amount: '2.00', rental_total: '18.00', ...depositQuote, total: '143.50' }
 const vehicles = Array.from({ length: 12 }, (_, index) => ({
-  insurance: testDiscounts && index === 0 ? insurance : null,
+  ...(testDiscounts && index === 0 ? depositQuote : {}),
   discounts_enabled: (testDiscounts || process.env.CATALOG_FAVORITES === '1') && index === 0,
   discounts: index === 0 ? [{ minimum: 4, unit: 'hour', percent: 10 }, { minimum: 7, unit: 'day', percent: 20 }] : [],
   transportlidzeklis_id: index + 1,
@@ -281,7 +281,6 @@ function bookingResponse (pathname, { method, postData }) {
     const period = JSON.parse(postData)
     return {
       quote_token: 'a'.repeat(64), unit: 'day', units: 1, unit_price: '20.00',
-      insurance: quotedInsurance,
       paid_until: period.beigu_laiks, total: '20.00', duration_seconds: 86_400,
       ...(testDiscounts && { ...discountedQuote, duration_seconds: 14400, unit: 'hour', units: 4, unit_price: '5.00', settings: vehicles[0] }),
     }
@@ -292,7 +291,7 @@ function bookingResponse (pathname, { method, postData }) {
       return { pending_id: latestBooking.rezervacija_id, message: 'Continue payment' }
     }
     latestBooking = {
-      insurance_snapshot: quotedInsurance,
+      deposit: testDiscounts ? { statuss: 'awaiting_payment', amount_cents: 12550 } : null,
       ...JSON.parse(postData),
       transportlidzeklis: vehicles.find(item => item.transportlidzeklis_id === JSON.parse(postData).transportlidzeklis_id),
       pricing_snapshot: bookingResponse('/api/rezervacijas/quote', { method, postData }),
@@ -411,6 +410,16 @@ socket.addEventListener('message', async event => {
           responseCode = 403
           result = { code: 'email_not_verified' }
         }
+      } else if (url.pathname === '/api/admin/deposits') {
+        result = { last_page: 1, data: [{ ...latestBooking.deposit, rezervacija: latestBooking }] }
+      } else if (request.method === 'POST' && (url.pathname.startsWith('/api/rezervacijas/301/deposit/') || url.pathname === '/api/admin/deposits/301/resolve')) {
+        const name = url.pathname.split('/').pop()
+        const statuss = { complete: 'awaiting_return', request: 'requested', dispute: 'disputed', resolve: 'refunding' }[name]
+        result = latestBooking.deposit
+        result.statuss = statuss
+        if (name === 'request') Object.assign(result, { requested_cents: 5000, evidence: [{ id: 21, mime_type: 'image/png' }] })
+        if (name === 'resolve') result.retained_cents = 2500
+        result.history.push({ id: result.history.length + 1, event: statuss, reason: 'QA evidence', role: signIn.persona.loma, created_at: new Date().toISOString() })
       } else if (url.pathname === '/api/admin/dashboard') {
         const days = Number(url.searchParams.get('days') || 30)
         result = {
@@ -563,7 +572,7 @@ socket.addEventListener('message', async event => {
         result = seconds === 61 * 3600
           ? { total: '60.00', unit_price: '20.00', units: 3, unit: 'day', duration_seconds: seconds }
           : { total: '20.00', unit_price: '5.00', units: 4, unit: 'hour', duration_seconds: seconds }
-        if (testDiscounts && seconds === 14400) Object.assign(result, discountedQuote)
+        if (testDiscounts) Object.assign(result, seconds === 14400 ? discountedQuote : { ...depositQuote, rental_total: '20.00', total: '145.50' })
       } else if (url.pathname === '/api/transport/veidi') {
         result = types
       } else if (url.pathname === '/api/transport') {
@@ -810,7 +819,10 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  if (process.env.CATALOG_IDENTITY === '1') {
+  if (process.env.CATALOG_DEPOSITS === '1') {
+    await checkDeposits()
+    assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_IDENTITY === '1') {
     await checkIdentity()
     assert.deepEqual(failures, [])
   } else if (testDiscounts) {
@@ -909,9 +921,8 @@ async function checkIdentity () {
   await waitFor(`[...document.querySelectorAll('.v-menu.v-overlay--active .v-list-item-title')].some(el => el.textContent === 'B')`)
   await evaluate(`[...document.querySelectorAll('.v-menu.v-overlay--active .v-list-item-title')].find(el => el.textContent === 'B').closest('.v-list-item').click()`)
   await input('.provider-panel .pricing input[inputmode=decimal]', '50')
-  await click('.provider-panel .insurance-fields > summary')
-  await input('.provider-panel .insurance-fields input[inputmode=decimal]', '120,50')
-  await click('.provider-panel .insurance-fields .v-checkbox .v-label')
+  await click('.provider-panel .deposit-fields .v-switch .v-label')
+  await input('.provider-panel .deposit-fields input[inputmode=decimal]', '120,50')
   await evaluate(`(async () => {
     const dataTransfer = new DataTransfer()
     const blob = await new Promise(resolve => document.createElement('canvas').toBlob(resolve))
@@ -926,13 +937,13 @@ async function checkIdentity () {
   await click('.identity-panel .actions button')
   await click('.identity-panel .challenge button')
   assert.equal(await evaluate('document.querySelector(".provider-panel .pricing input[inputmode=decimal]").value'), '50')
-  assert.equal(await evaluate('document.querySelector(".provider-panel .insurance-fields input[inputmode=decimal]").value'), '120,50')
-  assert.equal(await evaluate('document.querySelector(".provider-panel .insurance-fields input[type=checkbox]").checked'), true)
+  assert.equal(await evaluate('document.querySelector(".provider-panel .deposit-fields input[inputmode=decimal]").value'), '120,50')
+  assert.equal(await evaluate('document.querySelector(".provider-panel .deposit-fields input[type=checkbox]").checked'), true)
   assert.ok(await evaluate('!!document.querySelector(".photo-picker__grid img")'))
   await click('.provider-panel button[type=submit]')
   await waitFor('!document.querySelector(".provider-panel")')
   assert.equal(writes.at(-1).path, '/api/transport')
-  console.log('PASS return to listing with photos, insurance and pricing intact')
+  console.log('PASS return to listing with photos, deposit and pricing intact')
   signIn.persona = signedInPersona('administrators', true)
   adminUser.identity = { is_demo: true, method: 'eid', status: 'verified', verified_at: '2026-12-21T11:23:00Z' }
   await resize(1280, 800)
@@ -944,6 +955,82 @@ async function checkIdentity () {
   await waitFor('document.querySelector(".record-fields")?.textContent.includes("eID (DEMO)")')
   assert.match(await evaluate('document.querySelector(".record-fields").textContent'), /21\/12\/26 · 13:23/)
   console.log('PASS admin verification filter, status, test method and date')
+}
+
+async function checkDeposits () {
+  const end = new Date(Date.now() + 172_800_000).toISOString()
+  latestBooking = {
+    rezervacija_id: ++bookingSequence, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed',
+    kopa_summa: '143.50', sakuma_laiks: new Date(Date.now() + 86_400_000).toISOString(), beigu_laiks: end,
+    transportlidzeklis: vehicles[0],
+    pricing_snapshot: { ...discountedQuote, paid_until: end, unit: 'day', units: 1, unit_price: '20.00' },
+    deposit: { rezervacija_id: 301, statuss: 'paid', amount_cents: 12550, requested_cents: 0, retained_cents: 0, refunded_cents: 0, history: [], evidence: [] },
+    maksajumi: [{ maksajums_id: 301, rezervacija_id: 301, summa: '143.50', is_test: true, statuss: 'apstiprinats', payment_method: 'google_pay', created_at: new Date().toISOString() }],
+  }
+  async function checkPanel (name) {
+    await evaluate('document.querySelector(".deposit-panel").scrollIntoView({block:"start"})')
+    await delay(400)
+    await noOverflow()
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.deposit-panel,.deposit-panel form,.deposit-panel .claim,.deposit-panel .actions')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [], name)
+    await screenshot('deposit-' + name)
+  }
+  const submit = '.deposit-panel button[type=submit]'
+  const field = '.deposit-panel input[inputmode=decimal]'
+  signIn.persona = signedInPersona(providerRole, true)
+  signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+  await evaluate("localStorage.setItem('easy-rent-locale','ru');localStorage.setItem('theme-mode','dark')")
+  await resize(390, 844)
+  await send('Page.navigate', { url: base + '/profile?section=reservations' })
+  await waitFor('!!document.querySelector("[data-action=complete]")')
+  await click('[data-action=complete]')
+  await click(submit)
+  await waitFor('!!document.querySelector("[data-action=request]")')
+  await click('[data-action=request]')
+  await input(field, '200')
+  await input('.deposit-panel textarea', 'QA evidence')
+  await evaluate(`(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['fixture'], 'proof.png', { type: 'image/png' }))
+    const el = document.querySelector('.deposit-panel input[type=file]')
+    el.files = dt.files
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  assert.ok(await evaluate('document.querySelector(".deposit-panel button[type=submit]").disabled'))
+  await input(field, '50,00')
+  for (const [w, h] of [[320, 568], [390, 844], [768, 1024], [1280, 800]]) {
+    await resize(w, h)
+    await checkPanel('request-' + w)
+  }
+  await click(submit)
+  await waitFor('!!document.querySelector(".deposit-panel .claim")')
+  signIn.persona = signedInPersona('klients', true)
+  await evaluate("localStorage.setItem('easy-rent-locale','lv');localStorage.setItem('theme-mode','light')")
+  await resize(390, 844)
+  await send('Page.navigate', { url: base + '/profile?section=payments' })
+  await waitFor('!!document.querySelector(".history .deposit-summary")')
+  await noOverflow()
+  await click('.v-alert a[href*="booking=301"]')
+  await waitFor('!!document.querySelector("[data-action=dispute]")')
+  await click('.deposit-panel summary')
+  await checkPanel('client')
+  await click('[data-action=dispute]')
+  await input('.deposit-panel textarea', 'Disputed')
+  await click(submit)
+  await waitFor('!document.querySelector(".deposit-panel form")')
+  assert.equal(latestBooking.deposit.statuss, 'disputed')
+  signIn.persona = signedInPersona('administrators', true)
+  await evaluate("localStorage.setItem('easy-rent-locale','en')")
+  await send('Page.navigate', { url: base + '/admin/deposits' })
+  await waitFor('!!document.querySelector(".records-table tbody button")')
+  await click('.records-table tbody button')
+  await click('[data-action=resolve]')
+  await input(field, '25')
+  await input('.deposit-panel textarea', 'Approved 25')
+  await checkPanel('admin')
+  await click(submit)
+  await waitFor('!document.querySelector(".deposit-panel form")')
+  assert.equal(latestBooking.deposit.statuss, 'refunding')
+  console.log('PASS deposit request, evidence, client dispute, payment history and admin resolution at 320–1280px')
 }
 
 async function checkDashboard () {
@@ -1119,7 +1206,7 @@ async function choosePeriod () {
 async function checkDiscounts () {
   await click('.point-row__select')
   await waitFor('document.querySelector(".rental-vehicle .discount-badge")?.textContent.includes("20%")')
-  assert.match(await evaluate('document.querySelector(".rental-vehicle .insurance").innerText'), /OCTA/)
+  assert.match(await evaluate('document.querySelector(".rental-vehicle .deposit-summary").innerText'), /125\.50/)
   signIn.persona = signedInPersona(providerRole, true)
   signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
   for (const [locale, title] of [['lv', 'Atlaides par nomas ilgumu'], ['ru', 'Скидки за длительность аренды'], ['en', 'Rental duration discounts']]) {
@@ -1130,21 +1217,18 @@ async function checkDiscounts () {
       assert.equal(await evaluate('document.documentElement.dataset.theme'), theme)
       await click('.discount-terms summary')
       assert.ok(await evaluate(`document.querySelector('.discount-terms').textContent.includes('${title}')`))
-      await click('.insurance summary')
-      assert.match(await evaluate('document.querySelector(".insurance").innerText'), /31\/12\/35/)
-      assert.match(await evaluate('document.querySelector(".insurance").innerText'), /Racing/)
+      await click('.deposit-summary summary')
+      assert.match(await evaluate('document.querySelector(".deposit-summary").innerText'), /Return clean/)
       await click('.vehicle-card__actions button:last-child')
       await waitFor('document.querySelectorAll(".discount-rule").length === 2')
-      await click('.insurance-fields > summary')
-      await input('.insurance-fields input[inputmode=decimal]', '225,50')
-      await click('.insurance-fields .v-checkbox .v-label')
-      assert.equal(await evaluate('document.querySelector(".insurance-fields input[type=checkbox]").checked'), true)
+      await input('.deposit-fields input[inputmode=decimal]', '225,50')
+      assert.equal(await evaluate('document.querySelector(".deposit-fields input[type=checkbox]").checked'), true)
       for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 800]]) {
         await resize(width, height)
-        await evaluate('document.querySelector(".insurance-fields").scrollIntoView({block:"start"})')
+        await evaluate('document.querySelector(".deposit-fields").scrollIntoView({block:"start"})')
         await delay(150)
-        assert.deepEqual(await evaluate(`[...document.querySelectorAll('.insurance,.insurance-fields,.insurance-fields .pair,.insurance-fields .fields,.v-dialog .v-card-text')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [], locale + theme + width)
-        if (width === 390 || width === 768) await screenshot(`insurance-${locale}-${theme}-${width}`)
+        assert.deepEqual(await evaluate(`[...document.querySelectorAll('.deposit-summary,.deposit-fields,.deposit-fields .pair,.deposit-fields .fields,.v-dialog .v-card-text')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [], locale + theme + width)
+        if (width === 390 || width === 768) await screenshot(`deposit-${locale}-${theme}-${width}`)
       }
       await input('.discount-rule .minimum input', '168')
       await waitFor('!!document.querySelector(".discount-rule .rule-error")')
@@ -1166,16 +1250,13 @@ async function checkDiscounts () {
       await click('.discount-rule:has(+ button) button')
       assert.equal(await evaluate('document.querySelectorAll(".discount-rule").length'), 2)
       if (locale === 'en' && theme === 'dark') {
-        await input('.insurance-fields input[inputmode=numeric]', '311235')
-        await input('.insurance-fields input[inputmode=decimal]', '225,55')
-        assert.equal(await evaluate('document.querySelector(".insurance-fields input[type=checkbox]").checked'), false)
-        await click('.insurance-fields .v-checkbox .v-label')
+        await input('.deposit-fields input[inputmode=decimal]', '225,55')
         await click('.v-dialog .v-card-actions button:last-child')
-        await waitFor('!document.querySelector(".insurance-fields")')
-        const saved = JSON.parse(writes.at(-1).body).insurance
-        assert.equal(saved.deductible, '225.55')
-        assert.equal(saved.valid_until, '2035-12-31')
-        assert.equal(saved.confirmed, 1)
+        await waitFor('!document.querySelector(".deposit-fields")')
+        const saved = JSON.parse(writes.at(-1).body).deposit
+        assert.equal(saved.amount, '225.55')
+        assert.equal(saved.terms, 'Return clean')
+        assert.equal(saved.enabled, 1)
       }
     }
   }
@@ -1187,9 +1268,9 @@ async function checkDiscounts () {
   await choosePeriod()
   await waitFor('document.querySelector(".period-footer .discount-breakdown")?.textContent.includes("10%")')
   await input('.manual-time input', '1659')
-  await waitFor('document.querySelector(".price")?.textContent.includes("20.00") && !document.querySelector(".discount-breakdown")')
+  await waitFor('document.querySelector(".price")?.textContent.includes("145.50") && !document.querySelector(".discount-breakdown")')
   await input('.manual-time input', '1700')
-  await waitFor('document.querySelector(".price")?.textContent.includes("18.00")')
+  await waitFor('document.querySelector(".price")?.textContent.includes("143.50")')
   for (const [width, height] of [[320, 568], [1280, 800]]) {
     await resize(width, height)
     await noOverflow()
@@ -1197,18 +1278,18 @@ async function checkDiscounts () {
   }
   await click('.apply')
   await waitFor('document.querySelector(".summary .discount-breakdown")?.textContent.includes("10%")')
-  assert.match(await evaluate('document.querySelector(".v-dialog .insurance").innerText'), /125\.50/)
-  assert.match(await evaluate('document.querySelector(".v-dialog .insurance .warning").innerText'), /full rental/)
+  assert.match(await evaluate('document.querySelector(".v-dialog .deposit-summary").innerText'), /125\.50/)
+  assert.match(await evaluate('document.querySelector(".v-dialog .deposit-summary").innerText'), /18\.00/)
   await clickDialogButton('Reservation', 'Reserve')
   await waitFor('document.querySelector(".checkout .discount-breakdown")?.textContent.includes("10%")')
-  await click('.checkout .insurance summary')
-  assert.match(await evaluate('document.querySelector(".checkout .insurance").innerText'), /125\.50/)
-  assert.match(await evaluate('document.querySelector(".checkout .insurance").innerText'), /Racing/)
+  await click('.checkout .deposit-summary summary')
+  assert.match(await evaluate('document.querySelector(".checkout .deposit-summary").innerText'), /125\.50/)
+  assert.match(await evaluate('document.querySelector(".checkout .deposit-summary").innerText'), /Return clean/)
   await resize(390, 844)
   await noOverflow()
-  await screenshot('insurance-checkout')
-  assert.match(await evaluate('document.querySelector(".checkout .amount").textContent'), /18\.00/)
-  console.log('PASS insurance and discounts, three languages, both themes, mobile, tablet, desktop, calendar and checkout')
+  await screenshot('deposit-checkout')
+  assert.match(await evaluate('document.querySelector(".checkout .amount").textContent'), /143\.50/)
+  console.log('PASS deposit and discounts, three languages, both themes, mobile, tablet, desktop, calendar and checkout')
 }
 
 async function checkCalendar () {
@@ -1810,7 +1891,7 @@ async function checkCatalog () {
   const providerModal = await bounds('.rental-dialog .v-overlay__content')
   assert.ok(Math.abs(providerModal.x + providerModal.width / 2 - 720) < 2)
   assert.equal(await evaluate('document.querySelectorAll(".provider-panel form").length'), 1, 'Providers only see the vehicle form')
-  assert.equal(await evaluate('document.querySelectorAll(".provider-panel .v-select").length'), 7, 'Includes licence and insurance selectors')
+  assert.equal(await evaluate('document.querySelectorAll(".provider-panel .v-select").length'), 5, 'Includes licence selector')
   assert.ok(await evaluate('document.querySelector(".provider-panel button[type=submit]").disabled'))
   await evaluate(`document.querySelector('.provider-panel .driving-licence-select .v-field').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
   await waitFor(`[...document.querySelectorAll('.v-menu.v-overlay--active .v-list-item-title')].some(el => el.textContent === 'B')`)
@@ -1873,7 +1954,7 @@ async function checkCatalog () {
   await waitFor('!document.querySelector(".provider-panel")')
   await click('.list-catalog .rental-vehicle:first-child .rental-vehicle__actions .v-btn:last-child')
   assert.ok(await evaluate('document.querySelector(".v-dialog.v-overlay--active").textContent.includes("Edit vehicle")'), 'Owner edit action')
-  assert.equal(await evaluate('document.querySelectorAll(".v-dialog.v-overlay--active .v-select").length'), 7)
+  assert.equal(await evaluate('document.querySelectorAll(".v-dialog.v-overlay--active .v-select").length'), 5)
   await waitFor('document.querySelectorAll(".vehicle-photos .photo-preview").length === 2 && document.querySelector(".main-photo")?.textContent.includes("Main photo")')
   await clickDialogButton('Edit vehicle', 'Delete')
   await waitFor(`!!${dialogWithTitle('Delete vehicle')}`, 'Delete confirmation remains available')

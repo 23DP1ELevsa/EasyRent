@@ -223,9 +223,10 @@
           </div>
           <span>{{ durationLabel(quote.duration_seconds, t) }} · {{ t('rental.' + quote.unit) }} · {{ quote.units }} × {{ formatPrice(quote.unit_price) }}</span>
           <DiscountBreakdown compact :pricing="quote" />
+          <span v-if="quote.deposit_cents">{{ t('deposit.rental') }} {{ formatPrice(quote.rental_total) }} · {{ t('deposit.title') }} {{ formatPrice(quote.deposit_cents / 100) }}</span>
         </div>
         <span v-else aria-live="polite" class="feedback">{{ failed ? t('calendar.error') : checking || loading ? t('calendar.check') : problem || hint }}</span>
-        <strong v-if="quote" class="price"><small v-if="quote.discount_percent">{{ t('payment.total') }}</small> {{ formatPrice(quote.total) }}</strong>
+        <strong v-if="quote" class="price"><small v-if="quote.discount_percent || quote.deposit_cents">{{ t('payment.total') }}</small> {{ formatPrice(quote.total) }}</strong>
         <v-btn
           v-if="!target"
           class="confirm-pickup"

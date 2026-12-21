@@ -128,12 +128,22 @@
                     <td class="invoice-value">−{{ $pricing['discount_amount'] }} EUR</td>
                 </tr>
             @endif
+            @if (($pricing['deposit_cents'] ?? 0) > 0)
+                <tr>
+                    <td class="invoice-label"><strong>{{ __('deposit.rental') }}</strong></td>
+                    <td class="invoice-value">{{ $pricing['rental_total'] }} EUR</td>
+                </tr>
+                <tr>
+                    <td class="invoice-label"><strong>{{ __('deposit.title') }}</strong></td>
+                    <td class="invoice-value">{{ \App\Support\RentalPricing::euros($pricing['deposit_cents']) }} EUR</td>
+                </tr>
+            @endif
             <tr>
                 <td class="invoice-label" style="padding:10px 12px;border:1px solid #dbe3f0;background:#f8fafc;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;"><strong>{{ __('invoice.amount') }}</strong></td>
                 <td class="invoice-value" style="padding:10px 12px;border:1px solid #dbe3f0;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">{{ $amount }} EUR
                     @if ($pricing)
                         <br>{{ __('rental.'.$pricing['unit']) }} · {{ $pricing['units'] }} × {{ $pricing['unit_price'] }} EUR
-                        <br>{{ __('rental.until') }} · {{ \Carbon\CarbonImmutable::parse($pricing['paid_until'])->setTimezone('Europe/Riga')->format('Y-m-d H:i P') }}
+                        <br>{{ __('rental.until') }} · {{ \Carbon\CarbonImmutable::parse($pricing['paid_until'])->setTimezone('Europe/Riga')->format('d/m/y H:i') }}
                     @endif</td>
             </tr>
             <tr>

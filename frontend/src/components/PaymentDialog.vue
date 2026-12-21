@@ -51,7 +51,7 @@
             </div>
           </dl>
           <DiscountBreakdown :pricing="pricing" />
-          <InsuranceTerms snapshot :terms="booking.insurance_snapshot" />
+          <DepositSummary :pricing="pricing || {}" />
           <dl class="amount">
             <div><dt>{{ t('payment.total') }}</dt><dd>{{ formatPrice(booking.kopa_summa) }}</dd></div>
           </dl>
@@ -140,8 +140,8 @@
   import { formatDateTime as date } from '@/utils/calendar'
   import { paymentDeadline } from '@/utils/paymentTime'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
+  import DepositSummary from './DepositSummary.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
-  import InsuranceTerms from './InsuranceTerms.vue'
   import PaymentTimer from './PaymentTimer.vue'
   import StripePaymentForm from './StripePaymentForm.vue'
   import VehiclePhoto from './VehiclePhoto.vue'

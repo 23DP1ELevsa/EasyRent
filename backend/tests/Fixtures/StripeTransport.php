@@ -20,6 +20,8 @@ class StripeTransport implements ClientInterface
 
     public bool $loseRefundResponse = false;
 
+    public bool $rejectRefund = false;
+
     public function __construct(private bool $authorized = false)
     {
         config([
@@ -73,6 +75,9 @@ class StripeTransport implements ClientInterface
         } elseif ($path === '/v1/refunds') {
             if ($method === 'get') {
                 return [json_encode(['object' => 'list', 'data' => $this->refunds, 'has_more' => false]), 200, []];
+            }
+            if ($this->rejectRefund) {
+                return [json_encode(['error' => ['type' => 'invalid_request_error', 'message' => 'Rejected refund']]), 400, []];
             }
             $refund = $params + ['id' => 're_'.count($this->refunds), 'object' => 'refund', 'currency' => 'eur',
                 'status' => 'succeeded', 'created' => time(), 'charge' => $this->intent['latest_charge']['id']];

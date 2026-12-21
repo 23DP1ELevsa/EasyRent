@@ -119,8 +119,11 @@ class AccountDeletionController extends Controller
         $reservations = $this->reservations($persona);
         $count = (clone $reservations)->where('beigu_laiks', '>', now())
             ->blocking()->count();
-        $pendingPayments = $reservations->whereHas('maksajumi', fn ($query) => $query->where(fn ($q) => $q
-            ->where('statuss', 'gaida')->orWhereIn('refund_status', ['pending', 'failed'])))->count();
+        $pendingPayments = $reservations->where(fn ($q) => $q
+            ->whereHas('maksajumi', fn ($query) => $query->where(fn ($p) => $p
+                ->where('statuss', 'gaida')->orWhereIn('refund_status', ['pending', 'failed'])))
+            ->orWhereHas('deposit', fn ($d) => $d->whereIn('statuss',
+                ['paid', 'awaiting_return', 'requested', 'disputed', 'refunding', 'refund_failed'])))->count();
 
         $result = ['can_delete' => $count === 0 && $pendingPayments === 0, 'blocking_reservations_count' => $count];
         if ($count > 0 || $pendingPayments > 0) {

@@ -1,7 +1,7 @@
 <template>
   <section aria-labelledby="account-title" class="history">
     <p v-if="items.length === 0" class="surface account-panel text-center">{{ t('payment.empty') }}</p>
-    <article v-for="{ payment, vehicle } in pageItems" :key="payment.maksajums_id">
+    <article v-for="{ payment, vehicle, booking } in pageItems" :key="payment.maksajums_id">
       <div class="summary">
         <strong>#{{ payment.rezervacija_id }} · {{ vehicle }}</strong>
         <p>{{ date(payment.paid_at || payment.created_at) }}</p>
@@ -12,8 +12,13 @@
         <span v-if="payment.is_test">{{ t('payment.testMode') }}</span>
       </p>
       <strong class="amount">{{ formatPrice(payment.summa) }}</strong>
+      <div class="refund">
+        <DepositSummary v-if="booking.pricing_snapshot?.deposit_cents" :pricing="booking.pricing_snapshot || {}" total />
+        <p>{{ t('deposit.title') }} · {{ t('deposit.' + (booking.deposit?.statuss || 'not_required')) }}</p>
+        <p v-if="booking.deposit?.retained_cents">{{ t('deposit.kept') }} · {{ formatPrice(booking.deposit.retained_cents / 100) }}</p>
+      </div>
       <div v-if="payment.refund_status || payment.refunds?.length" class="refund">
-        <strong>{{ payment.refund_status === 'partial' ? t('payment.partial') : t('payment.refund') }}</strong>
+        <strong>{{ booking.deposit ? t('deposit.paymentRefund') : payment.refund_status === 'partial' ? t('payment.partial') : t('payment.refund') }}</strong>
         <span v-if="payment.refund_status && payment.refund_status !== 'partial'">{{ refundStatus(payment.refund_status) }}</span>
         <p v-for="(refund, index) in payment.refunds" :key="index">
           {{ date(refund.refunded_at || refund.requested_at) }} · {{ formatPrice(refund.amount_cents / 100) }} · {{ refundStatus(refund.status) }}
@@ -34,13 +39,14 @@
   import { computed, ref, watch } from 'vue'
   import { useLocale } from '@/stores/locale'
   import { formatDateTime as date } from '@/utils/calendar'
+  import DepositSummary from './DepositSummary.vue'
 
   const props = defineProps({ bookings: { type: Array, required: true } })
   const { t, formatPrice } = useLocale()
   const items = computed(() => props.bookings.flatMap(booking => {
     const vehicle = booking.transporta_snapshot || booking.transportlidzeklis
     return (booking.maksajumi || []).map(payment => ({
-      payment, vehicle: [vehicle?.marka, vehicle?.modelis].filter(Boolean).join(' '),
+      payment, booking, vehicle: [vehicle?.marka, vehicle?.modelis].filter(Boolean).join(' '),
     }))
   // eslint-disable-next-line unicorn/no-array-sort -- flatMap creates a new list, including on older mobile browsers
   }).sort((a, b) => Date.parse(b.payment.paid_at || b.payment.created_at) - Date.parse(a.payment.paid_at || a.payment.created_at)))

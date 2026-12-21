@@ -18,6 +18,14 @@
         </div>
       </template>
     </dl>
+    <template v-if="section === 'deposits'">
+      <DepositSummary v-if="row.rezervacija?.pricing_snapshot" class="mb-3" :pricing="row.rezervacija.pricing_snapshot" total />
+      <DepositPanel :record="row" role="admin" @changed="$emit('changed', $event)" />
+      <p v-for="refund in row.rezervacija?.maksajumi?.[0]?.refunds" :key="refund.stripe_refund_id" class="mt-2 text-body-2">
+        {{ date(refund.requested_at) }} · {{ format(refund.amount_cents / 100, 'money') }} · {{ format(refund.status, 'refund') }}
+      </p>
+    </template>
+    <DepositSummary v-if="section === 'payments' && row.rezervacija?.pricing_snapshot" :pricing="row.rezervacija.pricing_snapshot" total />
 
     <template v-if="section === 'bookings' && row.pricing_snapshot">
       <BookingPrice :pricing="row.pricing_snapshot" :paid-until="date(row.pricing_snapshot.paid_until)" />
@@ -78,6 +86,8 @@
 import { computed } from 'vue'
 import RentalRates from '@/components/RentalRates.vue'
 import BookingPrice from '@/components/BookingPrice.vue'
+import DepositPanel from '@/components/DepositPanel.vue'
+import DepositSummary from '@/components/DepositSummary.vue'
 import VehiclePhotos from '@/components/VehiclePhotos.vue'
 import { stateColor, useAdminFormat } from './format'
 import { sections, sectionPath } from './sections'
@@ -87,7 +97,7 @@ const props = defineProps({
   row: { type: Object, default: null },
   details: { type: Object, default: null },
 })
-defineEmits(['revoke', 'restriction-page'])
+defineEmits(['revoke', 'restriction-page', 'changed'])
 const { label, format, date, status, number } = useAdminFormat()
 const related = ['bookings', 'vehicles', 'reviews', 'reports', 'audit']
 const targetSection = computed(() => ({ user: 'users', vehicle: 'vehicles', review: 'reviews' })[props.row?.objekta_veids])

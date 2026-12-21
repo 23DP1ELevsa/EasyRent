@@ -33,6 +33,16 @@
       <v-alert v-else-if="provider && !providerId" type="error" variant="tonal">{{ t('map.messages.providerMissing') }}</v-alert>
       <v-skeleton-loader v-else-if="loading || paying" type="article, list-item-two-line" />
       <template v-else>
+        <v-alert
+          v-for="notice in notices"
+          :key="notice.id"
+          class="mb-3"
+          type="warning"
+          variant="tonal"
+        >
+          {{ t('deposit.notice', { id: notice.id }) }}
+          <v-btn class="ms-1" size="small" :to="{ query: notice.query }" variant="text">{{ t('deposit.open') }}</v-btn>
+        </v-alert>
         <ProfileOverview
           v-if="section === 'overview'"
           :groups="groups"
@@ -122,6 +132,12 @@
   const paying = computed(() => client.value && !!paymentIdFromQuery(route.query.payment))
   const { groups, bookings, fleet, loading, error, retry } = useAccountData(section, providerId, paying)
   const reservations = bookings.data
+  const notices = computed(() => {
+    if (!client.value || !['overview', 'reservations', 'payments'].includes(section.value)) return []
+    return ['active', 'history'].flatMap(tab => groups.value[tab]
+      .filter(item => item.deposit?.statuss === 'requested')
+      .map(({ rezervacija_id: id }) => ({ id, query: { section: 'reservations', tab, booking: id } })))
+  })
   const vehicles = computed(() => fleet.data.value || [])
   function resume (id, cancel) {
     if (client.value) flow.value.resume(id, cancel)

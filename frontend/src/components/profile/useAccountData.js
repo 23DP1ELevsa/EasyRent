@@ -88,6 +88,9 @@ export function useAccountData (section, providerId, paying) {
     const clock = performance.now()
     let wait = Infinity
     for (const item of items) {
+      if (item.deposit?.statuss === 'refunding') {
+        wait = Math.min(wait, 15_000)
+      }
       if (item.deadline == null && item.apmaksas_statuss !== 'apmaksata') {
         continue
       }

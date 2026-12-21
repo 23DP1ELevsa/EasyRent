@@ -23,7 +23,13 @@
         <p v-if="item.izveides_datums || item.rezervacijas_datums">{{ copy.reservations.bookedAt }} · {{ formatDateTime(item.izveides_datums || item.rezervacijas_datums) }}</p>
         <BookingPrice v-if="item.pricing_snapshot" :paid-until="formatDateTime(item.pricing_snapshot.paid_until)" :pricing="item.pricing_snapshot" />
       </div>
-      <InsuranceTerms snapshot :terms="item.insurance_snapshot" />
+      <DepositPanel
+        v-if="item.deposit"
+        :record="item.deposit"
+        :role="provider ? 'provider' : 'client'"
+        @changed="emit('sync')"
+      />
+      <p v-else-if="!item.pricing_snapshot" class="details">{{ t('deposit.title') }} · {{ t('deposit.not_required') }}</p>
       <AddressNavigation v-if="!provider && paid && item.pickup_location" v-bind="item.pickup_location" />
       <div class="d-flex align-center flex-wrap ga-2">
         <v-btn
@@ -51,7 +57,7 @@
   import { computed } from 'vue'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
-  import InsuranceTerms from '@/components/InsuranceTerms.vue'
+  import DepositPanel from '@/components/DepositPanel.vue'
   import PaymentTimer from '@/components/PaymentTimer.vue'
   import ReportButton from '@/components/ReportButton.vue'
   import { apiFetch } from '@/services/auth'

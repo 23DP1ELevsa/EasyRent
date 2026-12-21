@@ -67,49 +67,25 @@ class VehicleListingTest extends TestCase
         $this->get($url, ['If-None-Match' => $image->headers->get('ETag')])->assertStatus(304);
     }
 
-    public function test_insurance_is_optional_public_and_only_the_owner_can_replace_or_clear_it(): void
+    public function test_deposit_settings_are_owner_only_and_validate_multipart_and_json(): void
     {
-        $terms = ['octa' => 'yes', 'kasko' => 'no', 'deductible' => '0', 'confirmed' => '1',
-            'insurer' => 'Test', 'valid_until' => now()->addYear()->toDateString(),
-            'coverage' => 'Rīga', 'exclusions' => 'Off-road', 'conditions' => 'LV'];
-        $id = $this->api($this->owner, 'POST', '/api/transport', $this->payload(['insurance' => $terms]))
-            ->assertCreated()->assertJsonPath('insurance.deductible', '0.00')
-            ->assertJsonStructure(['insurance' => ['confirmed_at']])->json('transportlidzeklis_id');
+        $terms = ['enabled' => '1', 'amount' => '300.05', 'terms' => 'Return clean'];
+        $id = $this->api($this->owner, 'POST', '/api/transport', $this->payload(['deposit' => $terms]))
+            ->assertCreated()->assertJsonPath('deposit_cents', 30005)->json('transportlidzeklis_id');
         $url = "/api/transport/$id";
-        $this->api(null, 'GET', '/api/transport')->assertOk()->assertJsonPath('0.insurance.octa', 'yes');
-        $this->api($this->account('pakalpojumu_sniedzejs'), 'PUT', $url, ['insurance' => null])->assertForbidden();
-        $this->api($this->account('klients'), 'PUT', $url, ['insurance' => $terms])->assertForbidden();
-        $this->api($this->owner, 'PUT', $url, ['modelis' => 'New'])->assertOk()->assertJsonPath('insurance.kasko', 'no');
-        $this->api(null, 'GET', $url)->assertOk()->assertJsonPath('insurance.exclusions', 'Off-road');
-        $bike = TransportliedzieklsVeids::create(['nosaukums' => 'Velosipēds', 'tips' => 'bike']);
-        $this->api($this->owner, 'PUT', $url, ['veids_id' => $bike->getKey(),
-            'insurance' => ['octa' => 'na', 'coverage' => 'Theft', 'confirmed' => true]])
-            ->assertOk()->assertJsonPath('insurance.kasko', 'unknown')->assertJsonPath('insurance.octa', 'na')
-            ->assertJsonMissingPath('insurance.deductible');
-        $this->api($this->owner, 'PUT', $url, ['insurance' => null])->assertOk()->assertJsonPath('insurance', null);
-    }
-
-    public function test_invalid_insurance_cannot_be_published(): void
-    {
-        $url = '/api/transport/'.$this->legacy()->getKey();
-        $this->api(null, 'GET', $url)->assertOk()->assertJsonPath('insurance', null);
-        $cases = [
-            'deductible' => [-1, true, '1e2', '1.001', '100000000', []],
-            'valid_until' => ['2027-02-29', '31/12/30', now()->subDay()->toDateString()],
-            'insurer' => [str_repeat('a', 151)], 'conditions' => [false],
-            'coverage' => [str_repeat('a', 2001)], 'exclusions' => [['bad']],
-            'octa' => ['checked', true], 'kasko' => [1], 'confirmed' => [false, 'no'],
-        ];
-        foreach ($cases as $field => $values) {
-            foreach ($values as $bad) {
-                $this->api($this->owner, 'PUT', $url, ['insurance' => [$field => $bad] + ['confirmed' => true, 'octa' => 'yes']])
-                    ->assertUnprocessable()->assertJsonValidationErrors("insurance.$field");
-            }
+        $this->api($this->account('pakalpojumu_sniedzejs'), 'PUT', $url, ['deposit' => ['enabled' => false]])->assertForbidden();
+        $this->api(null, 'GET', $url)->assertJsonPath('deposit_terms', 'Return clean');
+        foreach ([-1, 0, true, '300.005', null, [], '1e3', '1000000'] as $amount) {
+            $this->api($this->owner, 'PUT', $url, ['deposit' => ['enabled' => true, 'amount' => $amount]])
+                ->assertUnprocessable()->assertJsonValidationErrors('deposit.amount');
         }
-        foreach ([['octa' => 'yes'], ['verified' => true, 'confirmed' => true], 'yes'] as $bad) {
-            $this->api($this->owner, 'PUT', $url, ['insurance' => $bad])->assertUnprocessable();
+        foreach ([['enabled' => true], ['enabled' => false, 'amount' => '10'], ['enabled' => 3],
+            ['amount' => 50], ['terms' => str_repeat('a', 2001)] + $terms, ['extra' => 'x'] + $terms] as $input) {
+            $this->api($this->owner, 'PUT', $url, ['deposit' => $input])->assertUnprocessable();
         }
-        $this->api(null, 'GET', $url)->assertJsonPath('insurance', null);
+        $this->api($this->owner, 'PUT', $url, ['deposit_cents' => 2])->assertOk()->assertJsonPath('deposit_cents', 30005);
+        $this->api($this->owner, 'PUT', $url, ['deposit' => ['enabled' => false]])
+            ->assertOk()->assertJsonPath('deposit_cents', 0)->assertJsonPath('deposit_terms', null);
     }
 
     public function test_only_owner_can_manage_saved_discounts(): void

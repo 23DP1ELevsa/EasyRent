@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Persona;
+use App\Models\DrosibasNauda;
+use Tests\Fixtures\VehicleImages;
 use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
 use App\Models\TransportliedzieklsVeids;
@@ -81,40 +83,211 @@ class RentalBookingTest extends TestCase
         $this->postJson('/api/rezervacijas', $payload)->assertCreated();
     }
 
-    public function test_insurance_changes_require_a_new_quote_and_never_rewrite_the_hold(): void
+    private function paidDeposit(bool $complete = true): string
     {
-        $period = $this->period();
-        $old = $this->quoted($period);
-        $terms = ['octa' => 'yes', 'valid_until' => '2026-12-15', 'deductible' => '125.5',
-            'confirmed' => true, 'exclusions' => 'Racing'];
+        $this->vehicle->update(['deposit_cents' => 30000, 'deposit_terms' => 'Return clean']);
+        $path = $this->hold();
+        $this->postJson("$path/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
+        $this->getJson($path)->assertJsonPath('deposit.statuss', 'paid');
         Sanctum::actingAs($this->owner);
-        $this->putJson($this->path, ['insurance' => $terms])->assertOk();
-        Sanctum::actingAs($this->client);
-        $changed = $this->postJson('/api/rezervacijas', $old)->assertConflict()
-            ->assertJsonPath('insurance.validity', 'ends_early')->assertJsonPath('insurance.deductible', '125.50');
-        $this->assertDatabaseEmpty('rezervacija');
-        $snapshot = $changed->json('insurance');
-        $id = $this->postJson('/api/rezervacijas', $period + ['quote_token' => $changed->json('quote_token'),
-            'insurance_snapshot' => ['deductible' => '0.00']])->assertCreated()
-            ->assertJsonPath('insurance_snapshot', $snapshot)->assertJsonMissingPath('pricing_snapshot.insurance')
-            ->json('rezervacija_id');
-        Sanctum::actingAs($this->owner);
-        $this->putJson($this->path, ['insurance' => null])->assertOk();
-        Sanctum::actingAs($this->client);
-        $this->getJson("/api/rezervacijas/$id")->assertOk()->assertJsonPath('insurance_snapshot', $snapshot)
-            ->assertJsonMissingPath('transportlidzeklis.insurance');
-        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonPath('0.insurance_snapshot', $snapshot);
+        if ($complete) {
+            $this->postJson("$path/deposit/complete")->assertOk()->assertJsonPath('statuss', 'awaiting_return');
+        }
+
+        return "$path/deposit";
     }
 
-    public function test_insurance_expires_after_the_last_riga_day_and_does_not_block_booking(): void
+    public function test_one_test_charge_discount_and_immutable_deposit_quote_and_invoice(): void
     {
-        $this->postJson('/api/rezervacijas/quote', $this->period())->assertJsonPath('insurance.octa', 'unknown');
-        $this->vehicle->update(['insurance' => ['octa' => 'yes', 'valid_until' => '2026-12-15']]);
-        $period = ['sakuma_laiks' => '2026-12-15T20:00:00Z', 'beigu_laiks' => '2026-12-15T22:00:00Z'] + $this->period();
-        $this->postJson('/api/rezervacijas/quote', $period)->assertOk()->assertJsonPath('insurance.validity', 'within_period');
-        $this->travelTo(now()->setDate(2026, 12, 15)->setTime(22, 0));
-        $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()
-            ->assertJsonPath('insurance_snapshot.validity', 'expired')->assertJsonPath('insurance_snapshot.octa', 'yes');
+        $stripe = $this->stripe(false);
+        $period = ['beigu_laiks' => '2026-12-19T10:00:00+02:00'] + $this->period();
+        $this->vehicle->discounts()->create(['minimum_hours' => 72, 'unit' => 'day', 'percent' => 10]);
+        $this->vehicle->update(['discounts_enabled' => true, 'deposit_cents' => 10000]);
+        $old = $this->quoted($period);
+        $this->vehicle->update(['deposit_cents' => 30000, 'deposit_terms' => 'Original']);
+        $changed = $this->postJson('/api/rezervacijas', $old)->assertConflict()->assertJsonPath('total', '435.00')
+            ->assertJsonPath('subtotal', '150.00')->assertJsonPath('discount_amount', '15.00')
+            ->assertJsonPath('rental_total', '135.00')->assertJsonPath('deposit_cents', 30000);
+        $this->vehicle->update(['deposit_terms' => 'New terms']);
+        $this->postJson('/api/rezervacijas', $period + ['quote_token' => $changed->json('quote_token')])->assertConflict();
+        $id = $this->postJson('/api/rezervacijas', $this->quoted($period) + ['deposit_cents' => 1, 'total' => '1.00'])
+            ->assertCreated()->assertJsonPath('deposit.statuss', 'awaiting_payment')->json('rezervacija_id');
+        $this->vehicle->update(['deposit_cents' => 0, 'deposit_terms' => null]);
+        $this->assertSame(43500, $stripe->intent['amount']);
+        $stripe->authorize('google_pay');
+        $this->postJson("/api/rezervacijas/$id/payment-intent")->assertJsonPath('status', 'succeeded');
+        $this->assertSame('google_pay', Maksajums::sole()->payment_method);
+        $this->getJson("/api/rezervacijas/$id")->assertJsonPath('deposit.amount_cents', 30000)
+            ->assertJsonPath('deposit.terms', 'New terms')->assertJsonPath('deposit_status', 'paid');
+        $this->get("/api/rezervacijas/$id/invoice")->assertOk()->assertSee('135.00 EUR')->assertSee('300.00 EUR')->assertSee('435.00 EUR');
+    }
+
+    public function test_deposit_refund_requires_verified_stripe_success_and_replays_are_harmless(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->paidDeposit(false);
+        $this->postJson("$path/refund")->assertConflict();
+        $this->postJson("$path/complete")->assertOk();
+        $stripe->loseRefundResponse = true;
+        $this->postJson("$path/refund")->assertOk()->assertJsonPath('statuss', 'refunding');
+        $this->postJson("$path/refund")->assertConflict();
+        $this->assertSame(30000, $stripe->refunds[0]['amount']);
+        $this->assertNotEmpty(collect($stripe->requests)->last()[3]);
+        $stripe->refunds[0]['status'] = 'pending';
+        $this->event($stripe->refunds[0], 'refund.created', forged: true)->assertBadRequest();
+        $this->event($stripe->refunds[0], 'refund.created')->assertNoContent();
+        $this->assertSame('refunding', DrosibasNauda::sole()->statuss);
+        $stripe->refunds[0]['status'] = 'succeeded';
+        $this->event($stripe->refunds[0], 'refund.updated', 'evt_update')->assertNoContent();
+        $this->event($stripe->refunds[0], 'refund.updated', 'evt_update')->assertNoContent();
+        $this->assertSame('refunded', DrosibasNauda::sole()->statuss);
+        $this->assertCount(1, $stripe->refunds);
+        $this->assertSame(1, DrosibasNauda::sole()->history()->where('event', 'refunded')->count());
+    }
+
+    public function test_only_admin_can_retry_a_confirmed_failed_deposit_refund_once(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->paidDeposit();
+        $this->postJson("$path/refund")->assertOk()->assertJsonPath('statuss', 'refunded');
+        $stripe->refunds[0]['status'] = 'failed';
+        $stripe->intent['latest_charge']['amount_refunded'] = 0;
+        $this->event($stripe->refunds[0], 'refund.failed', 'evt_failed')->assertNoContent();
+        $deposit = DrosibasNauda::sole();
+        $this->assertSame('refund_failed', $deposit->statuss);
+        $this->assertSame(0, $deposit->refunded_cents);
+        $retry = '/api/admin/deposits/'.$deposit->getKey().'/retry';
+        $this->postJson($retry)->assertForbidden();
+        Sanctum::actingAs(Persona::forceCreate(['loma' => 'administrators', 'epasts' => 'admin@example.test', 'email_verified_at' => now()]));
+        $this->postJson($retry)->assertOk()->assertJsonPath('statuss', 'refunded')->assertJsonPath('refunded_cents', 30000);
+        $this->postJson($retry)->assertConflict();
+        $this->event($stripe->refunds[0], 'refund.failed', 'evt_delayed')->assertNoContent();
+        $this->assertCount(2, $stripe->refunds);
+        $this->assertNotSame($stripe->refunds[0]['metadata']['deposit_key'], $stripe->refunds[1]['metadata']['deposit_key']);
+        $this->assertDatabaseHas('maksajums', ['refund_status' => 'partial']);
+        $this->assertDatabaseHas('stripe_refunds', ['status' => 'failed', 'refunded_at' => null]);
+    }
+
+    public function test_deposit_refund_recovers_after_outage_without_a_second_client_decision(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->paidDeposit();
+        $this->postJson("$path/request", ['amount' => '25.01', 'reason' => 'Cleaning', 'evidence' => [VehicleImages::file()]])->assertOk();
+        Sanctum::actingAs($this->client);
+        $stripe->offline = true;
+        $this->postJson("$path/accept")->assertOk()->assertJsonPath('statuss', 'refunding')
+            ->assertJsonPath('error_code', 'sync_unavailable')->assertJsonPath('refunded_cents', 0);
+        $this->postJson("$path/accept")->assertConflict();
+        $stripe->offline = false;
+        $this->travel(2)->minutes();
+        $this->artisan('payments:reconcile')->assertSuccessful();
+        $this->assertCount(1, $stripe->refunds);
+        $this->assertSame(27499, $stripe->refunds[0]['amount']);
+        $this->assertSame('partially_refunded', DrosibasNauda::sole()->statuss);
+        $this->assertNull(DrosibasNauda::sole()->error_code);
+    }
+
+    public function test_rejected_deposit_refund_without_a_stripe_id_requires_review(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->paidDeposit();
+        $stripe->rejectRefund = true;
+        $this->postJson("$path/refund")->assertOk()->assertJsonPath('statuss', 'refund_failed')
+            ->assertJsonPath('error_code', 'manual_review')->assertJsonPath('refunded_cents', 0);
+        Sanctum::actingAs(Persona::forceCreate(['loma' => 'administrators', 'epasts' => 'admin@example.test', 'email_verified_at' => now()]));
+        $this->postJson('/api/admin/deposits/'.DrosibasNauda::sole()->getKey().'/retry')->assertConflict();
+        $this->assertEmpty($stripe->refunds);
+    }
+
+    public function test_unidentified_external_partial_refund_blocks_automatic_deposit_refund(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->paidDeposit();
+        $stripe->intent['latest_charge']['amount_refunded'] = 100;
+        $this->postJson("$path/refund")->assertOk()->assertJsonPath('statuss', 'refunding');
+        $this->assertEmpty($stripe->refunds);
+        $stripe->refunds[] = ['id' => 're_external', 'object' => 'refund', 'currency' => 'eur', 'amount' => 100,
+            'payment_intent' => $stripe->intent['id'], 'charge' => $stripe->intent['latest_charge']['id'],
+            'status' => 'succeeded', 'created' => time()];
+        $this->event($stripe->refunds[0], 'refund.created')->assertNoContent();
+        $this->assertSame('refund_failed', DrosibasNauda::sole()->statuss);
+        $this->assertSame('manual_review', DrosibasNauda::sole()->error_code);
+        $this->postJson("$path/refund")->assertConflict();
+        $this->assertCount(1, $stripe->refunds);
+    }
+
+    public function test_deposit_and_rent_are_compensated_together_on_late_capture(): void
+    {
+        $stripe = $this->stripe();
+        $this->vehicle->update(['deposit_cents' => 30000]);
+        $path = $this->hold();
+        $this->travel(899)->seconds();
+        $stripe->afterCapture = fn () => $this->travel(1)->second();
+        $this->postJson("$path/payment-intent");
+        $this->event($stripe->intent, 'payment_intent.succeeded')->assertNoContent();
+        $this->assertCount(1, $stripe->refunds);
+        $this->assertSame(35000, $stripe->refunds[0]['amount']);
+        $this->getJson($path)->assertJsonPath('reservation_status', 'expired')
+            ->assertJsonPath('deposit.statuss', 'refunded')->assertJsonPath('deposit.refunded_cents', 30000);
+    }
+
+    public function test_deposit_evidence_is_private_and_disputes_require_admin_review(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->paidDeposit();
+        $data = ['amount' => '60', 'reason' => 'Cleaning'];
+        $this->postJson("$path/request", $data)->assertUnprocessable();
+        $data['evidence'] = [VehicleImages::file()];
+        $this->postJson("$path/request", ['amount' => 301] + $data)->assertUnprocessable();
+        $this->postJson("$path/request", ['reason' => ' '] + $data)->assertUnprocessable();
+        $file = $this->postJson("$path/request", $data)->assertOk()->assertJsonPath('statuss', 'requested')
+            ->assertJsonMissingPath('evidence.0.content')->json('evidence.0.id');
+        $this->postJson("$path/accept")->assertForbidden();
+        $this->postJson("$path/refund")->assertConflict();
+        $this->assertEmpty($stripe->refunds);
+        $adminPath = '/api/admin/deposits/'.DrosibasNauda::sole()->getKey().'/resolve';
+        $decision = ['amount' => '50.00', 'reason' => 'Receipt'];
+        $other = Persona::forceCreate(['loma' => 'klients', 'epasts' => 'other@example.test', 'email_verified_at' => now()]);
+        $other->klients()->create([]);
+        Sanctum::actingAs($other);
+        $this->getJson("$path/evidence/$file")->assertForbidden();
+        $this->postJson("$path/accept")->assertForbidden();
+        Sanctum::actingAs($this->client);
+        $this->getJson("$path/evidence/$file")->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->postJson("$path/dispute", ['reason' => 'Not agreed'])->assertOk()->assertJsonPath('statuss', 'disputed');
+        $this->postJson("$path/accept")->assertConflict();
+        $this->postJson($adminPath, $decision)->assertForbidden();
+        Sanctum::actingAs(Persona::forceCreate(['loma' => 'administrators', 'epasts' => 'admin@example.test', 'email_verified_at' => now()]));
+        $this->getJson('/api/admin/deposits?status=disputed')->assertOk()->assertJsonPath('data.0.requested_cents', 6000);
+        $this->postJson($adminPath, ['amount' => '61'] + $decision)->assertUnprocessable();
+        $this->postJson($adminPath, $decision)->assertOk()->assertJsonPath('statuss', 'partially_refunded')
+            ->assertJsonPath('retained_cents', 5000)->assertJsonPath('refunded_cents', 25000);
+        $this->postJson($adminPath, $decision)->assertConflict();
+        $this->assertCount(1, $stripe->refunds);
+        $this->assertSame(25000, $stripe->refunds[0]['amount']);
+    }
+
+    public function test_only_client_acceptance_can_finalize_uncontested_full_deposit_deduction(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->paidDeposit();
+        $this->postJson("$path/request", ['amount' => '300', 'reason' => 'Damage', 'evidence' => [VehicleImages::file()]])->assertOk();
+        Sanctum::actingAs($this->client);
+        $this->postJson("$path/accept")->assertOk()->assertJsonPath('retained_cents', 30000)->assertJsonPath('statuss', 'retained');
+        $this->assertEmpty($stripe->refunds);
+    }
+
+    public function test_deposit_expiry_and_cancellation_without_charge(): void
+    {
+        $stripe = $this->stripe(false);
+        $this->vehicle->update(['deposit_cents' => 30000]);
+        $path = $this->hold();
+        $this->deleteJson($path)->assertOk();
+        $this->getJson($path)->assertJsonPath('deposit_status', 'not_collected');
+        $path = $this->hold();
+        $this->travel(15)->minutes();
+        $this->getJson($path)->assertJsonPath('deposit_status', 'not_collected');
+        $this->assertEmpty($stripe->refunds);
     }
 
     public function test_discount_validation_is_atomic_and_thresholds_are_unique(): void

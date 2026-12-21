@@ -12,6 +12,7 @@ use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RezervacijaController;
+use App\Http\Controllers\DepositController;
 use App\Http\Controllers\AtsauksmeController;
 use App\Http\Controllers\AdminDataController;
 use App\Http\Controllers\AdminModerationController;
@@ -81,6 +82,9 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
     });
 
     Route::prefix('rezervacijas')->group(function () {
+        Route::get('/{id}/deposit/evidence/{file}', [DepositController::class, 'evidence'])->whereNumber(['id', 'file']);
+        Route::post('/{id}/deposit/{action}', [DepositController::class, 'change'])
+            ->whereNumber('id')->whereIn('action', ['complete', 'refund', 'request', 'accept', 'dispute'])->middleware('throttle:30,1,deposit');
         Route::get('/', [RezervacijaController::class, 'index']);
         Route::post('/quote', [RezervacijaController::class, 'quote'])->middleware('throttle:60,1,quotes');
         Route::post('/', [RezervacijaController::class, 'store'])->middleware([RequireIdentity::class.':klients', 'throttle:reservation-holds']);
@@ -111,6 +115,9 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministr
     Route::put('/transport/veidi/{id}', [TransportVeidsController::class, 'update'])->whereNumber('id');
 
     Route::prefix('admin')->group(function () {
+        Route::get('/deposits', [AdminDataController::class, 'deposits']);
+        Route::post('/deposits/{id}/{action}', [DepositController::class, 'change'])
+            ->whereNumber('id')->whereIn('action', ['resolve', 'retry'])->middleware('throttle:30,1,deposit');
         Route::get('/dashboard', [AdminDataController::class, 'dashboard']);
         foreach (['users', 'vehicles', 'categories', 'bookings', 'payments', 'reviews', 'reports', 'audit'] as $resource) {
             Route::get('/'.$resource, [AdminDataController::class, $resource]);

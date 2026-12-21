@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdministratoraDarbiba;
+use App\Models\DrosibasNauda;
 use App\Models\Atsauksme;
 use App\Models\LietotajaIerobezojums as Restriction;
 use App\Models\Maksajums;
@@ -193,6 +194,26 @@ class AdminDataController extends Controller
 
         return $this->page($request, $query, ['rezervacija_id', 'sakuma_laiks', 'beigu_laiks', 'kopa_summa', 'apmaksas_statuss', 'izveides_datums'],
             ['rezervacija_id', 'transportlidzeklis_id']);
+    }
+
+    public function deposits(Request $request): JsonResponse
+    {
+        $filters = $request->validate(['status' => [Rule::in(DrosibasNauda::STATES)]]);
+        $query = DrosibasNauda::with([
+            'history', 'evidence:id,rezervacija_id,mime_type',
+            'rezervacija.klients:klients_id,persona_id',
+            'rezervacija.klients.persona' => $this->person(),
+            'rezervacija.transportlidzeklis:'.self::VEHICLE,
+            'rezervacija.transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
+            'rezervacija.transportlidzeklis.sniedzejs.persona' => $this->person(),
+            'rezervacija.maksajumi:maksajums_id,rezervacija_id,statuss,stripe_status,refund_status,is_test,summa',
+            'rezervacija.maksajumi.refunds',
+        ]);
+        if (isset($filters['status'])) {
+            $query->where('statuss', $filters['status']);
+        }
+
+        return $this->page($request, $query, ['rezervacija_id', 'amount_cents', 'statuss', 'updated_at'], ['rezervacija_id']);
     }
 
     public function payments(Request $request): JsonResponse

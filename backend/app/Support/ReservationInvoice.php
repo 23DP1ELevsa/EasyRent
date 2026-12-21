@@ -36,11 +36,11 @@ class ReservationInvoice
             'invoiceNumber' => $payment->rekins,
             'transactionNumber' => $payment->tranzakcijas_numurs,
             'amount' => $payment->summa,
-            'paidAt' => $reservation->maksajuma_datums?->format('Y-m-d') ?? $payment->created_at?->format('Y-m-d'),
+            'paidAt' => $reservation->maksajuma_datums?->format('d/m/y') ?? $payment->created_at?->setTimezone(RentalPricing::ZONE)->format('d/m/y'),
             'reservationId' => $reservation->getKey(),
-            'reservedAt' => $reservation->izveides_datums?->format('Y-m-d H:i'),
-            'startAt' => $reservation->sakuma_laiks->setTimezone(RentalPricing::ZONE)->format('Y-m-d H:i P'),
-            'endAt' => $reservation->beigu_laiks->setTimezone(RentalPricing::ZONE)->format('Y-m-d H:i P'),
+            'reservedAt' => $reservation->izveides_datums?->setTimezone(RentalPricing::ZONE)->format('d/m/y H:i'),
+            'startAt' => $reservation->sakuma_laiks->setTimezone(RentalPricing::ZONE)->format('d/m/y H:i'),
+            'endAt' => $reservation->beigu_laiks->setTimezone(RentalPricing::ZONE)->format('d/m/y H:i'),
             'pricing' => $reservation->pricing_snapshot,
         ] + ($archived === null
             ? self::details($reservation)

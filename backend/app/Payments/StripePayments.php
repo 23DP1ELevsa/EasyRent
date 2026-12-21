@@ -3,6 +3,7 @@
 namespace App\Payments;
 
 use App\Mail\ReservationInvoiceMail;
+use App\Models\DrosibasNauda;
 use App\Models\LietotajaIerobezojums as Restriction;
 use App\Models\Maksajums;
 use App\Models\Persona;
@@ -62,6 +63,9 @@ class StripePayments
 
         try {
             return $this->process($payment->refresh(), $initializeOnly, $readRefunds);
+        } catch (\Throwable $error) {
+            DrosibasNauda::reportError($payment->rezervacija_id, 'sync_unavailable');
+            throw $error;
         } finally {
             $row->where('sync_token', $token)->update(['sync_token' => null, 'sync_until' => null]);
         }
@@ -107,7 +111,7 @@ class StripePayments
             }
             $confirmed = $this->commitDecision($payment, $intent, true);
             if ($readRefunds || ! $confirmed || $payment->refund_status || $intent->latest_charge->amount_refunded > 0) {
-                $this->refunds->reconcile($payment, ! $confirmed);
+                $this->refunds->reconcile($payment, ! $confirmed, $intent->latest_charge->amount_refunded);
             }
 
             return ['status' => $confirmed ? 'succeeded' : 'released'];
@@ -129,6 +133,9 @@ class StripePayments
         }
         $payment->statuss = $intent->status === 'requires_payment_method' && $intent->last_payment_error ? 'atteikts' : 'gaida';
         $payment->save();
+        if ($payment->statuss === 'atteikts') {
+            DrosibasNauda::reportError($booking->getKey(), 'payment_failed');
+        }
         if (! $active || ! in_array($intent->status, ['requires_action', 'requires_confirmation', 'requires_payment_method'], true)) {
             return ['status' => 'processing'];
         }
@@ -222,6 +229,10 @@ class StripePayments
                 $record->rekins = sprintf('ER-%s-%d', now()->format('YmdHis'), $locked->getKey());
                 $record->sync_after = null;
                 $record->save();
+                if ($deposit = $locked->deposit()->lockForUpdate()->first()) {
+                    $deposit->error_code = null;
+                    $deposit->transition('paid', amount: $deposit->amount_cents);
+                }
                 ReservationInvoice::archive($locked, $record);
 
                 return 'issued';
@@ -232,6 +243,10 @@ class StripePayments
             Rezervacija::whereKey($locked->getKey())->pendingPayment()->update(['cancelled_at' => now()]);
             $record->refund_status ??= 'pending';
             $record->save();
+            $deposit = $locked->deposit()->lockForUpdate()->first();
+            if ($deposit && in_array($deposit->statuss, ['awaiting_payment', 'not_collected'], true)) {
+                $deposit->transition('refunding', amount: $deposit->amount_cents, event: 'late_capture');
+            }
 
             return 'invalid';
         }, 3);
@@ -261,6 +276,7 @@ class StripePayments
             $booking = Rezervacija::lockForUpdate()->findOrFail($payment->rezervacija_id);
             $booking->expireIfDue();
             Rezervacija::whereKey($booking->getKey())->pendingPayment()->update(['cancelled_at' => now()]);
+            DrosibasNauda::closeUnpaid($booking->getKey());
             $payment->stripe_status = 'canceled';
             $payment->statuss = 'atteikts';
             $payment->sync_after = null;

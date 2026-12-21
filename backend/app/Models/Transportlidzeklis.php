@@ -14,6 +14,8 @@ class Transportlidzeklis extends Model
     protected $table = 'transportlidzeklis';
     protected $primaryKey = 'transportlidzeklis_id';
 
+    protected $hidden = ['insurance'];
+
     protected $fillable = [
         'sniedzejs_id',
         'veids_id',
@@ -28,7 +30,8 @@ class Transportlidzeklis extends Model
         'daily_pricing_type',
         'daily_return_time',
         'discounts_enabled',
-        'insurance',
+        'deposit_cents',
+        'deposit_terms',
         'blocked_dates',
         'adrese',
         'statuss',
@@ -42,7 +45,7 @@ class Transportlidzeklis extends Model
         'hourly_price' => 'decimal:2',
         'max_hourly_duration' => 'integer',
         'discounts_enabled' => 'boolean',
-        'insurance' => 'array',
+        'deposit_cents' => 'integer',
         'blocked_dates' => 'array',
         'archived_at' => 'datetime',
         'moderation_hidden_at' => 'datetime',

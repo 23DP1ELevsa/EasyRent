@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DrosibasNauda;
 use App\Models\Maksajums;
 use App\Models\LietotajaIerobezojums as Restriction;
 use App\Support\AccountRestrictions;
@@ -16,7 +17,6 @@ use App\Payments\StripePayments;
 use App\Support\RentalAvailability;
 use App\Support\RentalPricing;
 use App\Support\ReservationInvoice;
-use App\Support\VehicleInsurance;
 use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
@@ -53,6 +53,7 @@ class RezervacijaController extends Controller
 
         $party = fn ($query) => $query->withTrashed()->select('persona_id', 'vards', 'uzvards', 'deleted_at');
         $query = Rezervacija::with([
+            'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
             'klients:klients_id,persona_id',
             'klients.persona' => $party,
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
@@ -89,6 +90,7 @@ class RezervacijaController extends Controller
 
         $reservations = $query->get()->each(function (Rezervacija $reservation) {
             $reservation->append('reservation_status');
+            $reservation->showDepositStatus();
             if ($reservation->apmaksas_statuss === 'neapmaksata') {
                 $reservation->setAttribute('server_time', now()->toISOString());
             }
@@ -99,7 +101,7 @@ class RezervacijaController extends Controller
                     $party->makeHidden('persona_id');
                 }
             }
-            $reservation->transportlidzeklis?->makeHidden(['adrese', 'insurance']);
+            $reservation->transportlidzeklis?->makeHidden(['adrese', 'deposit_cents', 'deposit_terms']);
         });
 
         // Only expose images that are still public, including for historical bookings.
@@ -147,6 +149,7 @@ class RezervacijaController extends Controller
     private function checkout(Rezervacija $reservation, int $status = 200)
     {
         $reservation->load([
+            'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
             'transportlidzeklis' => fn ($vehicle) => $vehicle->withPhotoSummary(),
             'transportlidzeklis.veids',
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
@@ -154,8 +157,9 @@ class RezervacijaController extends Controller
         ]);
         $vehicle = $reservation->transportlidzeklis;
         $vehicle->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
-        $vehicle->unsetRelation('primaryPhoto')->makeHidden(['adrese', 'insurance']);
+        $vehicle->unsetRelation('primaryPhoto')->makeHidden(['adrese', 'deposit_cents', 'deposit_terms']);
         $reservation->setAttribute('server_time', now()->toISOString());
+        $reservation->showDepositStatus();
 
         return response()->json($reservation->append('reservation_status'), $status)->header('Cache-Control', 'no-store');
     }
@@ -222,7 +226,6 @@ class RezervacijaController extends Controller
                 RentalAvailability::check($transport, $start, $end);
 
                 $quote = $pricing->quote($transport, $start, $end);
-                $insurance = VehicleInsurance::snapshot($transport->insurance, $end);
                 $adjacent = $quote['unit'] === 'hour' && $transport->rezervacijas()
                     ->where('klients_id', $klients->getKey())
                     ->where(fn ($q) => $q->where('beigu_laiks', $start)->orWhere('sakuma_laiks', $end))
@@ -230,11 +233,11 @@ class RezervacijaController extends Controller
                 // A captured confirmation cannot recreate a cancelled or expired hold.
                 $token = hash_hmac('sha256', json_encode([
                     $klients->getKey(), $transport->getKey(), $start->timestamp, $end->timestamp, $quote, $adjacent,
-                    $klients->rezervacijas()->max('rezervacija_id'), $minutes, $insurance,
+                    $klients->rezervacijas()->max('rezervacija_id'), $minutes,
                 ], JSON_THROW_ON_ERROR), config('app.key'));
 
                 if (! $confirm || ! hash_equals($token, $data['quote_token'] ?? '')) {
-                    $result = $quote + ['quote_token' => $token, 'adjacent' => $adjacent, 'hold_minutes' => $minutes, 'insurance' => $insurance];
+                    $result = $quote + ['quote_token' => $token, 'adjacent' => $adjacent, 'hold_minutes' => $minutes];
                     if ($confirm) {
                         $result['message'] = __('rental.changed');
                     }
@@ -259,10 +262,17 @@ class RezervacijaController extends Controller
                     'expires_at' => $expires,
                     'kopa_summa' => $quote['total'],
                     'pricing_snapshot' => $quote,
-                    'insurance_snapshot' => $insurance,
                     'apmaksas_statuss' => 'neapmaksata',
                     'transporta_snapshot' => $transport->bookingSnapshot(),
                 ]);
+
+                if ($quote['deposit_cents'] > 0) {
+                    $deposit = $reservation->deposit()->create([
+                        'amount_cents' => $quote['deposit_cents'], 'terms' => $quote['deposit_terms'],
+                        'statuss' => 'awaiting_payment',
+                    ]);
+                    $deposit->transition('awaiting_payment', amount: $deposit->amount_cents);
+                }
 
                 return [$reservation, StripeGateway::configured() ? $payments->prepare($reservation) : null];
             }, newRental: true);
@@ -346,6 +356,7 @@ class RezervacijaController extends Controller
         $response = $this->withPendingReservation($request, $id, false, function (Transportlidzeklis $transport, Rezervacija $reservation) {
             $cancelled = Rezervacija::whereKey($reservation->getKey())->pendingPayment()->update(['cancelled_at' => now()]);
             abort_unless($cancelled === 1, 409, __('app.bookingPaymentExpired'));
+            DrosibasNauda::closeUnpaid($reservation->getKey());
 
             return response()->json(['message' => __('app.bookingCanceled'), 'reservation_status' => 'cancelled']);
         });

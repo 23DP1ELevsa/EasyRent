@@ -101,7 +101,7 @@
   import { useLoadingState } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
-  import { insuranceError, insuranceFields, insurancePayload } from '@/utils/insurance'
+  import { depositError, depositFields, depositPayload } from '@/utils/deposit'
   import { pricingError, pricingFields, pricingPayload } from '@/utils/rentalPricing'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
 
@@ -155,7 +155,7 @@
       degvielas_veids: '-',
       registracijas_numurs: '',
       ...pricingFields(),
-      insurance: insuranceFields(),
+      deposit: depositFields(),
       statuss: 'pieejams',
     }
   }
@@ -211,7 +211,7 @@
       atrumkarba: vehicle.atrumkarba || '-',
       degvielas_veids: vehicle.degvielas_veids || '-',
       ...pricingFields(vehicle),
-      insurance: insuranceFields(vehicle.insurance),
+      deposit: depositFields(vehicle),
       statuss: vehicle.statuss,
       registracijas_numurs: vehicle.registracijas_numurs,
     }
@@ -222,7 +222,7 @@
   }
 
   async function saveVehicle () {
-    const error = pricingError(editVehicle.value) || insuranceError(editVehicle.value.insurance)
+    const error = pricingError(editVehicle.value) || depositError(editVehicle.value.deposit)
     if (error) {
       editError.value = t(error)
       return
@@ -247,7 +247,7 @@
           atrumkarba: editVehicle.value.atrumkarba,
           degvielas_veids: editVehicle.value.degvielas_veids,
           ...pricingPayload(editVehicle.value),
-          insurance: insurancePayload(editVehicle.value.insurance),
+          deposit: depositPayload(editVehicle.value.deposit),
           statuss: editVehicle.value.statuss,
           registracijas_numurs: editVehicle.value.registracijas_numurs,
         }),
@@ -319,7 +319,7 @@
   }
 
   async function submitVehicle () {
-    const error = pricingError(newVehicle.value) || insuranceError(newVehicle.value.insurance)
+    const error = pricingError(newVehicle.value) || depositError(newVehicle.value.deposit)
     if (error) {
       providerError.value = t(error)
       return
@@ -342,8 +342,8 @@
 
     try {
       const body = new FormData()
-      const { insurance, ...listing } = newVehicle.value
-      for (const [field, entry] of Object.entries(insurancePayload(insurance) || {})) body.append(`insurance[${field}]`, entry)
+      const { deposit, ...listing } = newVehicle.value
+      for (const [field, entry] of Object.entries(depositPayload(deposit))) body.append(`deposit[${field}]`, entry)
       for (const [key, value] of Object.entries({ ...listing, ...pricingPayload(newVehicle.value) })) {
         if (key === 'blocked_dates') {
           for (const date of value) body.append('blocked_dates[]', date)

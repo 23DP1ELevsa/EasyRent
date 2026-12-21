@@ -68,7 +68,10 @@ final class RentalPricing
         $percent = $applied['percent'] ?? 0;
         // Round the discount once, half up to a cent, then subtract it.
         $discount = intdiv($subtotal * $percent + 50, 100);
-        $total = $subtotal - $discount;
+        $rental = $subtotal - $discount;
+        self::checkPaymentAmount($rental);
+        $deposit = (int) $vehicle->deposit_cents;
+        $total = $rental + $deposit;
         self::checkPaymentAmount($total);
 
         return [
@@ -82,6 +85,9 @@ final class RentalPricing
             'discount_percent' => $percent,
             'discount_amount' => self::euros($discount),
             'applied_discount' => $applied,
+            'rental_total' => self::euros($rental),
+            'deposit_cents' => $deposit,
+            'deposit_terms' => $deposit ? $vehicle->deposit_terms : null,
             'total' => self::euros($total),
         ];
     }

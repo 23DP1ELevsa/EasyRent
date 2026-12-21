@@ -103,7 +103,7 @@
         <v-card-text>
           <v-alert v-if="detailError" type="error" variant="tonal">{{ detailError }}</v-alert>
           <v-skeleton-loader v-if="detailLoading" type="article" :aria-label="label('loading')" />
-          <AdminRecordDetails v-else :section="section" :row="selected" :details="details" @revoke="openRevoke" @restriction-page="loadDetails" />
+          <AdminRecordDetails v-else :section="section" :row="selected" :details="details" @revoke="openRevoke" @restriction-page="loadDetails" @changed="depositChanged" />
         </v-card-text>
         <v-card-actions class="flex-wrap">
           <v-btn v-if="section === 'users' && !selected.removed_at && !detailError" color="warning" variant="tonal" @click="openRestriction">{{ label('restrict') }}</v-btn>
@@ -303,6 +303,12 @@ function closeMobileDrawer () {
 
 async function logout () {
   if (await logoutRequest()) await router.replace(AUTH_ROUTE)
+}
+
+function depositChanged (record) {
+  if (record && selected.value?.rezervacija_id === record.rezervacija_id) Object.assign(selected.value, record)
+  else detailOpen.value = false
+  refresh()
 }
 
 function openDetails (row) {

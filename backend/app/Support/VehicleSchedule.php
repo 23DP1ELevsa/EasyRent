@@ -129,7 +129,7 @@ final class VehicleSchedule
             'total' => $booking->kopa_summa,
             'pricing' => $booking->pricing_snapshot ? Arr::only($booking->pricing_snapshot,
                 ['settings', 'unit', 'unit_price', 'units', 'paid_until', 'subtotal',
-                    'discount_percent', 'discount_amount', 'applied_discount', 'total']) : null,
+                    'discount_percent', 'discount_amount', 'applied_discount', 'rental_total', 'deposit_cents', 'deposit_terms', 'total']) : null,
             'test' => $payment?->is_test,
             'invoice' => (bool) $payment?->rekins,
         ];

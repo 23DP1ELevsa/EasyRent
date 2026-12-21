@@ -6,8 +6,13 @@ import { personName, vehicleName } from './sections'
 export function useAdminFormat () {
   const { t, getIntlLocale, formatPrice } = useLocale()
   const { licenceLabel } = useVehicleLabels()
-  const label = (key, params) => t(/^(vehicleLicence|vehiclePhotos|rental|payment|identity)\./.test(key) ? key : `admin.${key}`, params)
-  const status = value => label(String(value).startsWith('identity.') ? value : `values.${value}`)
+  const label = (key, params) => {
+    if (key === 'deposits') {
+      return t('deposit.plural')
+    }
+    return t(/^(vehicleLicence|vehiclePhotos|rental|payment|identity|deposit)\./.test(key) ? key : `admin.${key}`, params)
+  }
+  const status = value => label(/^(identity|deposit)\./.test(value) ? value : `values.${value}`)
   const number = value => new Intl.NumberFormat(getIntlLocale()).format(value ?? 0)
   const date = (value, time = true) => time ? formatDateTime(value) : formatDate(value)
 
@@ -19,6 +24,9 @@ export function useAdminFormat () {
       return '—'
     }
     switch (formatType) {
+      case 'deposit': {
+        return t('deposit.' + value)
+      }
       case 'identity': {
         return t('identity.' + value)
       }
@@ -29,7 +37,7 @@ export function useAdminFormat () {
         return t(value ? 'payment.testMode' : 'payment.legacy')
       }
       case 'refund': {
-        return t('payment.' + ({ pending: 'pendingRefund', failed: 'refundFailed' }[value] || value))
+        return t('payment.' + ({ pending: 'pendingRefund', requires_action: 'pendingRefund', failed: 'refundFailed' }[value] || value))
       }
       case 'state': {
         return status(value)

@@ -24,6 +24,7 @@
     </div>
     <ReservationCard
       v-for="item in items"
+      :id="'reservation-' + item.rezervacija_id"
       :key="item.rezervacija_id"
       :history="tab === 'history'"
       :item="item"
@@ -41,7 +42,7 @@
   </section>
 </template>
 <script setup>
-  import { computed, ref, watch } from 'vue'
+  import { computed, nextTick, ref, watch } from 'vue'
   import { useRoute } from 'vue-router'
   import { MAP_ROUTE } from '@/router/paths'
   import { useLocale } from '@/stores/locale'
@@ -59,9 +60,12 @@
   const page = ref(1)
   const pages = computed(() => Math.ceil(props.groups[tab.value].length / 5))
   const items = computed(() => props.groups[tab.value].slice((page.value - 1) * 5, page.value * 5))
-  watch(tab, () => {
-    page.value = 1
-  })
+  watch([tab, () => route.query.booking], async ([key, id]) => {
+    const index = props.groups[key].findIndex(item => String(item.rezervacija_id) === id)
+    page.value = index === -1 ? 1 : Math.floor(index / 5) + 1
+    await nextTick()
+    if (index >= 0) document.querySelector('#reservation-' + Number(id))?.scrollIntoView({ block: 'center' })
+  }, { immediate: true })
   watch(pages, n => {
     page.value = Math.max(1, Math.min(n, page.value))
   })

@@ -642,7 +642,7 @@
   )
 
   const typeOptions = computed(() => transportTypes.value.map(type => ({
-    title: typeLabel(type.nosaukums), name: type.nosaukums, tips: type.tips, value: type.veids_id,
+    title: typeLabel(type.nosaukums), name: type.nosaukums, value: type.veids_id,
   })))
   const publicGearboxOptions = computed(() => buildVehicleAttributeOptions(transportItems.value, 'atrumkarba'))
   const publicFuelOptions = computed(() => buildVehicleAttributeOptions(transportItems.value, 'degvielas_veids'))

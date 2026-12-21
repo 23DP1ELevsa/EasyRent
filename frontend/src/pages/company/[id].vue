@@ -209,7 +209,7 @@
                   </div>
                 </div>
                 <p v-if="isOwnVehicle(vehicle) && listingNotice(vehicle)" class="vehicle-notice mb-2">{{ listingNotice(vehicle) }}</p>
-                <InsuranceTerms class="mb-2" :terms="vehicle.insurance" />
+                <DepositSummary class="mb-2" :pricing="vehicle" />
                 <div class="vehicle-card__price">
                   <RentalRates details :vehicle="vehicle" />
                 </div>
@@ -432,7 +432,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AddressNavigation from '@/components/AddressNavigation.vue'
 import BookingFlow from '@/components/BookingFlow.vue'
-import InsuranceTerms from '@/components/InsuranceTerms.vue'
+import DepositSummary from '@/components/DepositSummary.vue'
 import DrivingLicenceFilters from '@/components/DrivingLicenceFilters.vue'
 import VehicleFields from '@/components/VehicleFields.vue'
 import RentalRates from '@/components/RentalRates.vue'
@@ -447,7 +447,7 @@ import { useLocale } from '@/stores/locale'
 import { formatDate as formatReviewDate, localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
-import { insuranceError, insuranceFields, insurancePayload } from '@/utils/insurance'
+import { depositError, depositFields, depositPayload } from '@/utils/deposit'
 import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
 
@@ -544,7 +544,7 @@ const vehicleSorting = ref({
 const sortOptions = computed(() => copy.value.sortOptions)
 const typeOptions = computed(() => {
   const source = transportTypes.value.length ? transportTypes.value : vehicleTypeOptions.value
-  return source.map(type => ({ title: typeLabel(type.nosaukums || type.title), name: type.nosaukums || type.name, tips: type.tips, value: type.veids_id || type.value }))
+  return source.map(type => ({ title: typeLabel(type.nosaukums || type.title), value: type.veids_id || type.value }))
 })
 
 // Kompānijas transporta saraksts ar filtru un kārtošanas loģiku.
@@ -569,7 +569,6 @@ const vehicleTypeOptions = computed(() => {
     const typeId = vehicle.veids_id
     if (!typeId || map.has(typeId)) return
     map.set(typeId, {
-      name: vehicle.veids?.nosaukums, tips: vehicle.veids?.tips,
       title: typeLabel(vehicle.veids?.nosaukums) || t('vehicle.typeWithId', { id: typeId }),
       value: typeId,
     })
@@ -767,7 +766,7 @@ function openEditVehicle(vehicle) {
     atrumkarba: vehicle.atrumkarba || '-',
     degvielas_veids: vehicle.degvielas_veids || '-',
     ...pricingFields(vehicle),
-    insurance: insuranceFields(vehicle.insurance),
+    deposit: depositFields(vehicle),
     statuss: vehicle.statuss,
     registracijas_numurs: vehicle.registracijas_numurs,
   }
@@ -777,7 +776,7 @@ function openEditVehicle(vehicle) {
 }
 
 async function saveVehicle() {
-  const error = pricingError(editVehicle.value) || insuranceError(editVehicle.value.insurance)
+  const error = pricingError(editVehicle.value) || depositError(editVehicle.value.deposit)
   if (error) {
     editError.value = t(error)
     return
@@ -803,7 +802,7 @@ async function saveVehicle() {
         atrumkarba: editVehicle.value.atrumkarba,
         degvielas_veids: editVehicle.value.degvielas_veids,
         ...pricingPayload(editVehicle.value),
-        insurance: insurancePayload(editVehicle.value.insurance),
+        deposit: depositPayload(editVehicle.value.deposit),
         statuss: editVehicle.value.statuss,
         registracijas_numurs: editVehicle.value.registracijas_numurs,
       }),
