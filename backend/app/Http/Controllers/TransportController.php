@@ -184,6 +184,7 @@ class TransportController extends Controller
 
         $data += RentalSettings::validated($request);
         $data += DepositSettings::validated($request);
+        $data += $this->contractRates($request);
         $photos = $data['photos'];
         $primaryIndex = (int) ($data['primary_photo_index'] ?? 0);
         if (! isset($photos[$primaryIndex])) {
@@ -268,10 +269,22 @@ class TransportController extends Controller
 
         $data += RentalSettings::validated($request, $transport);
         $data += DepositSettings::validated($request);
+        $data += $this->contractRates($request);
         $transport->update($data);
         RentalSettings::saveDiscounts($request, $transport);
 
         return response()->json($transport->load(['discounts', 'sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()]));
+    }
+
+    private function contractRates(Request $request): array
+    {
+        return $request->validate([
+            'papildu_tarifi' => ['sometimes', 'nullable', 'array:late,fuel,charge'],
+            'papildu_tarifi.*' => ['nullable', 'numeric', 'gt:0', 'regex:/^\d{1,6}(?:\.\d{1,2})?$/D'],
+        ], [
+            'papildu_tarifi.*' => __('vehicle.contract_rate'),
+            'papildu_tarifi.*.*' => __('vehicle.contract_rate'),
+        ]);
     }
 
     public function destroy(Request $request, $id)

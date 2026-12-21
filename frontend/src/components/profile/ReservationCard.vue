@@ -31,6 +31,7 @@
       />
       <p v-else-if="!item.pricing_snapshot" class="details">{{ t('deposit.title') }} · {{ t('deposit.not_required') }}</p>
       <AddressNavigation v-if="!provider && paid && item.pickup_location" v-bind="item.pickup_location" />
+      <ReservationDocuments :booking="item" :provider="provider" />
       <div class="d-flex align-center flex-wrap ga-2">
         <v-btn
           v-if="item.invoice_available"
@@ -60,6 +61,7 @@
   import DepositPanel from '@/components/DepositPanel.vue'
   import PaymentTimer from '@/components/PaymentTimer.vue'
   import ReportButton from '@/components/ReportButton.vue'
+  import ReservationDocuments from '@/components/ReservationDocuments.vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'

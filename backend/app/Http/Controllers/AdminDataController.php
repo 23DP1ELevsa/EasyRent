@@ -383,6 +383,7 @@ class AdminDataController extends Controller
     private function bookingsQuery(): Builder
     {
         return Rezervacija::with([
+            'ligums',
             'klients:klients_id,persona_id', 'klients.persona' => $this->person(),
             'transportlidzeklis:'.self::VEHICLE,
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',

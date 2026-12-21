@@ -13,16 +13,22 @@
         </div>
         <small>{{ t('rental.discountHelp') }}</small>
       </details>
+      <div v-if="limits.length > 0" class="mt-2">
+        <b>{{ t('documents.rates') }}</b>
+        <div v-for="key in limits" :key="key">{{ t('documents.' + key) }} · {{ formatPrice(vehicle.papildu_tarifi[key]) }}</div>
+      </div>
     </template>
   </div>
 </template>
 <script setup>
   import { computed } from 'vue'
   import { useLocale } from '@/stores/locale'
+  import { rateKeys } from '@/utils/contractRates'
   const props = defineProps({ vehicle: { type: Object, required: true }, details: Boolean })
   const { t, formatPrice } = useLocale()
   const rules = computed(() => props.vehicle.discounts_enabled ? props.vehicle.discounts || [] : [])
   const maximum = computed(() => Math.max(...rules.value.map(rule => rule.percent)))
+  const limits = computed(() => rateKeys.filter(key => props.vehicle.papildu_tarifi?.[key]))
 
   function thresholdLabel ({ minimum, unit }) {
     const key = unit === 'hour' ? 'Hour' : 'Day'

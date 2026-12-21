@@ -3,6 +3,7 @@
 // Set CATALOG_IDENTITY=1 for identity verification and returning to interrupted forms.
 // Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
 // Set CATALOG_DEPOSITS=1 for provider, client and admin deposit actions.
+// Set CATALOG_CONTRACTS=1 for checkout and reservation document previews.
 // Set CATALOG_DISCOUNTS=1 for discounts, deposit, calendar and checkout.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
 import assert from 'node:assert/strict'
@@ -410,6 +411,8 @@ socket.addEventListener('message', async event => {
           responseCode = 403
           result = { code: 'email_not_verified' }
         }
+      } else if (url.pathname === '/api/admin/bookings' && process.env.CATALOG_CONTRACTS === '1') {
+        result = { last_page: 1, data: [latestBooking] }
       } else if (url.pathname === '/api/admin/deposits') {
         result = { last_page: 1, data: [{ ...latestBooking.deposit, rezervacija: latestBooking }] }
       } else if (request.method === 'POST' && (url.pathname.startsWith('/api/rezervacijas/301/deposit/') || url.pathname === '/api/admin/deposits/301/resolve')) {
@@ -532,6 +535,25 @@ socket.addEventListener('message', async event => {
         } else {
           signIn.persona = null
           responseCode = 204
+        }
+      } else if (url.pathname.includes('/ligums/')) {
+        const locale = url.pathname.split('/')[5]
+        if (url.pathname.endsWith('/pdf')) {
+          responseHeaders[0].value = 'application/pdf'
+          responseBody = Buffer.from('%PDF-1.7').toString('base64')
+        } else {
+          result = { document: {
+            locale, number: latestBooking.ligums.numurs, reference: 'Rezervācija #301 · 16/12/26 15:05 · Europe/Riga · v1.0',
+            title: { lv: 'Transportlīdzekļa nomas līgums', ru: 'Договор аренды транспортного средства', en: 'Vehicle rental agreement' }[locale],
+            warning: 'Projekts juridiskai pārbaudei pirms komerciālas lietošanas.', status: 'DEMO / NAV PARAKSTĪTS',
+            sections: [
+              { title: '1. Līguma puses', parties: [['Iznomātājs', 'SIA Īre', [['E-pasts', 'w'.repeat(65) + '@example.test']]], ['Nomnieks', 'Ирина Тестова', []]] },
+              { title: '3. Nomas periods', fields: [['Saņemšana', '16/12/26 15:05 (+02:00)']] },
+              { title: '4. Nomas maksa un norēķinu kārtība', rows: [['Nomas maksa pēc atlaides', '999999.99 EUR'], ['Kopā maksāšanai', '999999.99 EUR']] },
+              { title: '5. Drošības nauda', note: ['Piezīme', '<img src=x>' + 'Ю'.repeat(500)] },
+              { title: '20. Pušu paraksti', signatures: ['Iznomātājs', 'Nomnieks'] },
+            ],
+          } }
         }
       } else if (url.pathname === '/api/rezervacijas/1/invoice') {
         responseHeaders[0].value = 'text/html'
@@ -819,7 +841,10 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  if (process.env.CATALOG_DEPOSITS === '1') {
+  if (process.env.CATALOG_CONTRACTS === '1') {
+    await checkContracts()
+    assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_DEPOSITS === '1') {
     await checkDeposits()
     assert.deepEqual(failures, [])
   } else if (process.env.CATALOG_IDENTITY === '1') {
@@ -955,6 +980,65 @@ async function checkIdentity () {
   await waitFor('document.querySelector(".record-fields")?.textContent.includes("eID (DEMO)")')
   assert.match(await evaluate('document.querySelector(".record-fields").textContent'), /21\/12\/26 · 13:23/)
   console.log('PASS admin verification filter, status, test method and date')
+}
+
+async function checkContracts () {
+  const end = new Date(Date.now() + 172_800_000).toISOString()
+  latestBooking = {
+    rezervacija_id: ++bookingSequence, apmaksas_statuss: 'neapmaksata', reservation_status: 'pending_payment',
+    expires_at: new Date(Date.now() + 900_000).toISOString(), transportlidzeklis: vehicles[0],
+    kopa_summa: '20.00', sakuma_laiks: new Date(Date.now() + 86_400_000).toISOString(), beigu_laiks: end,
+    pricing_snapshot: { total: '20.00', duration_seconds: 86_400, paid_until: end, unit: 'day', units: 1, unit_price: '20.00' },
+    ligums: { numurs: 'ER-NL-00000301', datums: '01/12/26 11:15', versija: '1.0' },
+  }
+  for (const [role, width, theme, locale, area] of [
+    ['klients', 320, 'dark', 'ru', 'checkout'],
+    [providerRole, 768, 'light', 'lv', 'profile'],
+    ['klients', 1280, 'dark', 'en', 'profile'],
+  ]) {
+    const checkout = area === 'checkout'
+    if (!checkout) {
+      Object.assign(latestBooking, { apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed' })
+    }
+    signIn.persona = signedInPersona(role, true)
+    if (role === providerRole) {
+      signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+    }
+    await evaluate(`localStorage.setItem('easy-rent-locale','${locale}');localStorage.setItem('theme-mode','${theme}')`)
+    await resize(width, width === 320 ? 568 : 900)
+    await send('Page.navigate', { url: base + '/profile?' + (checkout ? 'payment=301' : 'section=reservations') })
+    const selector = (checkout ? '.checkout' : '.reservation-card') + ' .booking-documents'
+    await waitFor(`document.querySelector('${selector}')?.textContent.includes('ER-NL-00000301')`)
+    await evaluate(`document.querySelector('${selector}').scrollIntoView({block:'center'})`)
+    await delay(400)
+    await noOverflow()
+    await screenshot('documents-' + width)
+    await click(selector + ' .contract-view')
+    await waitFor('!!document.querySelector(".contract[lang=lv] .signature")')
+    for (const [index, lang] of ['lv', 'ru', 'en'].entries()) {
+      await click(`.document-tools .v-btn-toggle button:nth-child(${index + 1})`)
+      await waitFor(`!!document.querySelector('.contract[lang=${lang}] .signature')`)
+      assert.equal(await evaluate('!!document.querySelector(".contract img")'), false)
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.booking-documents,.document-row,.document-dialog,.document-body,.document-tools,.contract,.contract table')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [])
+      if (lang === locale) {
+        await screenshot('agreement-' + width)
+      }
+    }
+    await evaluate('HTMLAnchorElement.prototype.click = function () { window.savedAgreement = this.download }')
+    await click('.document-dialog .contract-pdf')
+    await waitFor('window.savedAgreement === "ER-NL-00000301-en.pdf"')
+    await key('Escape')
+    if (checkout) {
+      await waitFor('!!document.querySelector(".checkout [role=timer]")')
+    }
+  }
+  signIn.persona = signedInPersona('administrators', true)
+  await send('Page.navigate', { url: base + '/admin/bookings' })
+  await waitFor('!!document.querySelector(".records-table tbody button")')
+  await click('.records-table tbody button')
+  await click('.booking-documents .contract-view')
+  await waitFor('!!document.querySelector(".contract[lang=lv] .signature")')
+  console.log('PASS client, provider and admin contract preview, translations, escaped terms, PDF download and layout at 320, 768, 1280px')
 }
 
 async function checkDeposits () {
@@ -1221,13 +1305,14 @@ async function checkDiscounts () {
       assert.match(await evaluate('document.querySelector(".deposit-summary").innerText'), /Return clean/)
       await click('.vehicle-card__actions button:last-child')
       await waitFor('document.querySelectorAll(".discount-rule").length === 2')
+      await input('.contract-rates input', '8,50')
       await input('.deposit-fields input[inputmode=decimal]', '225,50')
       assert.equal(await evaluate('document.querySelector(".deposit-fields input[type=checkbox]").checked'), true)
       for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 800]]) {
         await resize(width, height)
         await evaluate('document.querySelector(".deposit-fields").scrollIntoView({block:"start"})')
         await delay(150)
-        assert.deepEqual(await evaluate(`[...document.querySelectorAll('.deposit-summary,.deposit-fields,.deposit-fields .pair,.deposit-fields .fields,.v-dialog .v-card-text')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [], locale + theme + width)
+        assert.deepEqual(await evaluate(`[...document.querySelectorAll('.contract-rates,.deposit-summary,.deposit-fields,.deposit-fields .pair,.deposit-fields .fields,.v-dialog .v-card-text')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [], locale + theme + width)
         if (width === 390 || width === 768) await screenshot(`deposit-${locale}-${theme}-${width}`)
       }
       await input('.discount-rule .minimum input', '168')
@@ -1254,6 +1339,7 @@ async function checkDiscounts () {
         await click('.v-dialog .v-card-actions button:last-child')
         await waitFor('!document.querySelector(".deposit-fields")')
         const saved = JSON.parse(writes.at(-1).body).deposit
+        assert.equal(JSON.parse(writes.at(-1).body).papildu_tarifi.late, '8.50')
         assert.equal(saved.amount, '225.55')
         assert.equal(saved.terms, 'Return clean')
         assert.equal(saved.enabled, 1)

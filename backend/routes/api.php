@@ -12,6 +12,7 @@ use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RezervacijaController;
+use App\Http\Controllers\NomasLigumsController;
 use App\Http\Controllers\DepositController;
 use App\Http\Controllers\AtsauksmeController;
 use App\Http\Controllers\AdminDataController;
@@ -82,6 +83,9 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
     });
 
     Route::prefix('rezervacijas')->group(function () {
+        Route::get('/{id}/ligums/{locale}/{format?}', NomasLigumsController::class)
+            ->whereNumber('id')->whereIn('locale', ['lv', 'ru', 'en'])->where('format', 'pdf')
+            ->middleware('throttle:30,1,ligums');
         Route::get('/{id}/deposit/evidence/{file}', [DepositController::class, 'evidence'])->whereNumber(['id', 'file']);
         Route::post('/{id}/deposit/{action}', [DepositController::class, 'change'])
             ->whereNumber('id')->whereIn('action', ['complete', 'refund', 'request', 'accept', 'dispute'])->middleware('throttle:30,1,deposit');

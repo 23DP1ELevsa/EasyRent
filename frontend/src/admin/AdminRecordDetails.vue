@@ -27,8 +27,9 @@
     </template>
     <DepositSummary v-if="section === 'payments' && row.rezervacija?.pricing_snapshot" :pricing="row.rezervacija.pricing_snapshot" total />
 
-    <template v-if="section === 'bookings' && row.pricing_snapshot">
-      <BookingPrice :pricing="row.pricing_snapshot" :paid-until="date(row.pricing_snapshot.paid_until)" />
+    <template v-if="section === 'bookings'">
+      <BookingPrice v-if="row.pricing_snapshot" :paid-until="date(row.pricing_snapshot.paid_until)" :pricing="row.pricing_snapshot" />
+      <ReservationDocuments :key="row.rezervacija_id" :booking="row" class="mt-3" />
     </template>
 
     <template v-if="section === 'users' && details">

@@ -112,6 +112,12 @@ class Rezervacija extends Model
         return $count;
     }
 
+    public function ligums(): HasOne
+    {
+        return $this->hasOne(NomasLigums::class, 'rezervacija_id')
+            ->select('rezervacija_id', 'numurs', 'versija', 'izveides_datums');
+    }
+
     public function deposit(): HasOne
     {
         return $this->hasOne(DrosibasNauda::class, 'rezervacija_id');

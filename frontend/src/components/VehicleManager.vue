@@ -342,9 +342,10 @@
 
     try {
       const body = new FormData()
-      const { deposit, ...listing } = newVehicle.value
+      const { deposit, papildu_tarifi, ...listing } = { ...newVehicle.value, ...pricingPayload(newVehicle.value) }
+      for (const [field, entry] of Object.entries(papildu_tarifi)) body.append(`papildu_tarifi[${field}]`, entry)
       for (const [field, entry] of Object.entries(depositPayload(deposit))) body.append(`deposit[${field}]`, entry)
-      for (const [key, value] of Object.entries({ ...listing, ...pricingPayload(newVehicle.value) })) {
+      for (const [key, value] of Object.entries(listing)) {
         if (key === 'blocked_dates') {
           for (const date of value) body.append('blocked_dates[]', date)
         } else if (key === 'discounts') {

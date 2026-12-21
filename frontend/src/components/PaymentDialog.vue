@@ -55,6 +55,7 @@
           <dl class="amount">
             <div><dt>{{ t('payment.total') }}</dt><dd>{{ formatPrice(booking.kopa_summa) }}</dd></div>
           </dl>
+          <ReservationDocuments :booking="booking" />
           <div v-if="pending || booking.maksajumi?.[0]?.is_test" class="sandbox">
             <v-icon icon="mdi-flask-outline" size="18" />{{ t('payment.test') }}
           </div>
@@ -143,6 +144,7 @@
   import DepositSummary from './DepositSummary.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
   import PaymentTimer from './PaymentTimer.vue'
+  import ReservationDocuments from './ReservationDocuments.vue'
   import StripePaymentForm from './StripePaymentForm.vue'
   import VehiclePhoto from './VehiclePhoto.vue'
 

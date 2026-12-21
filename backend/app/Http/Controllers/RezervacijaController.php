@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Contracts\RentalAgreement;
 use App\Models\DrosibasNauda;
 use App\Models\Maksajums;
 use App\Models\LietotajaIerobezojums as Restriction;
@@ -53,6 +54,7 @@ class RezervacijaController extends Controller
 
         $party = fn ($query) => $query->withTrashed()->select('persona_id', 'vards', 'uzvards', 'deleted_at');
         $query = Rezervacija::with([
+            'ligums' => fn ($q) => $q->where($persona->loma === 'klients' ? 'nomnieks_id' : 'iznomatajs_id', $persona->getKey()),
             'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
             'klients:klients_id,persona_id',
             'klients.persona' => $party,
@@ -109,6 +111,9 @@ class RezervacijaController extends Controller
             ->when($persona->loma === 'klients', fn ($query) => $query->with('sniedzejs'))
             ->whereKey($reservations->pluck('transportlidzeklis_id')->unique()->all())->get()->keyBy('transportlidzeklis_id');
         foreach ($reservations as $reservation) {
+            if ($persona->loma === 'pakalpojumu_sniedzejs' && $reservation->apmaksas_statuss !== 'apmaksata') {
+                $reservation->setRelation('ligums', null);
+            }
             $vehicle = $publicVehicles->get($reservation->transportlidzeklis_id);
             if ($vehicle && $vehicle->statuss !== 'neaktivs') {
                 $reservation->transportlidzeklis?->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
@@ -149,6 +154,7 @@ class RezervacijaController extends Controller
     private function checkout(Rezervacija $reservation, int $status = 200)
     {
         $reservation->load([
+            'ligums',
             'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
             'transportlidzeklis' => fn ($vehicle) => $vehicle->withPhotoSummary(),
             'transportlidzeklis.veids',
@@ -273,6 +279,8 @@ class RezervacijaController extends Controller
                     ]);
                     $deposit->transition('awaiting_payment', amount: $deposit->amount_cents);
                 }
+
+                RentalAgreement::issue($reservation, $transport);
 
                 return [$reservation, StripeGateway::configured() ? $payments->prepare($reservation) : null];
             }, newRental: true);

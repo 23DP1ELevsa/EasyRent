@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'contract_rate' => 'Norādiet pozitīvu izmaksu limitu ar ne vairāk kā divām zīmēm aiz komata vai atstājiet lauku tukšu.',
     'licence_required' => 'Izvēlieties vadītāja apliecības kategoriju.',
     'licence_invalid' => 'Izvēlieties atbalstītu vadītāja apliecības kategoriju.',
     'photo_required' => 'Pievienojiet vismaz vienu transportlīdzekļa fotoattēlu.',

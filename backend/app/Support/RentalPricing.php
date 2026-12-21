@@ -55,6 +55,7 @@ final class RentalPricing
 
         $applied = null;
         $settings = $vehicle->only(self::FIELDS);
+        $settings['papildu_tarifi'] = $vehicle->papildu_tarifi;
         $settings['discounts_enabled'] = (bool) $vehicle->discounts_enabled;
         $settings['discounts'] = [];
         if ($vehicle->discounts_enabled) {

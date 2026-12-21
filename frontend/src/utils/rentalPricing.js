@@ -1,3 +1,5 @@
+import { rateError as contractRateError, contractRates } from './contractRates.js'
+
 export const discountLimit = 20
 
 export function pricingFields (vehicle = {}) {
@@ -9,6 +11,7 @@ export function pricingFields (vehicle = {}) {
     daily_pricing_type: vehicle.daily_pricing_type || '24h',
     daily_return_time: vehicle.daily_return_time?.slice(0, 5) || '',
     discounts_enabled: Boolean(vehicle.discounts_enabled),
+    papildu_tarifi: contractRates(vehicle.papildu_tarifi),
     discounts: (vehicle.discounts || []).map(({ minimum, unit, percent }) => ({ minimum, unit, percent })),
     blocked_dates: [...(vehicle.blocked_dates || [])],
   }
@@ -49,7 +52,7 @@ export function hasLowerDiscount (rules) {
 }
 
 export function pricingError (v) {
-  return rateError(v) || discountError(v.discounts)
+  return rateError(v) || discountError(v.discounts) || contractRateError(v.papildu_tarifi)
 }
 
 export function rateError (v) {
