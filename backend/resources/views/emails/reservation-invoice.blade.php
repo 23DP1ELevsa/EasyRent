@@ -118,6 +118,16 @@
                 <td class="invoice-label" style="padding:10px 12px;border:1px solid #dbe3f0;background:#f8fafc;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;"><strong>{{ __('invoice.reservationId') }}</strong></td>
                 <td class="invoice-value" style="padding:10px 12px;border:1px solid #dbe3f0;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">{{ $reservationId }}</td>
             </tr>
+            @if (($pricing['discount_percent'] ?? 0) > 0)
+                <tr>
+                    <td class="invoice-label"><strong>{{ __('rental.subtotal') }}</strong></td>
+                    <td class="invoice-value">{{ $pricing['subtotal'] }} EUR</td>
+                </tr>
+                <tr>
+                    <td class="invoice-label"><strong>{{ __('rental.discount') }} ({{ $pricing['discount_percent'] }}%)</strong></td>
+                    <td class="invoice-value">−{{ $pricing['discount_amount'] }} EUR</td>
+                </tr>
+            @endif
             <tr>
                 <td class="invoice-label" style="padding:10px 12px;border:1px solid #dbe3f0;background:#f8fafc;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;"><strong>{{ __('invoice.amount') }}</strong></td>
                 <td class="invoice-value" style="padding:10px 12px;border:1px solid #dbe3f0;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;">{{ $amount }} EUR

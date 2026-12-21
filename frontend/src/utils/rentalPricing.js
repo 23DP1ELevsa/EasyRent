@@ -1,3 +1,5 @@
+export const discountLimit = 20
+
 export function pricingFields (vehicle = {}) {
   return {
     dienas_nomas_cena: vehicle.dienas_nomas_cena ?? '',
@@ -6,6 +8,8 @@ export function pricingFields (vehicle = {}) {
     max_hourly_duration: vehicle.max_hourly_duration ?? '',
     daily_pricing_type: vehicle.daily_pricing_type || '24h',
     daily_return_time: vehicle.daily_return_time?.slice(0, 5) || '',
+    discounts_enabled: Boolean(vehicle.discounts_enabled),
+    discounts: (vehicle.discounts || []).map(({ minimum, unit, percent }) => ({ minimum, unit, percent })),
     blocked_dates: [...(vehicle.blocked_dates || [])],
   }
 }
@@ -19,7 +23,36 @@ export function cents (value) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
 }
 
+function threshold (rule) {
+  return Number(rule.minimum) * (rule.unit === 'day' ? 24 : 1)
+}
+
+export function discountRuleErrors (rules = []) {
+  return rules.map((rule, index) => {
+    if (!['hour', 'day'].includes(rule?.unit) || !/^[1-9]\d{0,5}$/.test(rule.minimum) || !/^[1-9]\d?$/.test(rule.percent)) {
+      return 'rental.discount_invalid'
+    }
+    const duplicate = rules.some((other, i) => i !== index && other && threshold(other) === threshold(rule))
+    return duplicate ? 'rental.discount_duplicate' : ''
+  })
+}
+
+export function discountError (rules = []) {
+  if (!Array.isArray(rules) || rules.length > discountLimit) {
+    return 'rental.discount_limit'
+  }
+  return discountRuleErrors(rules).find(Boolean) || ''
+}
+
+export function hasLowerDiscount (rules) {
+  return rules.some(rule => rules.some(other => threshold(other) < threshold(rule) && Number(other.percent) > Number(rule.percent)))
+}
+
 export function pricingError (v) {
+  return rateError(v) || discountError(v.discounts)
+}
+
+export function rateError (v) {
   if (!cents(v.dienas_nomas_cena)) {
     return 'rental.price'
   }
@@ -49,11 +82,12 @@ export function pricingPayload (vehicle) {
     fields[key] = String(fields[key]).replace(',', '.')
   }
   fields.hourly_rental_enabled = Number(fields.hourly_rental_enabled)
+  fields.discounts_enabled = Number(fields.discounts_enabled)
   return fields
 }
 
 export function priceExamples (v) {
-  if (pricingError(v)) {
+  if (rateError(v)) {
     return []
   }
   const rows = []
@@ -87,7 +121,9 @@ export function isVehicleAvailable (vehicle) {
     return false
   }
   const now = new Date()
-  if (new Date(vehicle.blocked_until) > now) return false
+  if (new Date(vehicle.blocked_until) > now) {
+    return false
+  }
   if (vehicle.blocked_dates?.length && vehicle.blocked_dates.includes(riga.format(now))) {
     return false
   }

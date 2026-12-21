@@ -2,7 +2,8 @@
   <div>
     {{ t('rental.' + pricing.unit) }} · {{ pricing.units }} × {{ formatPrice(pricing.unit_price) }}
     <br>{{ t('rental.until') }} · {{ paidUntil }}
-    <details class="mt-1">
+    <DiscountBreakdown class="mt-1" :pricing="pricing" />
+    <details v-if="pricing.settings" class="mt-1">
       <summary>{{ t('rental.terms') }}</summary>
       <RentalRates details :vehicle="pricing.settings" />
     </details>
@@ -10,6 +11,7 @@
 </template>
 <script setup>
   import { useLocale } from '@/stores/locale'
+  import DiscountBreakdown from './DiscountBreakdown.vue'
   import RentalRates from './RentalRates.vue'
 
   defineProps({

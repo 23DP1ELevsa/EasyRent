@@ -62,6 +62,108 @@ class RentalBookingTest extends TestCase
         return ['start' => $this->ms($start), 'end' => $this->ms($end)];
     }
 
+    public function test_discount_validation_is_atomic_and_thresholds_are_unique(): void
+    {
+        Sanctum::actingAs($this->owner);
+        $day = ['minimum' => 1, 'unit' => 'day', 'percent' => 10];
+        $this->putJson($this->path, ['discounts' => [$day]])->assertOk();
+        $bad = [null, 'bad', [$day, $day], [$day, ['minimum' => 24, 'unit' => 'hour', 'percent' => 5]],
+            [['unit' => 'week'] + $day], [$day + ['id' => 99]],
+            array_map(fn ($n) => ['minimum' => $n] + $day, range(1, 21))];
+        foreach ([-1, 0, '0.5', true, null, '1e2', 1000000] as $value) {
+            $bad[] = [['minimum' => $value] + $day];
+            $bad[] = [['percent' => $value] + $day];
+        }
+        $bad[] = [['percent' => 100] + $day];
+        foreach ($bad as $rules) {
+            $this->putJson($this->path, ['dienas_nomas_cena' => '40.00', 'discounts_enabled' => true,
+                'discounts' => $rules])->assertUnprocessable();
+        }
+        $this->assertSame('50.00', $this->vehicle->refresh()->dienas_nomas_cena);
+        $this->assertFalse($this->vehicle->discounts_enabled);
+        $this->assertSame(24, $this->vehicle->discounts()->sole()->minimum_hours);
+    }
+
+    public function test_preview_reprices_on_period_change_and_rejects_below_minimum(): void
+    {
+        $this->vehicle->discounts()->create(['minimum_hours' => 2, 'unit' => 'hour', 'percent' => 99]);
+        $preview = fn ($end) => $this->getJson($this->path.'/preview?'.http_build_query(
+            $this->span('2026-12-16 10:00', "2026-12-16 $end")));
+        $preview('12:00')->assertOk()->assertJsonPath('total', '50.00')->assertJsonPath('settings.discounts', []);
+        $this->vehicle->update(['discounts_enabled' => true]);
+        $preview('11:59')->assertOk()->assertJsonPath('discount_percent', 0);
+        $preview('12:00')->assertOk()->assertJsonPath('total', '0.50')->assertJsonPath('discount_amount', '49.50');
+        $this->vehicle->update(['dienas_nomas_cena' => '49.00']);
+        $preview('12:00')->assertUnprocessable();
+        $this->postJson('/api/rezervacijas', $this->period())->assertUnprocessable();
+        $this->assertDatabaseEmpty('rezervacija');
+    }
+
+    public function test_discount_consent_locked_price_stripe_and_invoice(): void
+    {
+        $stripe = $this->stripe();
+        $period = ['beigu_laiks' => '2026-12-23T10:00:00+02:00'] + $this->period();
+        $old = $this->quoted($period);
+        $rule = ['minimum' => 7, 'unit' => 'day', 'percent' => 10];
+        Sanctum::actingAs($this->owner);
+        $this->putJson($this->path, ['discounts_enabled' => true, 'discounts' => [$rule]])->assertOk();
+        Sanctum::actingAs($this->client);
+        $changed = $this->postJson('/api/rezervacijas', $old)->assertConflict()->assertJsonPath('total', '315.00');
+        // A change in the qualifying threshold needs consent even when the price stays the same.
+        $this->vehicle->discounts()->update(['minimum_hours' => 6 * 24]);
+        $changed = $this->postJson('/api/rezervacijas', $period + ['quote_token' => $changed->json('quote_token')])
+            ->assertConflict()->assertJsonPath('total', '315.00')->assertJsonPath('applied_discount.minimum', 6);
+        $this->assertDatabaseEmpty('rezervacija');
+        $id = $this->postJson('/api/rezervacijas', $period + ['quote_token' => $changed->json('quote_token'),
+            'total' => '1.00', 'kopa_summa' => '1.00', 'discount_percent' => 99, 'pricing_snapshot' => []])
+            ->assertCreated()->assertJsonPath('kopa_summa', '315.00')->assertJsonPath('pricing_snapshot.subtotal', '350.00')
+            ->assertJsonPath('pricing_snapshot.discount_amount', '35.00')->assertJsonPath('pricing_snapshot.applied_discount.minimum', 6)
+            ->json('rezervacija_id');
+        $this->assertSame(31500, $stripe->intent['amount']);
+        Sanctum::actingAs($this->owner);
+        $this->putJson($this->path, ['discounts' => [['percent' => 20] + $rule]])->assertOk();
+        Sanctum::actingAs($this->client);
+        $url = "/api/rezervacijas/$id";
+        $this->getJson($url)->assertJsonPath('pricing_snapshot.discount_percent', 10);
+        $this->postJson("$url/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
+        $this->assertSame(31500, $stripe->intent['amount_received']);
+        $this->vehicle->discounts()->delete();
+        $this->getJson('/api/rezervacijas')->assertJsonPath('0.pricing_snapshot.total', '315.00')
+            ->assertJsonPath('0.maksajumi.0.summa', '315.00');
+        $this->get("$url/invoice")->assertOk()->assertSeeInOrder(['350.00 EUR', '(10%)', '−35.00 EUR', '315.00 EUR']);
+        Sanctum::actingAs($this->owner);
+        $this->getJson($this->path.'/calendar?from=2026-12-15&until=2026-12-25')->assertOk()
+            ->assertJsonPath('events.0.pricing.discount_amount', '35.00');
+    }
+
+    public function test_discounted_capture_is_refunded_at_the_paid_amount(): void
+    {
+        $this->vehicle->update(['discounts_enabled' => true]);
+        $this->vehicle->discounts()->create(['minimum_hours' => 2, 'unit' => 'hour', 'percent' => 15]);
+        $stripe = $this->stripe();
+        $path = $this->hold();
+        $stripe->afterCapture = function () {
+            $this->travel(16)->minutes();
+        };
+        $this->postJson("$path/payment-intent")->assertOk()->assertJsonPath('status', 'released');
+        $this->assertSame(4250, $stripe->intent['amount_received']);
+        $this->assertSame([4250], array_column($stripe->refunds, 'amount'));
+        $this->assertDatabaseHas('stripe_refunds', ['amount_cents' => 4250, 'status' => 'succeeded']);
+    }
+
+    public function test_old_pricing_snapshot_without_discounts_still_renders(): void
+    {
+        $this->stripe();
+        $path = $this->hold();
+        $booking = Rezervacija::sole();
+        $snapshot = $booking->pricing_snapshot;
+        unset($snapshot['discount_percent'], $snapshot['subtotal'], $snapshot['discount_amount'], $snapshot['applied_discount'],
+            $snapshot['settings']['discounts'], $snapshot['settings']['discounts_enabled']);
+        $booking->update(['pricing_snapshot' => $snapshot]);
+        $this->postJson("$path/payment-intent")->assertOk();
+        $this->get("$path/invoice")->assertOk()->assertSee('50.00 EUR')->assertDontSee(__('rental.discount').' (');
+    }
+
     public function test_calendar_windows_privacy_preview_and_stripe_confirmation(): void
     {
         $this->vehicle->update($this->hourly());

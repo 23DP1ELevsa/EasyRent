@@ -1,6 +1,7 @@
 // UI regression checks with isolated API fixtures; no requests reach a real backend.
 // Set CATALOG_FAVORITES=1 to run only the favorites scenario.
 // Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
+// Set CATALOG_DISCOUNTS=1 for the discount editor, calendar and checkout.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -180,7 +181,11 @@ const pickupAddress = { address: 'Brīvības iela 10', city: 'Rīga', postalCode
 const fullPickupAddress = 'Brīvības iela 10, Rīga, LV-1010'
 const photoFixture = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNkaGhgYGAAAASOAQIcpy90AAAAAElFTkSuQmCC'
 const publicPhotos = '/api/transport/1/public-photos'
+const testDiscounts = process.env.CATALOG_DISCOUNTS === '1'
+const discountedQuote = { subtotal: '20.00', discount_percent: 10, discount_amount: '2.00', total: '18.00' }
 const vehicles = Array.from({ length: 12 }, (_, index) => ({
+  discounts_enabled: (testDiscounts || process.env.CATALOG_FAVORITES === '1') && index === 0,
+  discounts: index === 0 ? [{ minimum: 4, unit: 'hour', percent: 10 }, { minimum: 7, unit: 'day', percent: 20 }] : [],
   transportlidzeklis_id: index + 1,
   sniedzejs_id: index < 6 ? 1 : index - 4,
   marka: index === 0 ? 'Toyota' : (index === 1 ? 'Honda' : `Brand ${index + 1}`),
@@ -272,6 +277,7 @@ function bookingResponse (pathname, { method, postData }) {
     return {
       quote_token: 'a'.repeat(64), unit: 'day', units: 1, unit_price: '20.00',
       paid_until: period.beigu_laiks, total: '20.00', duration_seconds: 86_400,
+      ...(testDiscounts && { ...discountedQuote, duration_seconds: 14400, unit: 'hour', units: 4, unit_price: '5.00', settings: vehicles[0] }),
     }
   }
   if (pathname === '/api/rezervacijas' && method === 'POST') {
@@ -286,7 +292,7 @@ function bookingResponse (pathname, { method, postData }) {
       expires_at: new Date(Date.now() + 900_000).toISOString(),
       reservation_status: 'pending_payment',
       rezervacija_id: ++bookingSequence,
-      kopa_summa: '20.00',
+      kopa_summa: testDiscounts ? discountedQuote.total : '20.00',
       apmaksas_statuss: 'neapmaksata',
     }
     return latestBooking
@@ -531,6 +537,7 @@ socket.addEventListener('message', async event => {
         result = seconds === 61 * 3600
           ? { total: '60.00', unit_price: '20.00', units: 3, unit: 'day', duration_seconds: seconds }
           : { total: '20.00', unit_price: '5.00', units: 4, unit: 'hour', duration_seconds: seconds }
+        if (testDiscounts && seconds === 14400) Object.assign(result, discountedQuote)
       } else if (url.pathname === '/api/transport/veidi') {
         result = types
       } else if (url.pathname === '/api/transport') {
@@ -610,12 +617,14 @@ async function checkFavorites () {
   await click('.rental-dialog .rental-panel-header button')
   await click('.map-view-switch [data-view="list"]')
   await waitFor('!!document.querySelector(".list-catalog .favorite-button[aria-pressed=true]")')
+  assert.ok(await evaluate('document.querySelector(".list-catalog .discount-badge")?.textContent.includes("20%")'))
   const vehicle = vehicles.find(item => savedVehicles.has(item.transportlidzeklis_id))
   await send('Page.navigate', { url: base + '/company/' + vehicle.sniedzejs_id })
   await waitFor('!!document.querySelector(".vehicle-card__actions .favorite-button[aria-pressed=true]")')
   await click('.profile-menu-btn')
   await evaluate(`[...document.querySelectorAll('.v-list-item')].find(item => item.textContent.includes('Favorites')).click()`)
   await waitFor('!!document.querySelector(".favorites-grid .rental-vehicle")')
+  assert.ok(await evaluate('document.querySelector(".favorites-grid .discount-badge")?.textContent.includes("20%")'))
   await click('.favorites-grid .rental-vehicle__actions .v-btn:last-child')
   await waitFor('!!document.querySelector(".rental-picker")')
   await send('Page.navigate', { url: base + '/profile?section=favorites' })
@@ -633,6 +642,7 @@ async function checkFavorites () {
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'))
   await click('.favorites-grid .rental-vehicle__actions .v-btn:first-child')
   await waitFor('!!document.querySelector(".rental-dialog--fullscreen")')
+  assert.ok(await evaluate('document.querySelector(".rental-dialog--fullscreen .discount-terms")?.textContent.includes("10%")'))
   await click('.rental-dialog ' + saved)
   await waitFor(`!!document.querySelector('.favorites a[href="/map"]')`)
   assert.equal(savedVehicles.size, 0)
@@ -774,7 +784,10 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  if (process.env.CATALOG_PROFILE === '1') {
+  if (testDiscounts) {
+    await checkDiscounts()
+    assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_PROFILE === '1') {
     await checkDashboard()
     assert.deepEqual(failures, [])
   } else if (process.env.CATALOG_CALENDAR === '1') {
@@ -960,6 +973,66 @@ async function choosePeriod () {
   assert.ok(await evaluate('document.querySelector(".endpoints").textContent.includes(' + JSON.stringify(formatDate(day) + ' · 13:00') + ')'))
   assert.doesNotMatch(await evaluate('document.querySelector(".rental-picker").textContent'), /\b(AM|PM)\b/i)
   return day
+}
+
+async function checkDiscounts () {
+  await click('.point-row__select')
+  await waitFor('document.querySelector(".rental-vehicle .discount-badge")?.textContent.includes("20%")')
+  signIn.persona = signedInPersona(providerRole, true)
+  signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+  for (const [locale, title] of [['lv', 'Atlaides par nomas ilgumu'], ['ru', 'Скидки за длительность аренды'], ['en', 'Rental duration discounts']]) {
+    for (const theme of ['light', 'dark']) {
+      await evaluate(`localStorage.setItem('token','qa');localStorage.setItem('theme-mode','${theme}');localStorage.setItem('easy-rent-locale','${locale}')`)
+      await send('Page.navigate', { url: base + '/company/1' })
+      await waitFor('!!document.querySelector(".vehicle-card__price .discount-terms")')
+      assert.equal(await evaluate('document.documentElement.dataset.theme'), theme)
+      await click('.discount-terms summary')
+      assert.ok(await evaluate(`document.querySelector('.discount-terms').textContent.includes('${title}')`))
+      await click('.vehicle-card__actions button:last-child')
+      await waitFor('document.querySelectorAll(".discount-rule").length === 2')
+      await input('.discount-rule .minimum input', '168')
+      await waitFor('!!document.querySelector(".discount-rule .rule-error")')
+      await input('.discount-rule .minimum input', '4')
+      await input('.discount-rule input[inputmode=numeric]:not(.minimum input)', '25')
+      await waitFor('!!document.querySelector(".discount-fields .v-alert p")')
+      for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+        await resize(width, height)
+        await evaluate('document.querySelector(".discount-fields").scrollIntoView({block:"start"})')
+        await delay(150)
+        assert.deepEqual(await evaluate(`[...document.querySelectorAll('.discount-fields,.discount-rule,.pricing,.v-dialog .v-card-text')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [], locale + theme + width)
+        if (width !== 320) await screenshot(`discounts-${locale}-${theme}-${width}`)
+      }
+      await click('.discount-fields .v-switch .v-label')
+      assert.equal(await evaluate('document.querySelectorAll(".discount-rule").length'), 0)
+      await click('.discount-fields .v-switch .v-label')
+      await click('.discount-fields > button')
+      assert.equal(await evaluate('document.querySelectorAll(".discount-rule").length'), 3)
+      await click('.discount-rule button')
+      assert.equal(await evaluate('document.querySelectorAll(".discount-rule").length'), 2)
+    }
+  }
+  signIn.persona = signedInPersona('klients', true)
+  await evaluate("localStorage.setItem('theme-mode','light')")
+  await send('Page.navigate', { url: base + '/company/1' })
+  await waitFor('!!document.querySelector(".vehicle-card__actions .calendar-link")')
+  await click('.calendar-link')
+  await choosePeriod()
+  await waitFor('document.querySelector(".period-footer .discount-breakdown")?.textContent.includes("10%")')
+  await input('.manual-time input', '1659')
+  await waitFor('document.querySelector(".price")?.textContent.includes("20.00") && !document.querySelector(".discount-breakdown")')
+  await input('.manual-time input', '1700')
+  await waitFor('document.querySelector(".price")?.textContent.includes("18.00")')
+  for (const [width, height] of [[320, 568], [1280, 800]]) {
+    await resize(width, height)
+    await noOverflow()
+    await screenshot('discount-calendar-' + width)
+  }
+  await click('.apply')
+  await waitFor('document.querySelector(".summary .discount-breakdown")?.textContent.includes("10%")')
+  await clickDialogButton('Reservation', 'Reserve')
+  await waitFor('document.querySelector(".checkout .discount-breakdown")?.textContent.includes("10%")')
+  assert.match(await evaluate('document.querySelector(".checkout .amount").textContent'), /18\.00/)
+  console.log('PASS duration discounts, three languages, both themes, mobile and desktop, calendar period changes and checkout')
 }
 
 async function checkCalendar () {
@@ -1594,6 +1667,7 @@ async function checkCatalog () {
     window.fetch = (path, options) => {
       if (path === '/api/transport' && options?.method === 'POST') {
         const file = options.body.get('photos[]')
+        window.discountForm = [...options.body.entries()].filter(([name]) => name.startsWith('discount'))
         window.listingForm = { category: options.body.get('vaditaja_apliecibas_kategorija'), main: options.body.get('primary_photo_index'), type: file.type, bytes: file.size }
       }
       return fetch(path, options)
@@ -1606,9 +1680,17 @@ async function checkCatalog () {
   assert.ok(await evaluate('document.querySelector(".provider-panel button[type=submit]").disabled'))
   await input('.provider-panel .pricing input[inputmode=numeric]', '3')
   await waitFor('document.querySelector(".provider-panel .examples")?.textContent.includes("45")')
+  await click('.provider-panel .discount-fields .v-switch .v-label')
+  await click('.provider-panel .discount-fields > button')
+  assert.ok(await evaluate('document.querySelector(".provider-panel button[type=submit]").disabled'))
+  await input('.provider-panel .discount-rule .minimum input', '3')
+  await input('.provider-panel .discount-rule input[inputmode=numeric]:not(.minimum input)', '5')
   await click('.provider-panel button[type=submit]')
   await waitFor('window.listingForm && !document.querySelector(".photo-picker__grid")')
   const listingForm = await evaluate('window.listingForm')
+  assert.deepEqual(await evaluate('window.discountForm'), [
+    ['discounts_enabled', '1'], ['discounts[0][minimum]', '3'], ['discounts[0][unit]', 'day'], ['discounts[0][percent]', '5'],
+  ])
   assert.deepEqual({ ...listingForm, bytes: undefined }, { category: 'B', main: '0', type: 'image/jpeg', bytes: undefined })
   assert.ok(listingForm.bytes > 0 && listingForm.bytes < 1536 * 1024)
   assert.match(writes.at(-1).contentType, /^multipart\/form-data; boundary=/)

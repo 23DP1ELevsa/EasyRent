@@ -32,6 +32,7 @@
             <div>{{ t('rental.rate') }} <b>{{ t('rental.' + quote.unit) }}</b></div>
             <div>{{ t(quote.unit === 'hour' ? 'rental.hourPrice' : 'map.pricePerDay') }} <b>{{ quote.units }} × {{ formatPrice(quote.unit_price) }}</b></div>
             <div>{{ t('rental.until') }} <b>{{ formatDateTime(quote.paid_until) }}</b></div>
+            <DiscountBreakdown :pricing="quote" />
             <small v-if="new Date(quote.paid_until) > end">{{ t('rental.cutoff') }}</small>
             <small v-if="quote.hold_minutes">{{ t('payment.window', { minutes: quote.hold_minutes }) }}</small>
           </div>
@@ -79,6 +80,7 @@
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { durationLabel, formatDateTime, instant, zone as timezone } from '@/utils/calendar'
+  import DiscountBreakdown from './DiscountBreakdown.vue'
   import RentalRates from './RentalRates.vue'
   import VehicleCalendar from './VehicleCalendar.vue'
 
@@ -176,6 +178,6 @@
 .open-calendar small { display: block; color: var(--er-text-muted); }
 .open-calendar span:last-child { color: var(--er-primary-strong); font-weight: 750; margin-left: auto; }
 .summary { display: grid; gap: 9px; padding: 16px; background: var(--er-primary-soft); border-radius: 16px; font-size: .88rem; }
-.summary div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.summary > div:not(.discount-breakdown) { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
 .total { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0; border-top: 1px solid var(--er-stroke); padding-top: 10px; font-size: 1.1rem; }
 </style>

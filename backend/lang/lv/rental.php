@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'discount' => 'Atlaide',
+    'subtotal' => 'Nomas maksa',
+    'discount_invalid' => 'Ilgumam jābūt veselam skaitlim no 1 līdz 999999, atlaidei no 1 līdz 99%.',
+    'discount_duplicate' => 'Šāds ilgums jau ir norādīts. 24 stundas ir viena diena.',
+    'discount_limit' => 'Var pievienot līdz :max atlaidēm.',
     'pending' => 'Jums jau ir neapmaksāta rezervācija. Turpiniet apmaksu vai vispirms atceliet rezervāciju.',
     'lead_time' => 'Lai pietiktu laika apmaksai, izvēlieties saņemšanas laiku vismaz pēc :minutes minūtēm.',
     'too_many_holds' => 'Pēdējās stundas laikā šim transportlīdzeklim izveidots pārāk daudz neapmaksātu rezervāciju. Mēģiniet vēlāk.',

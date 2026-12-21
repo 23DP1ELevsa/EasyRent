@@ -68,12 +68,13 @@
       variant="tonal"
     >{{ t(error) }}</v-alert>
     <div v-if="!error" aria-live="polite" class="examples">
-      <strong>{{ t('rental.preview') }}</strong>
+      <strong>{{ t(vehicle.discounts_enabled ? 'rental.baseExamples' : 'rental.preview') }}</strong>
       <div v-for="[hours, amount] in priceExamples(vehicle)" :key="hours">{{ hours }} {{ t('rental.h') }} · {{ formatPrice(amount / 100) }}</div>
       <div v-if="vehicle.hourly_rental_enabled && vehicle.daily_pricing_type === '24h'">{{ vehicle.max_hourly_duration }} {{ t('rental.h') }} + 1 {{ t('rental.min') }} · {{ formatPrice(cents(vehicle.dienas_nomas_cena) / 100) }}</div>
       <div v-if="vehicle.daily_pricing_type === '24h'">24 {{ t('rental.h') }} + 1 {{ t('rental.min') }} · {{ formatPrice(cents(vehicle.dienas_nomas_cena) * 2 / 100) }}</div>
       <small v-else>{{ formatPrice(cents(vehicle.dienas_nomas_cena) / 100) }} · {{ t('rental.fixedHint', { time: vehicle.daily_return_time }) }}</small>
     </div>
+    <DurationDiscountFields v-model="vehicle" />
     <DateField
       v-model="blockedDay"
       append-inner-icon="mdi-plus-circle-outline"
@@ -93,13 +94,14 @@
   import { computed, ref } from 'vue'
   import { useLocale } from '@/stores/locale'
   import { formatDate } from '@/utils/calendar'
+  import { cents, priceExamples, rateError } from '@/utils/rentalPricing'
   import DateField from './DateField.vue'
+  import DurationDiscountFields from './DurationDiscountFields.vue'
   import TimeField from './TimeField.vue'
-  import { cents, priceExamples, pricingError } from '@/utils/rentalPricing'
 
   const vehicle = defineModel({ type: Object, required: true })
   const { t, formatPrice } = useLocale()
-  const error = computed(() => pricingError(vehicle.value))
+  const error = computed(() => rateError(vehicle.value))
   const blockedDay = ref('')
   function addDate () {
     const dates = vehicle.value.blocked_dates

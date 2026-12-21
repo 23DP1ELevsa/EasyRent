@@ -28,8 +28,7 @@ class StripePayments
     /** Caller holds the vehicle and reservation locks. No HTTP inside this transaction. */
     public function prepare(Rezervacija $booking): Maksajums
     {
-        $amount = RentalPricing::cents($booking->kopa_summa);
-        abort_if($amount < 50 || $amount > 99999999, 422, __('payment.amount'));
+        RentalPricing::checkPaymentAmount(RentalPricing::cents($booking->kopa_summa));
         abort_unless(StripeGateway::configured(), 503, __('payment.configuration'));
 
         return $booking->maksajumi()->firstOrCreate([], [

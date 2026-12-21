@@ -27,6 +27,7 @@ class Transportlidzeklis extends Model
         'max_hourly_duration',
         'daily_pricing_type',
         'daily_return_time',
+        'discounts_enabled',
         'blocked_dates',
         'adrese',
         'statuss',
@@ -39,6 +40,7 @@ class Transportlidzeklis extends Model
         'hourly_rental_enabled' => 'boolean',
         'hourly_price' => 'decimal:2',
         'max_hourly_duration' => 'integer',
+        'discounts_enabled' => 'boolean',
         'blocked_dates' => 'array',
         'archived_at' => 'datetime',
         'moderation_hidden_at' => 'datetime',
@@ -85,6 +87,11 @@ class Transportlidzeklis extends Model
     public function rezervacijas(): HasMany
     {
         return $this->hasMany(Rezervacija::class, 'transportlidzeklis_id', 'transportlidzeklis_id');
+    }
+
+    public function discounts(): HasMany
+    {
+        return $this->hasMany(NomasAtlaide::class, 'transportlidzeklis_id')->orderBy('minimum_hours');
     }
 
     public function blocks(): HasMany

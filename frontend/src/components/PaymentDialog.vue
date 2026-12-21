@@ -50,6 +50,7 @@
               </dd>
             </div>
           </dl>
+          <DiscountBreakdown :pricing="pricing" />
           <dl class="amount">
             <div><dt>{{ t('payment.total') }}</dt><dd>{{ formatPrice(booking.kopa_summa) }}</dd></div>
           </dl>
@@ -138,6 +139,7 @@
   import { useNotifications } from '@/stores/notifications'
   import { paymentDeadline } from '@/utils/paymentTime'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
+  import DiscountBreakdown from './DiscountBreakdown.vue'
   import PaymentTimer from './PaymentTimer.vue'
   import StripePaymentForm from './StripePaymentForm.vue'
   import VehiclePhoto from './VehiclePhoto.vue'

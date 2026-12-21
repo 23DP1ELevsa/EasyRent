@@ -128,7 +128,8 @@ final class VehicleSchedule
             'client' => trim($client?->vards.' '.$client?->uzvards),
             'total' => $booking->kopa_summa,
             'pricing' => $booking->pricing_snapshot ? Arr::only($booking->pricing_snapshot,
-                ['settings', 'unit', 'unit_price', 'units', 'paid_until']) : null,
+                ['settings', 'unit', 'unit_price', 'units', 'paid_until', 'subtotal',
+                    'discount_percent', 'discount_amount', 'applied_discount', 'total']) : null,
             'test' => $payment?->is_test,
             'invoice' => (bool) $payment?->rekins,
         ];

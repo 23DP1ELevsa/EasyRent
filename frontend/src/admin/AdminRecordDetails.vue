@@ -20,8 +20,7 @@
     </dl>
 
     <template v-if="section === 'bookings' && row.pricing_snapshot">
-      <RentalRates details :vehicle="row.pricing_snapshot.settings" />
-      <p>{{ label('rental.until') }} · {{ date(row.pricing_snapshot.paid_until) }}</p>
+      <BookingPrice :pricing="row.pricing_snapshot" :paid-until="date(row.pricing_snapshot.paid_until)" />
     </template>
 
     <template v-if="section === 'users' && details">
@@ -78,6 +77,7 @@
 <script setup>
 import { computed } from 'vue'
 import RentalRates from '@/components/RentalRates.vue'
+import BookingPrice from '@/components/BookingPrice.vue'
 import VehiclePhotos from '@/components/VehiclePhotos.vue'
 import { stateColor, useAdminFormat } from './format'
 import { sections, sectionPath } from './sections'

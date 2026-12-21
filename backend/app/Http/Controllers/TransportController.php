@@ -55,7 +55,7 @@ class TransportController extends Controller
 
     private function catalog()
     {
-        return Transportlidzeklis::listed()->withPhotoSummary()->withCurrentBlock()->with(['sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()])
+        return Transportlidzeklis::listed()->withPhotoSummary()->withCurrentBlock()->with(['discounts', 'sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
             ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()]);
     }
@@ -110,6 +110,7 @@ class TransportController extends Controller
     public function show($id)
     {
         $transport = Transportlidzeklis::listed()->withPhotoSummary()->withCurrentBlock()->with([
+            'discounts',
             'sniedzejs.persona',
             'veids',
             'rezervacijas' => $this->availability(),
@@ -137,6 +138,9 @@ class TransportController extends Controller
         $transport->unsetRelation('primaryPhoto');
 
         $provider = $transport->sniedzejs;
+        if (! $transport->discounts_enabled && request()->user('sanctum')?->getKey() !== $provider?->persona_id) {
+            $transport->unsetRelation('discounts');
+        }
         if (!$provider) {
             $transport->makeHidden('adrese');
 
@@ -190,6 +194,7 @@ class TransportController extends Controller
         $data['adrese'] = $this->buildProviderAddress($provider);
 
         $transport = Transportlidzeklis::create($data);
+        RentalSettings::saveDiscounts($request, $transport);
         foreach ($photos as $index => $file) {
             $photo = $transport->photos()->make(TransportlidzeklaFoto::attributesFromUpload($file));
             $photo->position = $index === $primaryIndex ? 0 : 1;
@@ -198,7 +203,7 @@ class TransportController extends Controller
             }
         }
 
-        return response()->json($transport->load(['sniedzejs.persona', 'veids']), 201);
+        return response()->json($transport->load(['discounts', 'sniedzejs.persona', 'veids']), 201);
     }
 
     public function update(Request $request, $id)
@@ -261,8 +266,9 @@ class TransportController extends Controller
 
         $data += RentalSettings::validated($request, $transport);
         $transport->update($data);
+        RentalSettings::saveDiscounts($request, $transport);
 
-        return response()->json($transport->load(['sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()]));
+        return response()->json($transport->load(['discounts', 'sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()]));
     }
 
     public function destroy(Request $request, $id)

@@ -28,6 +28,11 @@ final class RentalPricing
         return sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
     }
 
+    public static function checkPaymentAmount(int $cents): void
+    {
+        abort_if($cents < 50 || $cents > 99999999, 422, __('payment.amount'));
+    }
+
     public function quote(Transportlidzeklis $vehicle, CarbonInterface $from, CarbonInterface $to): array
     {
         $start = $from->toImmutable()->utc();
@@ -45,16 +50,38 @@ final class RentalPricing
             $until = $start->addSeconds($units * $period);
         }
 
-        $total = self::cents($price) * $units;
-        abort_if($total > 9999999999 || $until->year > 9999, 422, __('rental.too_large'));
+        $subtotal = self::cents($price) * $units;
+        abort_if($subtotal > 9999999999 || $until->year > 9999, 422, __('rental.too_large'));
+
+        $applied = null;
+        $settings = $vehicle->only(self::FIELDS);
+        $settings['discounts_enabled'] = (bool) $vehicle->discounts_enabled;
+        $settings['discounts'] = [];
+        if ($vehicle->discounts_enabled) {
+            foreach ($vehicle->discounts as $rule) {
+                $settings['discounts'][] = $rule->toArray();
+                if ($seconds >= $rule->minimum_hours * 3600 && $rule->percent > ($applied['percent'] ?? 0)) {
+                    $applied = $rule->toArray();
+                }
+            }
+        }
+        $percent = $applied['percent'] ?? 0;
+        // Round the discount once, half up to a cent, then subtract it.
+        $discount = intdiv($subtotal * $percent + 50, 100);
+        $total = $subtotal - $discount;
+        self::checkPaymentAmount($total);
 
         return [
-            'settings' => $vehicle->only(self::FIELDS),
+            'settings' => $settings,
             'unit' => $hourly ? 'hour' : 'day',
             'unit_price' => $price,
             'units' => $units,
             'duration_seconds' => $seconds,
             'paid_until' => $until->toIso8601String(),
+            'subtotal' => self::euros($subtotal),
+            'discount_percent' => $percent,
+            'discount_amount' => self::euros($discount),
+            'applied_discount' => $applied,
             'total' => self::euros($total),
         ];
     }

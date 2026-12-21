@@ -343,7 +343,7 @@ class AdminDataController extends Controller
 
     private function vehiclesQuery(): Builder
     {
-        return Transportlidzeklis::with(['veids', 'sniedzejs:sniedzejs_id,persona_id', 'sniedzejs.persona' => $this->person()])
+        return Transportlidzeklis::with(['discounts', 'veids', 'sniedzejs:sniedzejs_id,persona_id', 'sniedzejs.persona' => $this->person()])
             ->withExists(['sniedzejs as owner_blocked' => fn ($query) => $query
                 ->whereHas('persona.restrictions', fn ($query) => $query->blocking())])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums');

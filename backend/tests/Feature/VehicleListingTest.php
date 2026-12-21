@@ -55,6 +55,28 @@ class VehicleListingTest extends TestCase
         $this->get($url, ['If-None-Match' => $image->headers->get('ETag')])->assertStatus(304);
     }
 
+    public function test_only_owner_can_manage_saved_discounts(): void
+    {
+        $payload = $this->payload(['discounts_enabled' => '1', 'discounts' => [
+            ['minimum' => '3', 'unit' => 'day', 'percent' => '5'],
+            ['minimum' => '7', 'unit' => 'hour', 'percent' => '2'],
+        ]]);
+        $id = $this->api($this->owner, 'POST', '/api/transport', $payload)->assertCreated()
+            ->assertJsonPath('discounts.0.minimum', 7)->json('transportlidzeklis_id');
+        $url = "/api/transport/$id";
+        $this->api(null, 'GET', $url)->assertJsonPath('discounts.1.percent', 5);
+        $client = $this->account('klients');
+        $this->api($client, 'PUT', "/api/favorites/$id")->assertNoContent();
+        $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonPath('data.0.discounts.1.percent', 5);
+        $this->api($this->account('pakalpojumu_sniedzejs'), 'PUT', $url, ['discounts' => []])->assertForbidden();
+        $this->api($this->owner, 'PUT', $url, ['discounts_enabled' => false])->assertOk()->assertJsonCount(2, 'discounts');
+        $this->api(null, 'GET', $url)->assertJsonMissingPath('discounts');
+        $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonMissingPath('data.0.discounts');
+        $this->api($this->owner, 'GET', '/api/transport')->assertJsonCount(2, '0.discounts');
+        $this->api($this->owner, 'PUT', $url, ['discounts_enabled' => true])->assertOk()->assertJsonCount(2, 'discounts');
+        $this->api($this->owner, 'PUT', $url, ['discounts' => []])->assertOk()->assertJsonCount(0, 'discounts');
+    }
+
     public function test_create_requires_photos_and_a_supported_licence_category(): void
     {
         $payload = $this->payload();

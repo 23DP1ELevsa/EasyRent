@@ -1,6 +1,34 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isVehicleAvailable, priceExamples, pricingError, pricingFields, pricingPayload, updateAvailability } from '../src/utils/rentalPricing.js'
+import { discountError, hasLowerDiscount, isVehicleAvailable, priceExamples, pricingError, pricingFields, pricingPayload, updateAvailability } from '../src/utils/rentalPricing.js'
+
+test('discounts are independent editing copies and switching off preserves saved rules', () => {
+  const listing = { dienas_nomas_cena: '50', discounts_enabled: true, discounts: [
+    { minimum: 7, unit: 'day', percent: 5 }, { minimum: 24, unit: 'hour', percent: 10 },
+  ] }
+  const fields = pricingFields(listing)
+  assert.ok(hasLowerDiscount(fields.discounts))
+  assert.equal(pricingError(fields), '')
+  fields.discounts[0].percent = '15'
+  assert.equal(hasLowerDiscount(fields.discounts), false)
+  fields.discounts_enabled = false
+  assert.equal(pricingPayload(fields).discounts_enabled, 0)
+  assert.equal(pricingPayload(fields).discounts[0].percent, '15')
+  assert.equal(listing.discounts[0].percent, 5)
+})
+
+test('discount thresholds and percentages must be valid and distinct in hours', () => {
+  const rule = { minimum: '1', unit: 'day', percent: '99' }
+  assert.equal(discountError([rule]), '')
+  assert.equal(discountError([rule, { minimum: 24, unit: 'hour', percent: 7 }]), 'rental.discount_duplicate')
+  for (const value of ['0', -1, 0.1, '1e2', '1,5', '', null, true]) {
+    assert.equal(discountError([{ ...rule, percent: value }]), 'rental.discount_invalid')
+    assert.equal(discountError([{ ...rule, minimum: value }]), 'rental.discount_invalid')
+  }
+  assert.ok(discountError([{ ...rule, percent: 100 }]))
+  assert.ok(discountError([{ ...rule, unit: 'week' }]))
+  assert.equal(discountError(Array.from({ length: 21 }, (_, i) => ({ ...rule, minimum: i + 1 }))), 'rental.discount_limit')
+})
 
 test('only the selected time is blocked and payment survives the hold deadline', () => {
   const vehicle = { transportlidzeklis_id: 1, statuss: 'pieejams' }

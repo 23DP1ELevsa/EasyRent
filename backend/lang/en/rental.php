@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'discount' => 'Discount',
+    'subtotal' => 'Rental fee',
+    'discount_invalid' => 'Enter whole numbers for the duration (1–999999) and discount (1–99%).',
+    'discount_duplicate' => 'This duration already exists. 24 hours equals one day.',
+    'discount_limit' => 'You can add up to :max discounts.',
     'pending' => 'You already have an unpaid reservation. Continue payment or cancel it first.',
     'lead_time' => 'Choose a pickup time at least :minutes minutes from now to allow time for payment.',
     'too_many_holds' => 'Too many unpaid reservations for this vehicle in the last hour. Please try again later.',

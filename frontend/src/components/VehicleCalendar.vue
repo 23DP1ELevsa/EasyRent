@@ -222,9 +222,10 @@
             <span><span class="period-label">{{ t('payment.return') }}</span> <b>{{ formatDateTime(end) }}</b></span>
           </div>
           <span>{{ durationLabel(quote.duration_seconds, t) }} · {{ t('rental.' + quote.unit) }} · {{ quote.units }} × {{ formatPrice(quote.unit_price) }}</span>
+          <DiscountBreakdown compact :pricing="quote" />
         </div>
         <span v-else aria-live="polite" class="feedback">{{ failed ? t('calendar.error') : checking || loading ? t('calendar.check') : problem || hint }}</span>
-        <strong v-if="quote" class="price">{{ formatPrice(quote.total) }}</strong>
+        <strong v-if="quote" class="price"><small v-if="quote.discount_percent">{{ t('payment.total') }}</small> {{ formatPrice(quote.total) }}</strong>
         <v-btn
           v-if="!target"
           class="confirm-pickup"
@@ -258,6 +259,7 @@
   import { clock, dateRange, durationLabel, formatDate, formatDateTime, instant, localFields, midnight, mondayIndex, shift, zone } from '@/utils/calendar'
   import CalendarEvent from './CalendarEvent.vue'
   import CalendarSelection from './CalendarSelection.vue'
+  import DiscountBreakdown from './DiscountBreakdown.vue'
   import RentalDialog from './RentalDialog.vue'
   import { useRentalPeriod } from './useRentalPeriod'
   import VehiclePhoto from './VehiclePhoto.vue'
@@ -485,6 +487,7 @@
 .summary-period { display: flex; flex-wrap: wrap; gap: 3px 14px; }
 .summary-period .period-arrow { display: none; }
 .price { font-size: 1.15rem; }
+.price small { display: block; font-size: .75rem; color: var(--er-text-muted); }
 @media (max-width: 959px) {
   .period-footer { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; }
   .period-footer.complete { grid-template-columns: 1fr auto; }

@@ -331,6 +331,10 @@
       for (const [key, value] of Object.entries({ ...newVehicle.value, ...pricingPayload(newVehicle.value) })) {
         if (key === 'blocked_dates') {
           for (const date of value) body.append('blocked_dates[]', date)
+        } else if (key === 'discounts') {
+          for (const [index, rule] of value.entries()) {
+            for (const [field, entry] of Object.entries(rule)) body.append(`discounts[${index}][${field}]`, entry)
+          }
         } else body.append(key, value ?? '')
       }
       for (const file of newPhotos.value) body.append('photos[]', file)
