@@ -1,9 +1,11 @@
 <template>
-  <section class="case">
+  <section ref="panel" class="case">
     <header>
       <div>
         <h3><v-icon :icon="cancellation ? 'mdi-calendar-remove-outline' : 'mdi-scale-balance'" size="20" /> {{ summary ? c[summary.kind] : cancellation ? c.cancellation : c.title }}</h3>
         <p v-if="summary">{{ c[claimStatus(current, summary)] }} · <b>{{ money(summary.amount_cents) }}</b></p>
+        <p v-if="summary?.priority_at" class="text-warning">{{ c.cancel_priority }}</p>
+        <p v-if="role === 'provider' && cancellation && summary?.statuss === 'waiting'">{{ c.respondPrompt }}</p>
         <p v-if="current.cancelled_at && cancellation" role="status">
           {{ t('payment.refund') }} · {{ refundState }}
         </p>
@@ -163,7 +165,7 @@
   import ClaimForm from './ClaimForm.vue'
   import { actionsFor, claimStatus, timeline } from './claims'
 
-  const props = defineProps({ booking: { type: Object, required: true }, role: { type: String, required: true }, canReport: Boolean })
+  const props = defineProps({ booking: { type: Object, required: true }, role: { type: String, required: true }, canReport: Boolean, initialOpen: Boolean })
   const emit = defineEmits(['changed'])
   const { h, t, locale } = useHandoverLocale(true)
   const { h: handover } = useHandoverLocale()
@@ -174,7 +176,8 @@
   const admin = props.role === 'admin'
   const id = props.booking.rezervacija_id
   const base = '/api/rezervacijas/' + id
-  const open = ref(admin)
+  const panel = ref(null)
+  const open = ref(admin || props.initialOpen)
   const busy = ref(false)
   const error = ref('')
   const state = ref(null)
@@ -229,7 +232,9 @@
   const lifetime = new AbortController()
   onUnmounted(() => lifetime.abort())
   onMounted(() => {
-    if (admin) load()
+    if (open.value) load().then(() => {
+      if (props.initialOpen) panel.value?.scrollIntoView({ block: 'start' })
+    })
   })
   watch(() => props.booking.claim?.revision, revision => {
     if (!admin && open.value && !busy.value && revision > (claim.value?.revision ?? 0)) {
@@ -289,6 +294,7 @@
 </script>
 
 <style scoped>
+.case { scroll-margin-top: 86px; }
 .case, .info, .statement { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .case { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--er-stroke); color: var(--er-text); font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere; }
 header, .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

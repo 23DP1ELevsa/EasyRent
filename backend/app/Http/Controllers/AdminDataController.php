@@ -211,6 +211,8 @@ class AdminDataController extends Controller
             $query->where('statuss', $filters['status']);
         }
 
+        $query->orderByRaw('CASE WHEN priority_at IS NULL THEN 1 ELSE 0 END')->orderBy('priority_at');
+
         return $this->page($request, $query, ['rezervacija_id', 'amount_cents', 'statuss', 'updated_at'], ['rezervacija_id']);
     }
 

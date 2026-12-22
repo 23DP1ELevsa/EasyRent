@@ -1,7 +1,22 @@
 <?php
 
 return [
-    'cancel_requested' => 'Klients lūdz atcelt rezervāciju. Apstipriniet vai nododiet jautājumu administratoram.',
+    'booking_paid' => 'Rezervācija apstiprināta, maksājums saņemts.',
+    'contract_required' => 'Parakstiet nomas līgumu.',
+    'contract_signed' => 'Viena no pusēm parakstīja nomas līgumu.',
+    'contract_completed' => 'Abas puses parakstīja nomas līgumu.',
+    'contract_rejected' => 'Viena no pusēm atteicās parakstīt līgumu.',
+    'start_24h' => 'Līdz nomas sākumam ir 24 stundas.',
+    'start_1h' => 'Līdz nomas sākumam ir viena stunda.',
+    'end_24h' => 'Līdz nomas beigām ir 24 stundas.',
+    'end_1h' => 'Līdz nomas beigām ir viena stunda.',
+    'handover_required' => 'Pirms transportlīdzekļa nodošanas kopā noformējiet nodošanas aktu.',
+    'return_required' => 'Atdodot transportlīdzekli, kopā noformējiet atdošanas aktu.',
+    'cancel_submitted' => 'Atcelšana pieprasīta. Kamēr gaidāt iznomātāja atbildi, varat atsaukt pieprasījumu.',
+    'cancel_priority' => 'Atcelšanas pieprasījums nodots administratoram prioritārai izskatīšanai. Nodošana apturēta.',
+    'cancel_withdrawn' => 'Klients atsauca atcelšanas pieprasījumu. Rezervācija paliek spēkā.',
+    'cancel_requested' => 'Klients lūdz atcelt rezervāciju. Lūdzu, atbildiet laikus, lai nekavētu nodošanu.',
+    'cancel_reminder' => 'Atcelšanas pieprasījums vēl gaida jūsu atbildi. Apstipriniet to vai nododiet administratoram.',
     'booking_cancelled' => 'Rezervācija atcelta. Pieprasīta pilna nomas maksas un drošības naudas atmaksa.',
     'cancel_denied' => 'Administrators noraidīja atcelšanu. Rezervācija paliek spēkā.',
     'cancel_refunded' => 'Rezervācija atcelta. Stripe apstiprināja pilnu atmaksu.',

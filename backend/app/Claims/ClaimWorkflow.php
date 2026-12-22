@@ -63,7 +63,7 @@ final class ClaimWorkflow
         }
         if (in_array($action, ['cancel_booking', 'contest_cancel', 'grant_cancel', 'deny_cancel'], true)) {
             $rules['reason'] = 'required|string|max:2000';
-        } elseif (! in_array($action, ['retry', 'review', 'complete', 'refund', 'request_cancel', 'approve_cancel'], true)) {
+        } elseif (! in_array($action, ['retry', 'review', 'complete', 'refund', 'request_cancel', 'withdraw_cancel', 'approve_cancel'], true)) {
             $optional = $action === 'accept' || ($compat && $action === 'dispute');
             $rules['reason'] = ($optional ? 'nullable' : 'required').'|string|max:2000';
             if ($action !== 'resolve') {
@@ -82,7 +82,7 @@ final class ClaimWorkflow
     public static function change(Request $request, int $id, string $action, bool $compat = false): void
     {
         $roles = match ($action) {
-            'request_cancel' => [self::CLIENT],
+            'request_cancel', 'withdraw_cancel' => [self::CLIENT],
             'cancel_booking', 'approve_cancel', 'contest_cancel' => [self::OWNER],
             'grant_cancel', 'deny_cancel' => [self::ADMIN],
             'complete', 'refund', 'request', 'legacy', 'no_show' => [self::OWNER],
@@ -116,8 +116,8 @@ final class ClaimWorkflow
 
             $workflow = new self($booking, $payment, $deposit, $actor);
             // One case per booking. Keep the revision and all statements if the
-            // booking continues after a declined cancellation.
-            $previous = $case?->cancellationDeclined() ? $case : null;
+            // booking continues after a declined or withdrawn cancellation.
+            $previous = $case?->cancellationClosedWithoutRefund() ? $case : null;
             if ($compat) {
                 // Older clients cannot bypass the revision check or act on a different amount.
                 abort_if($case && ! $previous && $case->kind !== 'legacy', 409, __('deposit.conflict'));
@@ -137,7 +137,7 @@ final class ClaimWorkflow
                 return $workflow->retry($case);
             }
             if ($case?->kind === 'cancellation' || in_array($action, [
-                'request_cancel', 'cancel_booking', 'approve_cancel', 'contest_cancel', 'grant_cancel', 'deny_cancel',
+                'request_cancel', 'withdraw_cancel', 'cancel_booking', 'approve_cancel', 'contest_cancel', 'grant_cancel', 'deny_cancel',
             ], true)) {
                 return $workflow->cancellation($action, $input, $case, $previous);
             }
@@ -198,6 +198,7 @@ final class ClaimWorkflow
         $case->revision ??= 0;
         $case->created_at = now();
         $case->kind = $kind;
+        $case->withdrawn_at = null;
 
         return $case;
     }
@@ -209,6 +210,13 @@ final class ClaimWorkflow
         $details = array_intersect_key($input, ['reason' => true]);
         if ($case) {
             abort_unless($case->kind === 'cancellation' && $case->amount_cents === $total, 409);
+            if ($action === 'withdraw_cancel') {
+                abort_unless($case->statuss === 'waiting' && $booking->beforeHandover(), 409, __('deposit.conflict'));
+                $case->withdrawn_at = now();
+                $case->record('cancel_withdrawn', 'completed', $this->actor);
+
+                return null;
+            }
             // A dispute can still be closed without moving money if Stripe has
             // changed since the request, or a legacy pickup time has passed.
             if (in_array($action, ['review', 'supplement'], true)) {

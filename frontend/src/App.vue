@@ -52,6 +52,7 @@
               variant="flat"
             >{{ t('app.auth.loginRegister') }}<v-icon end size="18">mdi-arrow-right</v-icon></v-btn>
           </nav>
+          <NotificationCenter v-if="user && !profileLocked" :key="user.persona_id" :admin="user.loma === 'administrators'" />
           <AppPreferences />
           <v-btn
             ref="mobileMenuButton"
@@ -146,6 +147,7 @@
   import { useDisplay, useTheme, useLocale as useVuetifyLocale } from 'vuetify'
   import AppFooter from '@/components/AppFooter.vue'
   import AppPreferences from '@/components/AppPreferences.vue'
+  import NotificationCenter from '@/components/NotificationCenter.vue'
   import BrandLogo from '@/components/BrandLogo.vue'
   import LoadingScreen from '@/components/LoadingScreen.vue'
   import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
@@ -360,5 +362,9 @@ html:has(.app-shell--map) { overflow: hidden; }
   .navigation-bar .brand-wrap + .desktop-nav { margin: 0; }
   .appbar__inner { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
 }
-@media (max-width: 359px) { .appbar__inner { padding-inline: 16px; } }
+@media (max-width: 374px) {
+  .appbar__inner { padding-inline: 8px; }
+  .navigation-bar { gap: 2px; }
+  .navigation-bar .brand-logo__word { font-size: 20px; }
+}
 </style>

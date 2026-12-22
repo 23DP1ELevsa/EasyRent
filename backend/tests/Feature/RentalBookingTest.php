@@ -104,12 +104,17 @@ class RentalBookingTest extends TestCase
         $this->stripe();
         $path = $this->paidDeposit();
         $migration = require database_path('migrations/2026_12_22_000003_create_pretenzija.php');
+        // Simulate a pre-notification database, before both migrations.
+        $inbox = require database_path('migrations/2026_12_23_000001_extend_rental_notices.php');
+        DB::table('rental_notices')->where('event', 'booking_paid')->delete();
+        $inbox->down();
         $migration->down();
         $deposit = DrosibasNauda::sole();
         $deposit->requested_cents = 6000;
         $deposit->transition('requested', $this->owner, 6000, 'Fuel');
         $file = $deposit->evidence()->create(['mime_type' => 'image/png', 'content' => base64_encode('original')]);
         $migration->up();
+        $inbox->up();
         $this->assertDatabaseHas('pretenzija', ['kind' => 'legacy', 'statuss' => 'waiting', 'amount_cents' => 6000]);
         Sanctum::actingAs($this->client);
         $this->assertSame('original', $this->getJson("$path/evidence/".$file->getKey())->assertOk()->getContent());

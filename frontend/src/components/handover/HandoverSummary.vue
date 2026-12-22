@@ -25,7 +25,7 @@
       <strong v-if="timing">{{ timing === 'overdue' ? t('calendar.overdue') : h[timing] }}</strong>
       <ReturnComparison v-if="!general" :client="client" :fields="fields" :state="state" />
     </template>
-    <small v-else>{{ h.clock }} · {{ state.actual ? h.started : h.after }}</small>
+    <small v-else>{{ deviceZone }} · {{ state.actual ? h.started : h.after }}</small>
     <p v-if="state.early && state.available" class="early">{{ h.earlyInfo }}</p>
     <template v-if="!general && !state.returning">
       <template v-for="(group, key) in groups" :key="key">

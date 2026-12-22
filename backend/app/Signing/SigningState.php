@@ -5,7 +5,6 @@ namespace App\Signing;
 use App\Models\ParakstisanasSesija as Attempt;
 use App\Models\ParakstitsDokuments as Completed;
 use App\Models\Persona;
-use App\Support\RentalPricing;
 
 final class SigningState
 {
@@ -18,7 +17,7 @@ final class SigningState
         $attempts = Attempt::where($document->version())->where('is_demo', true)
             ->latest('meginajums_id')->get();
         $binding = $attempts->isEmpty() ? null : $document->binding();
-        $signed = $binding ? Signing::signatures($document, $binding, isoTime: $document instanceof ReturnDocument) : [];
+        $signed = $binding ? Signing::signatures($document, $binding, isoTime: true) : [];
         $parties = [];
         $session = null;
         $history = [];
@@ -28,8 +27,7 @@ final class SigningState
             $time = $expired ? $attempt->expires_at : ($attempt->pabeigts ?? $attempt->piekrita);
             $history[] = [
                 'role' => $attempt->loma, 'method' => $attempt->metode, 'status' => $status,
-                'time' => $document instanceof ReturnDocument ? $time->toISOString()
-                    : $time->setTimezone(RentalPricing::ZONE)->format('d/m/y H:i'),
+                'time' => $time->toISOString(),
             ];
             $parties[$attempt->loma] ??= $status;
             if ($available && $attempt->loma === $role && $status === 'pending'

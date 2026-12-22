@@ -7,7 +7,7 @@
         <p v-if="state.available || state.number">{{ h[state.status] }}</p>
         <strong v-if="state.actual">{{ returning ? h.received : h.started }} · {{ actTime(state.actual) }}</strong>
         <p v-else-if="returning && state.overdue" class="text-error">{{ t('calendar.overdue') }}</p>
-        <p v-else-if="!state.available">{{ state.early ? h.opens.replace('{time}', state.opens) : h.unavailable }}</p>
+        <p v-else-if="!state.available">{{ state.early ? h.opens.replace('{time}', actTime(state.opens)) : h.unavailable }}</p>
       </template>
     </div>
     <div class="d-flex align-center ga-1">
@@ -46,7 +46,7 @@
   import { useHandoverLocale } from './locale'
   import { actTime } from './return'
 
-  const props = defineProps({ booking: { type: Object, required: true }, returning: Boolean })
+  const props = defineProps({ booking: { type: Object, required: true }, returning: Boolean, initialOpen: Boolean })
   const emit = defineEmits(['handed', 'sync'])
   const { h, t } = useHandoverLocale(props.returning)
   const base = '/api/rezervacijas/' + props.booking.rezervacija_id + (props.returning ? '/atdosana' : '/nodosana')
@@ -93,7 +93,11 @@
   }
 
   onMounted(() => {
-    reload()
+    reload().then(() => {
+      if (!props.initialOpen || lifetime.signal.aborted) return
+      if (canOpen.value) open.value = true
+      else panel.value?.scrollIntoView({ block: 'center' })
+    })
     timer = setInterval(() => {
       if (document.hidden || state.value?.status === 'completed' || open.value) return
       const box = panel.value.getBoundingClientRect()

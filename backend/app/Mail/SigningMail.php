@@ -10,7 +10,7 @@ final class SigningMail extends Mailable
 
     public function build()
     {
-        $url = rtrim(config('app.frontend_url') ?: config('app.url'), '/').'/profile?section=reservations&booking='.$this->booking;
+        $url = rtrim(config('app.frontend_url') ?: config('app.url'), '/').'/profile?section=reservations&booking='.$this->booking.'&target=contract';
 
         return $this->subject(__('signing.subject').' · '.$this->number)
             ->text('emails.signing', ['url' => $url]);

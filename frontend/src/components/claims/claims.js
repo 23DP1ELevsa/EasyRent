@@ -7,7 +7,7 @@ export function cancellationDeclined (booking, claim = booking.claim) {
 
 export function claimStatus (booking, claim = booking.claim) {
   if (cancellationDeclined(booking, claim)) {
-    return 'cancel_denied'
+    return claim.withdrawn_at ? 'cancel_withdrawn' : 'cancel_denied'
   }
   if (claim.kind === 'cancellation' && claim.statuss === 'waiting') {
     return 'waitingProvider'
@@ -46,7 +46,10 @@ export function actionsFor (role, { claim, booking, can_review }, canReport = tr
     return []
   }
   if (claim.statuss === 'waiting' && claim.kind === 'cancellation') {
-    return role === 'provider' ? ['approve_cancel', 'contest_cancel'] : []
+    if (role === 'provider') {
+      return ['approve_cancel', 'contest_cancel']
+    }
+    return role === 'client' && !booking.faktiskais_sakums && !booking.returned_at && !booking.cancelled_at ? ['withdraw_cancel'] : []
   }
   if (claim.statuss === 'waiting' && role === 'client') {
     return ['accept', 'partial', 'dispute', 'supplement']

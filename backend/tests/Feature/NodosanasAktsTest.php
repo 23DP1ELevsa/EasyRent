@@ -100,7 +100,7 @@ final class NodosanasAktsTest extends TestCase
         $this->assertSame('apmaksata', $booking->fresh()->apmaksas_statuss);
         $this->assertTrue(RentalAvailability::overlapping($this->vehicle->rezervacijas(), now(), now()->addMinute())->blocking()->exists());
         $this->edit('save', 6, [])->assertConflict();
-        $this->getJson($this->path)->assertJsonPath('actual', '16/12/26 14:45')->assertJsonPath('status', 'completed');
+        $this->getJson($this->path)->assertJsonPath('actual', now()->toISOString())->assertJsonPath('status', 'completed');
         $this->getJson("$this->path/paraksti/pdf")->assertOk();
         DB::table('nodosanas_versija')->update(['pdf_sha256' => str_repeat('0', 64)]);
         $this->getJson("$this->path/paraksti/pdf")->assertConflict();

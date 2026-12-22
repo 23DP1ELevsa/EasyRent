@@ -55,7 +55,8 @@
   const route = useRoute()
   const { t } = useLocale()
   const tabs = [['active', 'dashboard.active'], ['pending', 'profile.stats.awaitingPayment'], ['history', 'dashboard.history']]
-  const tab = computed(() => tabs.some(([key]) => key === route.query.tab) ? route.query.tab : 'active')
+  const tab = computed(() => tabs.find(([key]) => props.groups[key].some(item => String(item.rezervacija_id) === route.query.booking))?.[0]
+    || tabs.find(([key]) => key === route.query.tab)?.[0] || 'active')
   const empty = computed(() => 'no' + (props.provider ? 'Provider' : '') + ({ active: 'Active', pending: 'Unpaid', history: 'History' })[tab.value])
   const page = ref(1)
   const pages = computed(() => Math.ceil(props.groups[tab.value].length / 5))

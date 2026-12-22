@@ -39,12 +39,13 @@
       <p v-if="paid && item.cancelled_at" class="details">
         {{ t('claims.booking_cancelled') }} · {{ formatDateTime(item.cancelled_at) }}
       </p>
-      <ReservationDocuments :booking="item" :provider="provider" @sync="emit('sync')">
+      <ReservationDocuments :booking="item" :provider="provider" :target="target" @sync="emit('sync')">
         <template #additional-documents>
           <ClaimPanel
             v-if="paid && (item.can_cancel_paid || item.claim || (provider && (canReport || canClaim)))"
             :booking="item"
             :can-report="canReport"
+            :initial-open="target === 'claim'"
             :role="provider ? 'provider' : 'client'"
             @changed="emit('sync')"
           />
@@ -74,6 +75,7 @@
 </template>
 <script setup>
   import { computed } from 'vue'
+  import { useRoute } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
   import ClaimPanel from '@/components/claims/ClaimPanel.vue'
@@ -92,6 +94,8 @@
 
   const props = defineProps({ item: { type: Object, required: true }, provider: Boolean, compact: Boolean, history: Boolean })
   const emit = defineEmits(['resume', 'sync'])
+  const route = useRoute()
+  const target = computed(() => route.query.booking === String(props.item.rezervacija_id) ? route.query.target : undefined)
   const { notifyError } = useNotifications()
   const { t, formatPrice } = useLocale()
   const { attributeLabel, typeLabel } = useVehicleLabels()

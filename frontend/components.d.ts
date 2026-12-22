@@ -46,6 +46,8 @@ declare module 'vue' {
     IdentityVerification: typeof import('./src/components/IdentityVerification.vue')['default']
     LoadingScreen: typeof import('./src/components/LoadingScreen.vue')['default']
     MapViewSwitch: typeof import('./src/components/MapViewSwitch.vue')['default']
+    NotificationCenter: typeof import('./src/components/NotificationCenter.vue')['default']
+    NotificationPreferences: typeof import('./src/components/profile/NotificationPreferences.vue')['default']
     PasswordField: typeof import('./src/components/PasswordField.vue')['default']
     PasswordRecovery: typeof import('./src/components/PasswordRecovery.vue')['default']
     PaymentDialog: typeof import('./src/components/PaymentDialog.vue')['default']

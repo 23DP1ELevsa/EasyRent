@@ -17,6 +17,7 @@ use App\Http\Controllers\NodosanasAktsController;
 use App\Http\Controllers\ParakstsController;
 use App\Http\Controllers\DepositController;
 use App\Http\Controllers\ClaimController;
+use App\Http\Controllers\RentalNoticeController;
 use App\Http\Controllers\AtsauksmeController;
 use App\Http\Controllers\AdminDataController;
 use App\Http\Controllers\AdminModerationController;
@@ -58,6 +59,12 @@ Route::middleware(RequireCompletedProfile::class)->group(function () {
 });
 
 Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedEmail::class, RequireCompletedProfile::class])->group(function () {
+    Route::prefix('notifications')->middleware('throttle:90,1,notifications')->group(function () {
+        Route::get('/', [RentalNoticeController::class, 'index']);
+        Route::patch('/read/{id?}', [RentalNoticeController::class, 'read'])->whereNumber('id');
+        Route::match(['get', 'put'], '/preferences', [RentalNoticeController::class, 'preferences']);
+    });
+
     Route::prefix('profile/identity')->group(function () {
         Route::get('/', [IdentityController::class, 'show'])->middleware('throttle:60,1,identity-read');
         Route::post('/sessions', [IdentityController::class, 'store'])->middleware('throttle:10,1,identity-start');
@@ -90,7 +97,7 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
         Route::get('/{id}/claim/evidence/{file}', [ClaimController::class, 'evidence'])->whereNumber(['id', 'file']);
         Route::post('/{id}/claim/{action}', [ClaimController::class, 'change'])->whereNumber('id')
             ->whereIn('action', ['no_show', 'request', 'accept', 'partial', 'dispute', 'supplement',
-                'request_cancel', 'cancel_booking', 'approve_cancel', 'contest_cancel'])->middleware('throttle:30,1,claim');
+                'request_cancel', 'withdraw_cancel', 'cancel_booking', 'approve_cancel', 'contest_cancel'])->middleware('throttle:30,1,claim');
         foreach (['nodosana' => 'handover', 'atdosana' => 'return'] as $segment => $name) {
             Route::prefix("{id}/$segment")->whereNumber('id')->name($name.'.')->group(function () {
                 Route::get('/', [NodosanasAktsController::class, 'show'])->name('show')->middleware('throttle:90,1,handover-read');

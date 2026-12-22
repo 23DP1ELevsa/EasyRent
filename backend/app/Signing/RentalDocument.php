@@ -76,7 +76,7 @@ final class RentalDocument implements SignableDocument
         return $this->booking->apmaksas_statuss === 'apmaksata'
             && ! $this->booking->no_show_reported_at
             && ! $this->booking->cancelled_at && ! $this->booking->expired_at
-            && ($this->booking->claim?->kind !== 'cancellation' || $this->booking->claim->cancellationDeclined())
+            && ($this->booking->claim?->kind !== 'cancellation' || $this->booking->claim->cancellationClosedWithoutRefund())
             && $this->deadline()->isFuture();
     }
 

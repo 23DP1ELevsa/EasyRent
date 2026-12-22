@@ -2,6 +2,7 @@
 
 use App\Models\IdentitatesVerifikacija;
 use App\Claims\RentalNotices;
+use App\Claims\RentalReminders;
 use App\Models\Maksajums;
 use App\Models\Rezervacija;
 use App\Payments\StripePayments;
@@ -16,9 +17,10 @@ Artisan::command('reservations:expire', function () {
 Schedule::command('reservations:expire')->everyMinute();
 
 Artisan::command('rentals:notify', function () {
+    RentalReminders::run();
     RentalNotices::overdue();
     RentalNotices::deliver();
-})->purpose('Detect delayed returns and deliver pending rental notices');
+})->purpose('Schedule rental reminders, escalate cancellations and deliver rental notices');
 
 Schedule::command('rentals:notify')->everyMinute()->withoutOverlapping(5);
 

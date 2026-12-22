@@ -21,6 +21,7 @@
       <v-btn v-if="!mdAndUp" :aria-label="label('navigation')" :aria-expanded="drawer" icon="mdi-menu" @click="drawer = !drawer" />
       <div class="admin-bar__section"><v-icon :icon="definition.icon" size="18" />{{ label(section) }}</div>
       <v-spacer />
+      <NotificationCenter admin />
       <AppPreferences />
       <v-btn :aria-label="t('app.auth.logout')" icon="mdi-logout" size="small" @click="logout" />
     </v-app-bar>
@@ -78,6 +79,7 @@
             <tbody>
               <tr v-for="row in rows" :key="row[definition.id]">
                 <td v-for="column in definition.columns" :key="column.key">
+                  <v-chip v-if="section === 'claims' && row.priority_at && column.key === 'rezervacija_id'" color="warning" size="small">{{ t('claims.urgent') }}</v-chip>
                   <v-chip v-if="column.format === 'state'" :color="stateColor(column.read(row))" size="small" variant="tonal">
                     {{ format(column.read(row), column.format) }}
                   </v-chip>
@@ -162,6 +164,7 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE } from '@/router/paths'
 import { apiFetch, logoutRequest } from '@/services/auth'
 import AppPreferences from '@/components/AppPreferences.vue'
+import NotificationCenter from '@/components/NotificationCenter.vue'
 import DateField from '@/components/DateField.vue'
 import TimeField from '@/components/TimeField.vue'
 import { instant, repeated, zone } from '@/utils/calendar'
@@ -196,6 +199,7 @@ const change = ref(null)
 const saving = ref(false)
 const changeError = ref('')
 let listRequest, detailRequest, timer
+let linkedClaim
 
 const openReport = computed(() => ['jauns', 'izskatisana'].includes(selected.value?.statuss))
 const choices = options => options.map(option => typeof option === 'object'
@@ -211,6 +215,7 @@ watch([section, () => route.query], () => {
   success.value = ''
   sortKey.value = definition.value.id ?? null
   direction.value = 'desc'
+  linkedClaim = section.value === 'claims' ? route.query.claim : null
   clearFilters(route.query)
 }, { immediate: true })
 
@@ -276,6 +281,11 @@ async function refresh () {
       lastPage.value = Math.max(1, data.last_page)
       if (page.value > lastPage.value) page.value = lastPage.value
       rows.value = data.data
+      if (linkedClaim) {
+        const row = rows.value.find(item => String(item.rezervacija_id) === linkedClaim)
+        linkedClaim = null
+        if (row) openDetails(row)
+      }
     }
   } catch (failure) {
     if (!controller.signal.aborted) {

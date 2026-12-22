@@ -20,16 +20,21 @@ test('cancellation has distinct actions for each role and cannot offer a deducti
   assert.deepEqual(actionsFor('provider', state, true), ['cancel_booking', 'no_show'])
   state.claim = { kind: 'cancellation', statuss: 'waiting' }
   assert.equal(claimStatus(state.booking, state.claim), 'waitingProvider')
-  assert.deepEqual(actionsFor('client', state), [])
+  assert.deepEqual(actionsFor('client', state), ['withdraw_cancel'])
+  assert.deepEqual(actionsFor('client', { ...state, booking: { ...booking, faktiskais_sakums: booking.sakuma_laiks } }), [])
+  state.claim.priority_at = booking.sakuma_laiks
+  assert.deepEqual(actionsFor('client', state), ['withdraw_cancel'])
   assert.deepEqual(actionsFor('provider', state), ['approve_cancel', 'contest_cancel'])
   state.claim.statuss = 'disputed'
   state.can_review = true
   assert.deepEqual(actionsFor('admin', state), ['review'])
   state.claim.statuss = 'review'
+  assert.ok(!actionsFor('client', state).includes('withdraw_cancel'))
   state.can_review = false
   assert.deepEqual(actionsFor('admin', state), ['grant_cancel', 'deny_cancel'])
   state.claim.statuss = 'completed'
   assert.equal(claimStatus(state.booking, state.claim), 'cancel_denied')
+  assert.equal(claimStatus(state.booking, { ...state.claim, withdrawn_at: booking.sakuma_laiks }), 'cancel_withdrawn')
   state.booking.cancelled_at = booking.sakuma_laiks
   for (const role of ['client', 'provider', 'admin']) {
     assert.deepEqual(actionsFor(role, state), [])

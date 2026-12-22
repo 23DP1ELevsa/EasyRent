@@ -14,6 +14,7 @@ final class Pretenzija extends Model
     public $incrementing = false;
     protected $hidden = ['refund_key', 'refund_started_at'];
     protected $casts = [
+        'priority_at' => 'immutable_datetime', 'withdrawn_at' => 'immutable_datetime',
         'categories' => 'array', 'revision' => 'integer', 'amount_cents' => 'integer',
         'proposed_cents' => 'integer', 'awarded_cents' => 'integer', 'balance_cents' => 'integer',
         'refund_cents' => 'integer', 'refund_started_at' => 'immutable_datetime',
@@ -35,7 +36,7 @@ final class Pretenzija extends Model
     public function canReview(): bool
     {
         return in_array($this->statuss, ['partial', 'disputed'], true)
-            || ($this->statuss === 'waiting' && $this->created_at->copy()->addHours(self::RESPONSE_HOURS)->lte(now()));
+            || ($this->statuss === 'waiting' && ($this->priority_at || $this->created_at->copy()->addHours(self::RESPONSE_HOURS)->lte(now())));
     }
 
     public function combinedRefund(): bool
@@ -43,7 +44,7 @@ final class Pretenzija extends Model
         return in_array($this->kind, ['no_show', 'cancellation'], true);
     }
 
-    public function cancellationDeclined(): bool
+    public function cancellationClosedWithoutRefund(): bool
     {
         return $this->kind === 'cancellation' && $this->statuss === 'completed' && ! $this->refund_key;
     }
@@ -52,6 +53,9 @@ final class Pretenzija extends Model
     public function record(string $event, string $state, ?Persona $actor = null, array $details = [], array $files = []): void
     {
         $this->statuss = $state;
+        if (! in_array($state, ['waiting', 'disputed', 'review'], true)) {
+            $this->priority_at = null;
+        }
         $this->revision++;
         $this->saveOrFail();
         $row = $this->history()->forceCreate([

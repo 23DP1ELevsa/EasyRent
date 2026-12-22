@@ -1,7 +1,22 @@
 <?php
 
 return [
-    'cancel_requested' => 'The customer requested cancellation. Confirm or refer it to an administrator.',
+    'booking_paid' => 'Booking confirmed. Payment received.',
+    'contract_required' => 'Please sign the rental agreement.',
+    'contract_signed' => 'One party has signed the rental agreement.',
+    'contract_completed' => 'Both parties signed the rental agreement.',
+    'contract_rejected' => 'One party declined to sign the agreement.',
+    'start_24h' => 'Your rental starts in 24 hours.',
+    'start_1h' => 'Your rental starts in one hour.',
+    'end_24h' => 'Your rental ends in 24 hours.',
+    'end_1h' => 'Your rental ends in one hour.',
+    'handover_required' => 'Complete the handover report together before pickup.',
+    'return_required' => 'Complete the return report together at drop-off.',
+    'cancel_submitted' => 'Cancellation requested. You can withdraw it while waiting for the provider.',
+    'cancel_priority' => 'Urgent cancellation request referred to an administrator. Handover is paused.',
+    'cancel_withdrawn' => 'The customer withdrew the cancellation request. The booking remains valid.',
+    'cancel_requested' => 'The customer requested cancellation. Respond promptly to avoid delaying handover.',
+    'cancel_reminder' => 'Cancellation still awaits your response. Confirm it or refer it to an administrator.',
     'booking_cancelled' => 'Booking cancelled. A full refund of rent and deposit has been requested.',
     'cancel_denied' => 'The administrator declined cancellation. The booking remains valid.',
     'cancel_refunded' => 'Booking cancelled. Stripe confirmed the full refund.',

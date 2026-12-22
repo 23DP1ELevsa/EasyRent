@@ -5,7 +5,7 @@
     <div v-else class="document-row">
       <div>
         <strong>{{ t('documents.contract') }}</strong>
-        <p>{{ agreement.numurs }} · {{ agreement.datums }} · v{{ agreement.versija }}</p>
+        <p>{{ agreement.numurs }} · {{ actTime(agreement.izveides_datums || agreement.datums) }} · v{{ agreement.versija }}</p>
         <p class="document-state">
           <template v-if="!paid">{{ t(inactive ? 'documents.inactive' : 'documents.draft') }} · </template>
           {{ t(signing ? 'signing.original' : 'documents.unsigned') }}
@@ -49,6 +49,7 @@
       <HandoverPanel
         :key="booking.rezervacija_id"
         :booking="booking"
+        :initial-open="target === 'handover'"
         @handed="handed = true"
         @sync="emit('sync')"
       />
@@ -56,6 +57,7 @@
         v-if="handed"
         :key="'return-' + booking.rezervacija_id"
         :booking="booking"
+        :initial-open="target === 'return'"
         returning
         @sync="emit('sync')"
       />
@@ -134,17 +136,18 @@
 </template>
 
 <script setup>
-  import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+  import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useDisplay } from 'vuetify'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import ContractPreview from './ContractPreview.vue'
   import DocumentSigning from './DocumentSigning.vue'
+  import { actTime } from './handover/return'
 
   const HandoverPanel = defineAsyncComponent(() => import('./handover/HandoverPanel.vue'))
 
-  const props = defineProps({ booking: { type: Object, required: true }, provider: Boolean })
+  const props = defineProps({ booking: { type: Object, required: true }, provider: Boolean, target: String })
   const { t, supportedLanguages } = useLocale()
   const { notifyError } = useNotifications()
   const { xs } = useDisplay()
@@ -182,6 +185,10 @@
     language.value = 'lv'
     open.value = true
   }
+
+  onMounted(() => {
+    if (props.target === 'contract' && agreement.value) openOriginal()
+  })
 
   function choose () {
     if (!agreed.value || !canReview.value || !review.value || language.value !== 'lv') return

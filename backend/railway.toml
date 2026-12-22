@@ -1,0 +1,4 @@
+[deploy]
+preDeployCommand = ["php artisan migrate --force"]
+startCommand = "sh scripts/railway-start.sh"
+restartPolicyType = "ON_FAILURE"

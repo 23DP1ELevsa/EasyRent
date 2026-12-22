@@ -2,6 +2,7 @@
 
 namespace App\Payments;
 
+use App\Claims\RentalNotices;
 use App\Mail\ReservationInvoiceMail;
 use App\Models\DrosibasNauda;
 use App\Models\LietotajaIerobezojums as Restriction;
@@ -9,6 +10,7 @@ use App\Models\Maksajums;
 use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
+use App\Signing\Signing;
 use App\Signing\SigningNotices;
 use App\Support\AccountRestrictions;
 use App\Support\RentalAvailability;
@@ -239,6 +241,11 @@ class StripePayments
                     $deposit->transition('paid', amount: $deposit->amount_cents);
                 }
                 ReservationInvoice::archive($locked, $record);
+                // Invoice and signing emails already have dedicated senders.
+                RentalNotices::parties($locked->getKey(), 'booking_paid', 'booking_paid', email: false);
+                if (Signing::enabled() && $locked->ligums) {
+                    RentalNotices::parties($locked->getKey(), 'contract_required', 'contract_required', email: false);
+                }
 
                 return 'issued';
             }
@@ -292,22 +299,23 @@ class StripePayments
 
     private function sendReservationInvoiceEmails(Rezervacija $rezervacija, Maksajums $maksajums): void
     {
-        $clientEmail = $rezervacija->klients?->persona?->epasts;
-        $providerEmail = $rezervacija->transportlidzeklis?->sniedzejs?->persona?->epasts;
-
-        try {
-            if ($clientEmail) {
-                Mail::to($clientEmail)->send(new ReservationInvoiceMail($rezervacija, $maksajums, 'client'));
+        $recipients = [
+            'client' => $rezervacija->klients?->persona,
+            'provider' => $rezervacija->transportlidzeklis?->sniedzejs?->persona,
+        ];
+        foreach ($recipients as $role => $recipient) {
+            if (! $recipient?->epasts) {
+                continue;
             }
-
-            if ($providerEmail) {
-                Mail::to($providerEmail)->send(new ReservationInvoiceMail($rezervacija, $maksajums, 'provider'));
+            try {
+                Mail::to($recipient->epasts)->locale($recipient->preferred_locale ?: app()->getLocale())
+                    ->send(new ReservationInvoiceMail($rezervacija, $maksajums, $role));
+            } catch (\Throwable) {
+                Log::warning('Failed to send reservation invoice email.', [
+                    'rezervacija_id' => $rezervacija->rezervacija_id,
+                    'maksajums_id' => $maksajums->maksajums_id, 'role' => $role,
+                ]);
             }
-        } catch (\Throwable $e) {
-            Log::warning('Failed to send reservation invoice email.', [
-                'rezervacija_id' => $rezervacija->rezervacija_id,
-                'maksajums_id' => $maksajums->maksajums_id,
-            ]);
         }
     }
 }

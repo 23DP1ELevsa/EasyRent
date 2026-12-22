@@ -24,6 +24,7 @@
     </template>
     <GoogleRole v-if="rolePending" />
     <ProfilePersonalData v-else-if="setup || section === 'personal'" v-model="persona" />
+    <NotificationPreferences v-else-if="section === 'notifications'" />
     <IdentityVerification v-else-if="section === 'identity'" class="account-panel surface" />
     <ProfileSecurity v-else-if="section === 'security'" v-model="persona" />
     <template v-else-if="client || provider">
@@ -55,6 +56,7 @@
         />
         <ProfileReservations
           v-if="section === 'reservations'"
+          :key="route.query.notice"
           :groups="groups"
           :provider="provider"
           @resume="resume"
@@ -99,6 +101,7 @@
   import IdentityVerification from '@/components/IdentityVerification.vue'
   import PaymentHistory from '@/components/PaymentHistory.vue'
   import GoogleRole from '@/components/profile/GoogleRole.vue'
+  import NotificationPreferences from '@/components/profile/NotificationPreferences.vue'
   import ProfileLayout from '@/components/profile/ProfileLayout.vue'
   import ProfileOverview from '@/components/profile/ProfileOverview.vue'
   import ProfilePersonalData from '@/components/profile/ProfilePersonalData.vue'
@@ -111,7 +114,6 @@
   import { MAP_ROUTE } from '@/router/paths'
   import { getStoredUser, googlePending } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
-  import { useNotifications } from '@/stores/notifications'
   import { paymentIdFromQuery } from '@/utils/paymentTime'
 
   const { t } = useLocale()
@@ -134,21 +136,11 @@
   const paying = computed(() => client.value && !!paymentIdFromQuery(route.query.payment))
   const { groups, bookings, fleet, loading, error, retry } = useAccountData(section, providerId, paying)
   const reservations = bookings.data
-  const { notifyInfo } = useNotifications()
-  watch(reservations, items => {
-    if (!items || !persona.value) return
-    const key = 'easy-rent-notice-' + persona.value.persona_id
-    const last = Number(localStorage.getItem(key) || 0)
-    let newest = last
-    for (const item of items) {
-      const notice = item.rental_notice
-      if (!notice || notice.id <= last) continue
-      newest = Math.max(newest, notice.id)
-      if (notice.event === 'conflict' && !item.return_conflict) continue
-      if (notice.event === 'overdue' && item.returned_at) continue
-      notifyInfo('#' + item.rezervacija_id + ' · ' + notice.message)
+  watch(() => route.query.notice, notice => {
+    if ((notice || route.query.target) && section.value === 'reservations') {
+      bookings.invalidate()
+      bookings.reload()
     }
-    if (newest > last) localStorage.setItem(key, String(newest))
   })
   const notices = computed(() => {
     if (!['overview', 'reservations', 'payments'].includes(section.value)) return []

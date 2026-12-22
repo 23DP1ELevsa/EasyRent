@@ -16,7 +16,7 @@ final class NomasLigums extends Model
 
     public $timestamps = false;
 
-    protected $visible = ['numurs', 'versija', 'datums', 'signing'];
+    protected $visible = ['numurs', 'versija', 'datums', 'izveides_datums', 'signing'];
 
     protected $casts = ['saturs' => 'encrypted', 'izveides_datums' => 'immutable_datetime'];
 

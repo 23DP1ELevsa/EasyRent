@@ -126,13 +126,14 @@
   const files = ref([])
   const amount = ref(initial.claimAmount || '')
   const cancelAction = {
+    withdraw_cancel: 'withdrawHint',
     request_cancel: 'cancelTerms', cancel_booking: 'cancelWarning', approve_cancel: 'cancelWarning',
     grant_cancel: 'cancelWarning', contest_cancel: 'contestHint', deny_cancel: 'denyHint',
   }[props.action]
   const fullRefund = ['request_cancel', 'cancel_booking', 'approve_cancel', 'grant_cancel'].includes(props.action)
   const total = Math.round(Number(props.state.booking.kopa_summa) * 100)
   const deposit = props.state.booking.pricing_snapshot?.deposit_cents || 0
-  const needsText = !['review', 'retry', 'request_cancel', 'approve_cancel'].includes(props.action)
+  const needsText = !['review', 'retry', 'request_cancel', 'withdraw_cancel', 'approve_cancel'].includes(props.action)
   const needsAmount = ['request', 'partial', 'resolve'].includes(props.action)
   const noShow = props.state.claim?.kind === 'no_show' || props.action === 'no_show'
   const limit = props.action === 'no_show' ? props.state.booking.pricing_snapshot.no_show.fee_cents : props.state.claim?.amount_cents

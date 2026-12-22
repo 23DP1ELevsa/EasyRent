@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Contracts\RentalAgreement;
-use App\Handover\HandoverPdf;
 use App\Handover\Inspection;
 use App\Handover\Photos;
 use App\Handover\ReturnInspection;
@@ -41,7 +40,7 @@ final class NodosanasAktsController extends Controller
             $status = $act?->statuss ?? 'waiting';
             $privateDraft = $status === 'draft' && $role === 'nomnieks';
             $return = $doc instanceof ReturnDocument;
-            $time = fn ($value) => $return ? $value?->toISOString() : HandoverPdf::time($value);
+            $time = fn ($value) => $value?->toISOString();
             $state = [
                 'role' => $role, 'status' => $status, 'available' => $doc->available(),
                 'early' => ! $return && $doc->early(), 'opens' => $return ? null : $time($doc->opens()),

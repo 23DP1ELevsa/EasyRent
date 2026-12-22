@@ -21,7 +21,7 @@
     <ClaimPanel v-if="section === 'claims'" :key="row.rezervacija_id" :booking="row.rezervacija" role="admin" @changed="$emit('changed', $event)" />
     <template v-if="section === 'deposits'">
       <DepositSummary v-if="row.rezervacija?.pricing_snapshot" class="mb-3" :pricing="row.rezervacija.pricing_snapshot" total />
-      <DepositPanel :record="row" role="admin" :read-only="Boolean(row.rezervacija?.claim)" @changed="$emit('changed', $event)" />
+      <DepositPanel :record="row" role="admin" :read-only="Boolean(row.rezervacija?.claim && !cancellationDeclined(row.rezervacija))" @changed="$emit('changed', $event)" />
       <v-btn v-if="row.rezervacija?.claim" class="mt-2" variant="tonal" :to="{ path: sectionPath('claims'), query: { q: row.rezervacija_id } }">{{ label('claims') }}</v-btn>
       <p v-for="refund in row.rezervacija?.maksajumi?.[0]?.refunds" :key="refund.stripe_refund_id" class="mt-2 text-body-2">
         {{ date(refund.requested_at) }} · {{ format(refund.amount_cents / 100, 'money') }} · {{ format(refund.status, 'refund') }}
@@ -90,6 +90,7 @@ import { computed } from 'vue'
 import RentalRates from '@/components/RentalRates.vue'
 import BookingPrice from '@/components/BookingPrice.vue'
 import ClaimPanel from '@/components/claims/ClaimPanel.vue'
+import { cancellationDeclined } from '@/components/claims/claims'
 import DepositPanel from '@/components/DepositPanel.vue'
 import DepositSummary from '@/components/DepositSummary.vue'
 import VehiclePhotos from '@/components/VehiclePhotos.vue'

@@ -84,7 +84,7 @@ class Rezervacija extends Model
         $payment = $this->maksajumi->first();
 
         return $this->reservation_status === 'confirmed' && $this->beforeHandover()
-            && (! $this->claim || $this->claim->cancellationDeclined())
+            && (! $this->claim || $this->claim->cancellationClosedWithoutRefund())
             && $payment?->is_test && $payment->statuss === 'apstiprinats' && ! $payment->refund_status
             && ($this->pricing_snapshot['total'] ?? null) === $payment->summa
             && (! $this->deposit || $this->deposit->statuss === 'paid');

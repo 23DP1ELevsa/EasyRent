@@ -39,11 +39,14 @@ class Persona extends Authenticatable implements MustVerifyEmail
     protected $attributes = ['profile_completed' => true];
 
     protected $casts = [
+        'email_reminders' => 'boolean',
+        'email_updates' => 'boolean',
         'profile_completed' => 'boolean',
         'email_verified_at' => 'datetime',
     ];
 
     protected $hidden = [
+        'email_reminders', 'email_updates',
         'parole', 'google_id', 'profile_completed', 'deleted_at', 'email_verified_at', 'email_verification_password_reset_at',
         'session_generation', 'preferred_locale', 'bankas_konts',
     ];

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { groupBookings, prepareBookings } from '../src/components/profile/bookings.js'
 import { profileSections, sectionLink } from '../src/components/profile/sections.js'
+import notices from '../src/lang/notices.js'
 import { passwordError } from '../src/utils/password.js'
 import { paymentIdFromQuery } from '../src/utils/paymentTime.js'
 
@@ -35,14 +36,23 @@ test('prioritize nearest future pickup and count only approved test payments for
 })
 
 test('role-specific menus and profile navigation preserve other query parameters', () => {
-  assert.deepEqual(profileSections(true).map(([id]) => id), ['overview', 'vehicles', 'reservations', 'calendar', 'statistics', 'personal', 'security'])
-  assert.deepEqual(profileSections(false).map(([id]) => id), ['overview', 'reservations', 'favorites', 'payments', 'personal', 'security'])
+  assert.deepEqual(profileSections(true).map(([id]) => id), ['overview', 'vehicles', 'reservations', 'calendar', 'statistics', 'personal', 'notifications', 'security'])
+  assert.deepEqual(profileSections(false).map(([id]) => id), ['overview', 'reservations', 'favorites', 'payments', 'personal', 'notifications', 'security'])
   const route = { query: { payment: '42', other: 'x', tab: 'active' }, hash: '#profile-reservations' }
   const link = sectionLink(route, 'payments')
   assert.deepEqual(link, { query: { payment: '42', other: 'x', section: 'payments', tab: undefined }, hash: '' })
   assert.equal(paymentIdFromQuery(link.query.payment), 42)
   for (const invalid of ['0', 'NaN', '1e10', ['1'], null]) {
     assert.equal(paymentIdFromQuery(invalid), null)
+  }
+})
+
+test('notification links do not pin tabs and all locales include inbox controls', () => {
+  const route = { query: { notice: '1', booking: '4', target: 'claim' } }
+  assert.deepEqual(sectionLink(route, 'reservations', 'history').query, { section: 'reservations', tab: 'history' })
+  for (const lang of ['ru', 'lv', 'en']) {
+    assert.deepEqual(Object.keys(notices[lang]), Object.keys(notices.en))
+    for (const value of Object.values(notices[lang])) assert.ok(value.trim())
   }
 })
 

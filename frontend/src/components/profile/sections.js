@@ -13,13 +13,18 @@ export function profileSections (provider, identity = false) {
           ['payments', 'mdi-credit-card-outline', 'payment.history'],
         ]),
     ['personal', 'mdi-account-outline', 'dashboard.personal'],
+    ['notifications', 'mdi-bell-outline', 'notices.title'],
     ...(identity ? [['identity', 'mdi-card-account-details-outline', 'identity.title']] : []),
     ['security', 'mdi-shield-lock-outline', 'dashboard.security'],
   ]
 }
 
 export function sectionLink (route, section, tab) {
-  const { query, hash } = route
+  const { hash } = route
+  const query = { ...route.query }
+  for (const key of ['notice', 'booking', 'target']) {
+    delete query[key]
+  }
   return {
     query: { ...query, section: section === 'overview' ? undefined : section, tab },
     hash: hash === '#profile-reservations' ? '' : hash,

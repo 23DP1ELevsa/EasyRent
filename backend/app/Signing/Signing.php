@@ -2,6 +2,7 @@
 
 namespace App\Signing;
 
+use App\Claims\RentalNotices;
 use App\Identity\DemoEid;
 use App\Identity\DemoSmartId;
 use App\Models\DokumentaParaksts as Signature;
@@ -84,6 +85,9 @@ final class Signing
                 }
                 abort_unless(self::matches($latest, $binding), 409);
                 $event = self::advance($document, $binding, $user, $latest, $input['action'], $signatures);
+                if ($event && $document instanceof RentalDocument) {
+                    RentalNotices::parties($id, 'contract_'.$event, 'signature-'.$latest->getKey(), email: false);
+                }
             }
 
             return [$document, $event];

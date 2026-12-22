@@ -4,6 +4,7 @@
 // Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
 // Set CATALOG_DEPOSITS=1 for provider, client and admin deposit actions.
 // Set CATALOG_CLAIMS=1 for missed pickup, counteroffer and admin review.
+// Set CATALOG_NOTICES=1 for the inbox, preferences and cancellation withdrawal.
 // Set CATALOG_CONTRACTS=1 for checkout and reservation document previews.
 // Set CATALOG_DISCOUNTS=1 for discounts, deposit, calendar and checkout.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
@@ -128,6 +129,8 @@ let showPickupReservations = false
 let transportFixture = 'default'
 let bookingSequence = 300
 let latestBooking
+let preferences = { email_reminders: true, email_updates: true }
+let inbox = []
 const signing = {
   enabled: true, is_demo: true, session: null, status: 'unsigned', history: [], count: 0,
   parties: { nomnieks: 'unsigned', iznomatajs: 'unsigned' }, signatures: {}, sha256: 'a'.repeat(64),
@@ -518,7 +521,17 @@ socket.addEventListener('message', async event => {
       } else if (captchaEnabled && protectedActions[url.pathname] && request.method === 'POST') {
         assert.fail(`Missing CAPTCHA for ${url.pathname}`)
       }
-      if (url.pathname === '/api/auth/me') {
+      if (url.pathname === '/api/notifications/preferences') {
+        if (request.method === 'PUT') preferences = JSON.parse(request.postData)
+        result = preferences
+      } else if (url.pathname.startsWith('/api/notifications')) {
+        if (request.method === 'PATCH') {
+          for (const item of inbox) {
+            if (url.pathname.endsWith('/read') || url.pathname.endsWith('/' + item.id)) item.read = true
+          }
+        }
+        result = { items: inbox, unread: inbox.filter(item => !item.read).length, more: false }
+      } else if (url.pathname === '/api/auth/me') {
         result = { persona: signIn.persona, google_pending: signIn.pending }
         responseCode = signIn.persona || signIn.pending ? 200 : 401
       } else if (url.pathname === '/api/auth/register') {
@@ -550,7 +563,7 @@ socket.addEventListener('message', async event => {
         if (request.method === 'POST') {
           applyClaimAction(url.pathname.split('/').pop())
         }
-        result = { booking: latestBooking, claim: latestBooking.claim, can_review: latestBooking.claim?.statuss === 'partial', comparison: latestBooking.comparison }
+        result = { booking: latestBooking, claim: latestBooking.claim, can_review: latestBooking.claim?.statuss === 'partial' || !!latestBooking.claim?.priority_at, comparison: latestBooking.comparison }
       } else if (url.pathname === '/api/admin/deposits') {
         result = { last_page: 1, data: [{ ...latestBooking.deposit, rezervacija: latestBooking }] }
       } else if (request.method === 'POST' && (url.pathname.startsWith('/api/rezervacijas/301/deposit/') || url.pathname === '/api/admin/deposits/301/resolve')) {
@@ -980,6 +993,9 @@ try {
     await checkContracts()
     await checkSigning()
     assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_NOTICES === '1') {
+    await checkInbox()
+    assert.deepEqual(failures, [])
   } else if (process.env.CATALOG_CLAIMS === '1') {
     await checkClaims()
     assert.deepEqual(failures, [])
@@ -1367,9 +1383,68 @@ async function checkHandover (visit) {
   console.log('PASS physical receipt, inspection, comparison, objections and bilateral return signing')
 }
 
+async function checkInbox () {
+  signIn.persona = signedInPersona('klients', true)
+  latestBooking = {
+    rezervacija_id: 301, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed', return_required: true,
+    kopa_summa: '143.50', sakuma_laiks: '2025-11-02T10:00:00Z', beigu_laiks: '2025-11-04T10:00:00Z',
+    transportlidzeklis: vehicles[0],
+    claim: { rezervacija_id: 301, revision: 1, kind: 'cancellation', statuss: 'waiting', amount_cents: 14350, history: [] },
+  }
+  for (const [width, height, theme, locale] of [[320, 568, 'dark', 'ru'], [390, 844, 'light', 'lv'], [1280, 800, 'light', 'en']]) {
+    inbox = ['claim', 'booking'].map((target, id) => ({
+      id: id + 1, booking: 301, target, read: false, created_at: '2026-12-01T22:15:00Z',
+      message: id ? 'Booking confirmed. Payment received.' : 'Urgent cancellation request referred to an administrator. Handover is paused.',
+    }))
+    await resize(width, height)
+    await evaluate(`localStorage.setItem("easy-rent-locale","${locale}");localStorage.setItem("theme-mode","${theme}")`)
+    await send('Page.navigate', { url: base + '/profile?section=notifications' })
+    await waitFor('document.querySelector(".notice-bell .v-badge__badge")?.textContent === "2" && !!document.querySelector(".v-switch input")')
+    await noOverflow()
+    assert.ok((await bounds('.notice-bell')).right <= width)
+    if (width === 320) {
+      await click('.v-switch input')
+      await click('.account-panel button[type=submit]')
+      assert.deepEqual(preferences, { email_reminders: false, email_updates: true })
+    }
+    await click('.notice-bell')
+    await waitFor('document.querySelectorAll(".inbox .unread").length === 2')
+    assert.match(await evaluate('document.querySelector(".inbox small").innerText'), /\d\d\/\d\d\/\d\d · \d\d:\d\d/)
+    assert.ok(await evaluate('[...document.querySelectorAll(".inbox,.inbox article,.inbox button")].every(el=>el.scrollWidth <= el.clientWidth + 1)'))
+    await delay(350)
+    await screenshot('notifications-' + width)
+    await click('.inbox article .v-btn')
+    assert.equal(await evaluate('document.querySelectorAll(".inbox .unread").length'), 1)
+    await click('.inbox .summary button')
+    assert.equal(await evaluate('document.querySelectorAll(".inbox .unread").length'), 0)
+    await click('.inbox .item')
+    await waitFor('!!document.querySelector("#reservation-301 [data-claim-action=withdraw_cancel]")')
+    assert.ok(await evaluate('document.querySelector("[data-tab=history]").hasAttribute("aria-current")'))
+  }
+  await click('[data-claim-action=withdraw_cancel]')
+  await click('.claim-form button[type=submit]')
+  assert.ok(latestBooking.claim.withdrawn_at)
+  assert.ok(latestBooking.can_cancel_paid)
+  signIn.persona = signedInPersona('administrators', true)
+  latestBooking.claim.statuss = 'waiting'
+  latestBooking.claim.withdrawn_at = null
+  latestBooking.claim.priority_at = new Date().toISOString()
+  await send('Page.navigate', { url: base + '/admin/claims' })
+  await waitFor('!!document.querySelector(".records-table .v-chip")')
+  await click('.admin-bar .notice-bell')
+  await click('.inbox .item')
+  await waitFor('!!document.querySelector("[data-claim-action=review]")')
+  assert.ok(await evaluate('location.search.includes("claim=301")'))
+  console.log('PASS inbox, preferences, private claim link and withdrawal at 320, 390 and 1280px')
+}
+
 function applyClaimAction (action) {
-  const statuss = { request_cancel: 'waiting', approve_cancel: 'completed', no_show: 'waiting', partial: 'partial', review: 'review', resolve: 'completed' }[action]
+  const statuss = { request_cancel: 'waiting', withdraw_cancel: 'completed', approve_cancel: 'completed', no_show: 'waiting', partial: 'partial', review: 'review', resolve: 'completed' }[action]
   assert.ok(statuss)
+  if (action === 'withdraw_cancel') {
+    latestBooking.can_cancel_paid = true
+    latestBooking.claim.withdrawn_at = new Date().toISOString()
+  }
   if (action === 'request_cancel') {
     latestBooking.can_cancel_paid = false
     latestBooking.claim = { rezervacija_id: 301, kind: 'cancellation', revision: 0, amount_cents: 14_350, history: [] }
