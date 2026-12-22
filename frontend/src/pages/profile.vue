@@ -40,7 +40,7 @@
           type="warning"
           variant="tonal"
         >
-          {{ t('deposit.notice', { id: notice.id }) }}
+          #{{ notice.id }} · {{ notice.message }}
           <v-btn class="ms-1" size="small" :to="{ query: notice.query }" variant="text">{{ t('deposit.open') }}</v-btn>
         </v-alert>
         <ProfileOverview
@@ -110,6 +110,7 @@
   import { MAP_ROUTE } from '@/router/paths'
   import { getStoredUser, googlePending } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
+  import { useNotifications } from '@/stores/notifications'
   import { paymentIdFromQuery } from '@/utils/paymentTime'
 
   const { t } = useLocale()
@@ -132,11 +133,36 @@
   const paying = computed(() => client.value && !!paymentIdFromQuery(route.query.payment))
   const { groups, bookings, fleet, loading, error, retry } = useAccountData(section, providerId, paying)
   const reservations = bookings.data
+  const { notifyInfo } = useNotifications()
+  watch(reservations, items => {
+    if (!items || !persona.value) return
+    const key = 'easy-rent-notice-' + persona.value.persona_id
+    const last = Number(localStorage.getItem(key) || 0)
+    let newest = last
+    for (const item of items) {
+      const notice = item.rental_notice
+      if (!notice || notice.id <= last) continue
+      newest = Math.max(newest, notice.id)
+      if (notice.event === 'conflict' && !item.return_conflict) continue
+      if (notice.event === 'overdue' && item.returned_at) continue
+      notifyInfo('#' + item.rezervacija_id + ' · ' + notice.message)
+    }
+    if (newest > last) localStorage.setItem(key, String(newest))
+  })
   const notices = computed(() => {
-    if (!client.value || !['overview', 'reservations', 'payments'].includes(section.value)) return []
+    if (!['overview', 'reservations', 'payments'].includes(section.value)) return []
     return ['active', 'history'].flatMap(tab => groups.value[tab]
-      .filter(item => item.deposit?.statuss === 'requested')
-      .map(({ rezervacija_id: id }) => ({ id, query: { section: 'reservations', tab, booking: id } })))
+      .map(item => {
+        const id = item.rezervacija_id
+        let message = ''
+        if (item.return_conflict) message = t('calendar.returnConflict')
+        else if (item.claim && item.claim.statuss !== 'completed') message = t('claims.' + item.claim.kind) + ' · ' + t('claims.' + item.claim.statuss)
+        else if (!item.claim && client.value && item.deposit?.statuss === 'requested') message = t('deposit.notice', { id })
+        else if (item.deposit?.statuss === 'refund_failed') message = t('deposit.refund_failed')
+        else if (item.faktiskais_sakums && !item.returned_at && Date.parse(item.beigu_laiks) <= Date.now()) message = t('calendar.overdue')
+        return { id, message, query: { section: 'reservations', tab, booking: id } }
+      })
+      .filter(notice => notice.message))
   })
   const vehicles = computed(() => fleet.data.value || [])
   function resume (id, cancel) {

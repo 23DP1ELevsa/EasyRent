@@ -29,11 +29,11 @@ final class VehicleSchedule
         }
 
         $events = [];
-        $rows = $bookings->addSelect(['faktiskais_sakums', 'returned_at'])->get();
+        $rows = $bookings->addSelect(['faktiskais_sakums', 'returned_at', 'no_show_reported_at'])->get();
         $overdue = $owner && $rows->contains(fn ($row) => $row->faktiskais_sakums && ! $row->returned_at && $row->beigu_laiks <= now());
         foreach ($rows as $booking) {
             $start = $booking->faktiskais_sakums?->min($booking->sakuma_laiks) ?? $booking->sakuma_laiks;
-            $end = $booking->faktiskais_sakums ? ($booking->returned_at ?? $until) : $booking->beigu_laiks;
+            $end = $booking->occupiedUntil() ?? $until;
             $interval = $this->interval($start, $end);
             if ($owner && $overdue && ! $booking->faktiskais_sakums && $booking->beigu_laiks > now()
                 && $booking->reservation_status === 'confirmed') {
@@ -118,7 +118,7 @@ final class VehicleSchedule
     {
         $status = $booking->reservation_status;
         $payments = $booking->maksajumi;
-        if ($status !== 'confirmed') {
+        if (! in_array($status, ['confirmed', 'no_show_pending'], true)) {
             $legacy = ! $booking->expires_at && ! $booking->expired_at && ! $booking->cancelled_at
                 && $payments->containsStrict('is_test', null);
             if ($legacy || ($status === 'pending_payment' && $payments->whereIn('stripe_status', ['processing', 'capturing', 'requires_capture'])->isNotEmpty())) {
@@ -133,6 +133,7 @@ final class VehicleSchedule
         return [
             'id' => $booking->getKey(),
             'status' => match (true) {
+                (bool) $booking->no_show_reported_at => 'no_show_pending',
                 (bool) $booking->return_signed_at => 'completed',
                 (bool) $booking->returned_at => 'received',
                 $booking->faktiskais_sakums && $booking->beigu_laiks <= now() => 'overdue',
@@ -148,7 +149,7 @@ final class VehicleSchedule
             'total' => $booking->kopa_summa,
             'pricing' => $booking->pricing_snapshot ? Arr::only($booking->pricing_snapshot,
                 ['settings', 'unit', 'unit_price', 'units', 'paid_until', 'subtotal',
-                    'discount_percent', 'discount_amount', 'applied_discount', 'rental_total', 'deposit_cents', 'deposit_terms', 'total']) : null,
+                    'discount_percent', 'discount_amount', 'applied_discount', 'rental_total', 'deposit_cents', 'deposit_terms', 'no_show', 'total']) : null,
             'test' => $payment?->is_test,
             'invoice' => (bool) $payment?->rekins,
         ];

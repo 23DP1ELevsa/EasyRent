@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\IdentitatesVerifikacija;
+use App\Claims\RentalNotices;
 use App\Models\Maksajums;
 use App\Models\Rezervacija;
 use App\Payments\StripePayments;
@@ -13,6 +14,13 @@ Artisan::command('reservations:expire', function () {
 })->purpose('Mark unpaid reservations past their payment deadline');
 
 Schedule::command('reservations:expire')->everyMinute();
+
+Artisan::command('rentals:notify', function () {
+    RentalNotices::overdue();
+    RentalNotices::deliver();
+})->purpose('Detect delayed returns and deliver pending rental notices');
+
+Schedule::command('rentals:notify')->everyMinute()->withoutOverlapping(5);
 
 Schedule::call(fn () => IdentitatesVerifikacija::expireDue())->name('identity:expire')->everyMinute();
 Schedule::call(fn () => \App\Models\ParakstisanasSesija::expireDue())->name('signing:expire')->everyMinute();

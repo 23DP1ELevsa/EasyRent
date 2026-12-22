@@ -186,7 +186,7 @@
               <button
                 v-for="(entry,i) in agenda"
                 :key="i"
-                :aria-label="t('calendar.' + entry.status) + ' ' + stamp(entry.start) + ' – ' + (entry.actualStart && !entry.actualEnd ? '…' : stamp(entry.end))"
+                :aria-label="t('calendar.' + entry.status) + ' ' + stamp(entry.start) + ' – ' + (entry.status === 'overdue' ? '…' : stamp(entry.end))"
                 :class="entry.status"
                 :style="position(entry)"
                 type="button"
@@ -207,7 +207,7 @@
             @click="event = entry"
           >
             <strong>{{ t('calendar.' + entry.status) }} {{ entry.total ? '#' + entry.id : '' }}</strong>
-            <b>{{ stamp(entry.start) }} – {{ entry.actualStart && !entry.actualEnd ? '…' : stamp(entry.end) }}</b>
+            <b>{{ stamp(entry.start) }} – {{ entry.status === 'overdue' ? '…' : stamp(entry.end) }}</b>
             <span v-if="entry.conflict" class="text-error">{{ t('calendar.returnConflict') }}</span>
             <span v-if="entry.reason || entry.client">{{ entry.reason || entry.client }}</span>
           </button>
@@ -288,7 +288,7 @@
   const date = ref(props.initial?.[1]?.date || today.value)
   const range = computed(() => dateRange(date.value, mode.value))
   const filter = ref('all')
-  const statuses = ['confirmed', 'pending_payment', 'processing', 'blocked', 'completed', 'inUse', 'received', 'overdue', 'uncollected', 'cancelled', 'expired']
+  const statuses = ['confirmed', 'pending_payment', 'processing', 'blocked', 'completed', 'inUse', 'received', 'overdue', 'uncollected', 'no_show_pending', 'cancelled', 'expired']
   const legend = computed(() => owner ? (filter.value === 'all' ? statuses.slice(0, -2) : [filter.value]) : ['free', 'partial', 'busy', 'past'])
   const event = ref(null)
   const data = ref(null)
@@ -440,7 +440,7 @@
     if (!owner || !data.value || !['month', 'list'].includes(mode.value)) return null
     const start = midnight(range.value.from)
     const end = midnight(range.value.until)
-    const paid = data.value.events.filter(e => ['confirmed', 'completed', 'inUse', 'received', 'overdue', 'uncollected'].includes(e.status))
+    const paid = data.value.events.filter(e => ['confirmed', 'completed', 'inUse', 'received', 'overdue', 'uncollected', 'no_show_pending'].includes(e.status))
     // Count overlapping reservations only once. The API sorts events by start time.
     let cursor = start
     let occupied = 0
@@ -534,7 +534,7 @@ nav .v-btn { min-height: 40px; min-width: 40px; }
 .free, .confirmed { --accent: var(--er-primary-strong); }
 .partial, .pending_payment { --accent: #e48b22; }
 .inUse { --accent: var(--er-secondary); }
-.received { --accent: #c18a21; }
+.received, .no_show_pending { --accent: #c18a21; }
 .busy, .blocked, .overdue { --accent: rgb(var(--v-theme-error)); }
 .processing { --accent: #9474e1; }
 .completed { --accent: #5294cf; }

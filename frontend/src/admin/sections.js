@@ -1,3 +1,4 @@
+import { claimStates } from '../components/claims/claims.js'
 import { depositStates } from '../utils/deposit.js'
 
 export const roles = ['klients', 'pakalpojumu_sniedzejs', 'administrators']
@@ -84,6 +85,19 @@ export const sections = {
       party('client', 'client', row => row.klients?.persona), party('provider', 'provider', row => row.transportlidzeklis?.sniedzejs?.persona),
       date('sakuma_laiks', 'start'), date('beigu_laiks', 'end'), money('kopa_summa', 'amount'), column('pricing_snapshot', 'rental.rate', 'tariff'),
       state('apmaksas_statuss', 'status', 'apmaksas_statuss'), column('invoice', 'invoice', 'text', null, row => row.maksajumi?.map(item => item.rekins).filter(Boolean).join(', ')),
+    ],
+  },
+  claims: {
+    icon: 'mdi-scale-balance', id: 'rezervacija_id',
+    filters: [select('status', 'status', claimStates.map(value => ({ value, key: 'claims.' + value })))],
+    columns: [
+      column('rezervacija_id', 'bookingId', 'id', 'rezervacija_id'),
+      column('kind', 'claims.kind', 'claim'),
+      column('statuss', 'status', 'claim', 'statuss'),
+      column('amount_cents', 'claims.amount', 'money', 'amount_cents', row => row.amount_cents / 100),
+      party('client', 'client', row => row.rezervacija?.klients?.persona),
+      party('provider', 'provider', row => row.rezervacija?.transportlidzeklis?.sniedzejs?.persona),
+      column('updated_at', 'deposit.updated', 'localTime', 'updated_at'),
     ],
   },
   deposits: {

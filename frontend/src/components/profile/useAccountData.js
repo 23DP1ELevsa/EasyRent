@@ -88,8 +88,15 @@ export function useAccountData (section, providerId, paying) {
     const clock = performance.now()
     let wait = Infinity
     for (const item of items) {
-      if (item.deposit?.statuss === 'refunding') {
+      if (item.deposit?.statuss === 'refunding' || item.claim?.statuss === 'settling') {
         wait = Math.min(wait, 15_000)
+      }
+      if (item.claim && item.claim.statuss !== 'completed') {
+        wait = Math.min(wait, 60_000)
+      }
+      const grace = Date.parse(item.pricing_snapshot?.no_show?.deadline) - now.value
+      if (grace > 0 && !item.faktiskais_sakums) {
+        wait = Math.min(wait, grace)
       }
       if (item.deadline == null && item.apmaksas_statuss !== 'apmaksata') {
         continue

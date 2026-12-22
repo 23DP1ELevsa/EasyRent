@@ -45,7 +45,7 @@
       @review="openOriginal"
       @state="signed = Boolean($event.role && $event.status === 'completed')"
     />
-    <template v-if="signing && signed && !inactive">
+    <template v-if="signing && signed && !inactive && !booking.no_show_reported_at">
       <HandoverPanel
         :key="booking.rezervacija_id"
         :booking="booking"

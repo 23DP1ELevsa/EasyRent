@@ -87,6 +87,12 @@ final class RentalPricing
             'discount_amount' => self::euros($discount),
             'applied_discount' => $applied,
             'rental_total' => self::euros($rental),
+            'no_show' => [
+                'minutes' => config('rental.no_show_minutes'),
+                'percent' => config('rental.no_show_percent'),
+                'fee_cents' => intdiv($rental * config('rental.no_show_percent') + 50, 100),
+                'deadline' => $start->addMinutes(config('rental.no_show_minutes'))->toISOString(),
+            ],
             'deposit_cents' => $deposit,
             'deposit_terms' => $deposit ? $vehicle->deposit_terms : null,
             'total' => self::euros($total),

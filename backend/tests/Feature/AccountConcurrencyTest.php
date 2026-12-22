@@ -427,6 +427,25 @@ class AccountConcurrencyTest extends TestCase
 
         $this->assertConcurrentInspection($id, $tokens);
         $this->assertConcurrentInspection($id, $tokens, true);
+
+        $claim = "/api/rezervacijas/$id/claim";
+        $data = ['revision' => 0, 'amount' => '8.20', 'reason' => 'Fuel', 'clause' => 10, 'categories' => ['energy']];
+        $this->assertConcurrentRequest(['method' => 'POST', 'path' => "$claim/request", 'token' => $tokens[1], 'body' => $data],
+            function (Process $worker) use ($owner, $tokens, $claim, $data) {
+                Persona::lockActiveAccounts($owner->getKey());
+                $this->startBlockedRequest($worker);
+                $this->withToken($tokens[1])->postJson("$claim/request", $data)->assertOk();
+            }, 409);
+        $this->assertConcurrentRequest(['method' => 'POST', 'path' => "$claim/dispute", 'token' => $tokens[0],
+            'body' => ['revision' => 1, 'reason' => 'Changed my mind']],
+            function (Process $worker) use ($client, $tokens, $claim) {
+                Persona::lockActiveAccounts($client->getKey());
+                $this->startBlockedRequest($worker);
+                $this->withToken($tokens[0])->postJson("$claim/accept", ['revision' => 1])->assertOk()
+                    ->assertJsonPath('claim.balance_cents', 820);
+            }, 409);
+        $this->assertDatabaseCount('pretenzija', 1);
+        $this->assertSame(1, DB::table('pretenzijas_darbiba')->where('event', 'completed')->count());
     }
 
     private function assertConcurrentInspection(int $id, array $tokens, bool $return = false): void

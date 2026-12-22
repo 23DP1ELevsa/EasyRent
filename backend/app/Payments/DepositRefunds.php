@@ -4,6 +4,7 @@ namespace App\Payments;
 
 use App\Models\DrosibasNauda;
 use App\Models\Maksajums;
+use App\Models\Pretenzija;
 use App\Support\RentalPricing;
 use Illuminate\Support\Facades\DB;
 use Stripe\Exception\InvalidRequestException;
@@ -17,53 +18,64 @@ final class DepositRefunds
      * Always look for its metadata first, including after an ambiguous timeout. */
     public function submit(Maksajums $payment, array $refunds, int $available): ?Refund
     {
-        $deposit = DrosibasNauda::find($payment->rezervacija_id);
-        if (! $deposit || $deposit->statuss !== 'refunding' || ! $deposit->refund_key
-            || $deposit->stripe_refund_id || $this->match($deposit, $refunds)) {
+        $noShow = $payment->rezervacija->no_show_closed_at;
+        $source = $noShow ? Pretenzija::findOrFail($payment->rezervacija_id) : DrosibasNauda::find($payment->rezervacija_id);
+        if (! $source || $source->statuss !== ($noShow ? 'settling' : 'refunding') || ! $source->refund_key
+            || $source->stripe_refund_id || $this->match($source, $refunds)) {
             return null;
         }
         // Never guess which part of an out-of-band refund was rent. Also avoid
         // replaying an uncertain POST after Stripe's idempotency retention window.
         if ($available !== RentalPricing::cents($payment->summa)
-            || $deposit->refund_started_at->lte(now()->subHours(23))) {
+            || $source->refund_started_at->lte(now()->subHours(23))) {
             return null;
         }
-        $amount = $deposit->amount_cents - $deposit->retained_cents;
-        if ($amount <= 0 || $amount > $available || $amount > $deposit->amount_cents
-            || $deposit->refunded_cents || $deposit->retained_cents > $deposit->requested_cents
+        $amount = $this->amount($source);
+        $pricing = $payment->rezervacija->pricing_snapshot;
+        $valid = $noShow
+            ? $source->kind === 'no_show' && $source->awarded_cents !== null
+                && $source->awarded_cents <= $pricing['no_show']['fee_cents']
+                && $amount === $available - $source->awarded_cents && $amount >= $pricing['deposit_cents']
+            : $amount <= $source->amount_cents && ! $source->refunded_cents
+                && $source->retained_cents <= $source->requested_cents && $pricing['deposit_cents'] === $source->amount_cents;
+        if (! $valid || $amount <= 0 || $amount > $available
             || ! $payment->is_test || ! $payment->rekins || ! $payment->paid_at
-            || $payment->rezervacija->pricing_snapshot['deposit_cents'] !== $deposit->amount_cents
             || ! Maksajums::whereKey($payment->getKey())->where('sync_token', $payment->sync_token)
                 ->where('sync_until', '>', now())->exists()) {
-            throw new \UnexpectedValueException('Invalid deposit refund');
+            throw new \UnexpectedValueException('Invalid rental refund');
         }
 
         try {
             $refund = $this->gateway->refund($payment->stripe_intent_id, $amount,
-                'deposit-'.$deposit->refund_key, $deposit->refund_key);
+                'deposit-'.$source->refund_key, $source->refund_key);
         } catch (InvalidRequestException) {
             // A rejected request with no refund ID needs manual review. Network
             // exceptions still propagate and are retried with the persisted key.
             return null;
         }
-        if (! $this->match($deposit, [$refund])) {
-            throw new \UnexpectedValueException('Missing deposit reference');
+        if (! $this->match($source, [$refund])) {
+            throw new \UnexpectedValueException('Missing refund reference');
         }
 
         return $refund;
     }
 
-    private function match(DrosibasNauda $deposit, array $refunds): ?Refund
+    private function amount(DrosibasNauda|Pretenzija $source): int
+    {
+        return $source instanceof Pretenzija ? $source->refund_cents : $source->amount_cents - $source->retained_cents;
+    }
+
+    private function match(DrosibasNauda|Pretenzija $source, array $refunds): ?Refund
     {
         $found = null;
         foreach ($refunds as $refund) {
-            if ($deposit->stripe_refund_id !== $refund->id
-                && (! $deposit->refund_key || ($refund->metadata->deposit_key ?? null) !== $deposit->refund_key)) {
+            if ($source->stripe_refund_id !== $refund->id
+                && (! $source->refund_key || ($refund->metadata->deposit_key ?? null) !== $source->refund_key)) {
                 continue;
             }
-            if ($found || $refund->amount !== $deposit->amount_cents - $deposit->retained_cents
-                || ($deposit->stripe_refund_id && $deposit->stripe_refund_id !== $refund->id)) {
-                throw new \UnexpectedValueException('Deposit refund mismatch');
+            if ($found || $refund->amount !== $this->amount($source)
+                || ($source->stripe_refund_id && $source->stripe_refund_id !== $refund->id)) {
+                throw new \UnexpectedValueException('Rental refund mismatch');
             }
             $found = $refund;
         }
@@ -76,20 +88,47 @@ final class DepositRefunds
         DB::transaction(function () use ($payment, $refunds, $status, $compensate) {
             $locked = Maksajums::where('sync_token', $payment->sync_token)->lockForUpdate()->findOrFail($payment->getKey());
             $deposit = DrosibasNauda::lockForUpdate()->find($locked->rezervacija_id);
-            if ($deposit) {
+            $case = Pretenzija::lockForUpdate()->find($locked->rezervacija_id);
+            if ($case?->kind === 'no_show' && $case->refund_key) {
+                // One Stripe refund combines unused rent and the entire deposit.
+                $refund = $this->match($case, $refunds);
+                if ($refund) {
+                    $case->stripe_refund_id = $refund->id;
+                    if ($deposit) {
+                        $deposit->stripe_refund_id = $refund->id;
+                        $this->apply($deposit, $refund->status, $deposit->amount_cents);
+                    }
+                    $this->updateCase($case, $refund->status, $refund->id);
+                } elseif ($case->statuss === 'settling') {
+                    $this->updateCase($case, 'manual_review', null);
+                    if ($deposit) {
+                        $deposit->error_code = 'manual_review';
+                        $deposit->transition('refund_failed', event: 'manual_review');
+                    }
+                }
+            } elseif ($deposit) {
                 if ($compensate) {
                     $this->apply($deposit, $status, $deposit->amount_cents);
                 } elseif ($refund = $this->match($deposit, $refunds)) {
                     $deposit->stripe_refund_id = $refund->id;
                     $this->apply($deposit, $refund->status, $refund->amount);
+                    if ($case && $case->awarded_cents !== null) {
+                        $this->updateCase($case, $refund->status, $refund->id);
+                    }
                 } elseif ($status === 'succeeded') {
                     // The entire original payment was returned externally.
                     $deposit->retained_cents = 0;
                     $this->apply($deposit, 'succeeded', $deposit->amount_cents);
+                    if ($case?->statuss === 'settling') {
+                        $this->updateCase($case, 'manual_review', null);
+                    }
                 } elseif ($deposit->statuss === 'refunding' || in_array($status, ['partial', 'pending'], true)) {
                     if ($deposit->error_code !== 'manual_review') {
                         $deposit->error_code = 'manual_review';
                         $deposit->transition('refund_failed', event: 'manual_review');
+                        if ($case?->statuss === 'settling') {
+                            $this->updateCase($case, 'manual_review', null);
+                        }
                     }
                 }
             }
@@ -98,6 +137,19 @@ final class DepositRefunds
             $locked->sync_after = $status === 'pending' ? now()->addMinutes(2) : null;
             $locked->save();
         }, 3);
+    }
+
+    private function updateCase(Pretenzija $case, string $status, ?string $id): void
+    {
+        $state = match ($status) {
+            'succeeded' => 'completed',
+            'failed', 'canceled', 'manual_review' => 'refund_failed',
+            default => 'settling',
+        };
+        $case->error_code = $state === 'refund_failed' ? ($status === 'manual_review' ? $status : $state) : null;
+        if ($case->statuss !== $state || $case->isDirty('stripe_refund_id')) {
+            $case->record($state, $state, details: ['stripe_refund_id' => $id, 'status' => $status]);
+        }
     }
 
     private function apply(DrosibasNauda $deposit, ?string $status, int $amount): void

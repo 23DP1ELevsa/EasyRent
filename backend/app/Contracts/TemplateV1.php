@@ -56,6 +56,12 @@ final class TemplateV1
             [$copy['total'], $eur($price['total'])],
         ];
         $sections[4]['paragraphs'][] = $copy['expires'].' '.$time($facts['expires']).'.';
+        if ($terms = $price['no_show'] ?? null) {
+            $sections[4]['paragraphs'][] = __('claims.terms', [
+                'minutes' => $terms['minutes'], 'percent' => $terms['percent'],
+                'amount' => RentalPricing::euros($terms['fee_cents']),
+            ], $locale);
+        }
         if (! $price['deposit_cents']) {
             $sections[5]['paragraphs'] = [$copy['none']];
         } elseif (filled($price['deposit_terms'])) {

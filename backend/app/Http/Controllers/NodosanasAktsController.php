@@ -20,7 +20,10 @@ final class NodosanasAktsController extends Controller
     private function readable(Request $request, int $id): InspectionDocument
     {
         $doc = InspectionDocument::forRequest($request)::load($id);
-        abort_unless($doc->role($request->user()) && $doc->rental->booking->apmaksas_statuss === 'apmaksata', 404);
+        $adminPhoto = $request->routeIs('handover.photo', 'return.photo') && $request->user()->loma === 'administrators'
+            && $request->user()->hasVerifiedEmail() && $doc->act?->statuss === 'completed'
+            && $doc->rental->booking->claim()->exists();
+        abort_unless(($adminPhoto || $doc->role($request->user())) && $doc->rental->booking->apmaksas_statuss === 'apmaksata', 404);
 
         return $doc;
     }

@@ -99,6 +99,25 @@ class RentalBookingTest extends TestCase
         return "$path/deposit";
     }
 
+    public function test_claim_migration_preserves_open_legacy_deductions_and_evidence(): void
+    {
+        $this->stripe();
+        $path = $this->paidDeposit();
+        $migration = require database_path('migrations/2026_12_22_000003_create_pretenzija.php');
+        $migration->down();
+        $deposit = DrosibasNauda::sole();
+        $deposit->requested_cents = 6000;
+        $deposit->transition('requested', $this->owner, 6000, 'Fuel');
+        $file = $deposit->evidence()->create(['mime_type' => 'image/png', 'content' => base64_encode('original')]);
+        $migration->up();
+        $this->assertDatabaseHas('pretenzija', ['kind' => 'legacy', 'statuss' => 'waiting', 'amount_cents' => 6000]);
+        Sanctum::actingAs($this->client);
+        $this->assertSame('original', $this->getJson("$path/evidence/".$file->getKey())->assertOk()->getContent());
+        $this->postJson(dirname($path).'/claim/accept', ['revision' => 0])->assertOk()
+            ->assertJsonPath('booking.deposit.retained_cents', 6000)->assertJsonPath('claim.statuss', 'completed');
+        $this->postJson("$path/accept")->assertConflict();
+    }
+
     public function test_one_test_charge_discount_and_immutable_deposit_quote_and_invoice(): void
     {
         $stripe = $this->stripe(false);

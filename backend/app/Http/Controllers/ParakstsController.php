@@ -19,7 +19,10 @@ final class ParakstsController extends Controller
     {
         if ($request->routeIs('handover.*', 'return.*')) {
             $document = InspectionDocument::forRequest($request)::load($id);
-            abort_unless($document->role($request->user()) && $document->rental->booking->apmaksas_statuss === 'apmaksata', 404);
+            $adminDownload = $request->routeIs('handover.final', 'return.final') && $request->user()->loma === 'administrators'
+                && $request->user()->hasVerifiedEmail() && $document->act?->statuss === 'completed'
+                && $document->rental->booking->claim()->exists();
+            abort_unless(($adminDownload || $document->role($request->user())) && $document->rental->booking->apmaksas_statuss === 'apmaksata', 404);
             $document->version();
 
             return $document;

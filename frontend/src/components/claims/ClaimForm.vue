@@ -1,0 +1,155 @@
+<template>
+  <form class="claim-form" @submit.prevent="submit">
+    <strong>{{ title }}</strong>
+    <template v-if="action === 'request'">
+      <v-select
+        v-model="selected"
+        chips
+        closable-chips
+        hide-details
+        :items="categories.map(value => ({ value, title: c[value] }))"
+        :label="c.category"
+        multiple
+        variant="outlined"
+      />
+      <v-select
+        v-model="clause"
+        hide-details
+        :items="Object.entries(state.comparison.clauses).map(([key, text]) => ({ value: Number(key), title: text[locale] }))"
+        :label="c.clause"
+        variant="outlined"
+      />
+    </template>
+    <div v-if="action === 'resolve'" class="choices">
+      <v-btn size="small" variant="tonal" @click="setAmount(limit)">{{ c.full }}</v-btn>
+      <v-btn size="small" variant="tonal" @click="setAmount(0)">{{ c.reject }}</v-btn>
+      <v-btn v-if="state.claim.proposed_cents" size="small" variant="tonal" @click="setAmount(state.claim.proposed_cents)">{{ c.proposed }}</v-btn>
+    </div>
+    <v-text-field
+      v-if="needsAmount"
+      v-model="amount"
+      :error-messages="amount && invalidAmount ? c.limit : ''"
+      hide-details="auto"
+      inputmode="decimal"
+      :label="action === 'partial' ? c.proposed : (action === 'resolve' ? c.awarded : c.amount)"
+      maxlength="9"
+      suffix="EUR"
+      variant="outlined"
+    />
+    <v-textarea
+      v-if="adjusted"
+      v-model="adjustment"
+      auto-grow
+      hide-details
+      :label="c.adjustment + ' *'"
+      maxlength="2000"
+      rows="2"
+      variant="outlined"
+    />
+    <v-textarea
+      v-if="needsText"
+      v-model="reason"
+      auto-grow
+      hide-details
+      :label="action === 'accept' ? t('deposit.comment') : c.explain + ' *'"
+      maxlength="2000"
+      rows="3"
+      variant="outlined"
+    />
+    <label v-if="needsText && action !== 'resolve'" class="attachment">
+      <span>{{ t('deposit.evidence') }} · {{ c.optional }}</span>
+      <v-file-input
+        v-model="files"
+        accept="image/jpeg,image/png,image/webp"
+        :aria-label="t('deposit.evidence')"
+        :error-messages="fileError ? c.files : ''"
+        :hint="c.files"
+        multiple
+        persistent-hint
+        prepend-icon=""
+        prepend-inner-icon="mdi-paperclip"
+        variant="outlined"
+      />
+    </label>
+    <div v-if="result" class="estimate">
+      <p>{{ noShow ? t('deposit.rental') : t('deposit.title') }} · {{ t('deposit.deduction') }} <b>{{ money(result.retained) }}</b></p>
+      <p>{{ c.totalRefund }} <b>{{ money(result.refund) }}</b></p>
+      <p v-if="result.balance">{{ c.balance }} <b>{{ money(result.balance) }}</b></p>
+    </div>
+    <div class="choices">
+      <v-btn :disabled="busy" type="button" variant="text" @click="emit('cancel')">{{ t('map.cancel') }}</v-btn>
+      <v-btn color="primary" :disabled="!valid" :loading="busy" type="submit">{{ t('deposit.confirm') }}</v-btn>
+    </div>
+  </form>
+</template>
+
+<script setup>
+  import { computed, ref } from 'vue'
+  import { useLocale } from '@/stores/locale'
+  import { inputCents } from '@/utils/deposit'
+  import { categories, preview } from './claims'
+
+  const props = defineProps({
+    action: { type: String, required: true },
+    title: { type: String, required: true },
+    state: { type: Object, required: true },
+    busy: Boolean,
+  })
+  const emit = defineEmits(['cancel', 'submit'])
+  const { t, formatPrice, locale } = useLocale()
+  const c = computed(() => t('claims'))
+  const money = value => formatPrice(value / 100)
+  const initial = props.action === 'request' ? props.state.comparison.inspection.owner : {}
+  const selected = ref([])
+  const clause = ref(initial.clause)
+  const reason = ref(initial.claimReason || '')
+  const adjustment = ref('')
+  const files = ref([])
+  const amount = ref(initial.claimAmount || '')
+  const needsText = !['review', 'retry'].includes(props.action)
+  const needsAmount = ['request', 'partial', 'resolve'].includes(props.action)
+  const noShow = props.state.claim?.kind === 'no_show' || props.action === 'no_show'
+  const limit = props.state.claim?.amount_cents ?? props.state.booking.pricing_snapshot?.no_show?.fee_cents
+  const cents = computed(() => needsAmount ? inputCents(amount.value) : limit)
+  const adjusted = computed(() => initial.claimAmount && inputCents(initial.claimAmount) !== cents.value)
+  const fileError = computed(() => files.value.length > 3 || files.value.some(file => file.size > 1536 * 1024))
+  const invalidAmount = computed(() => needsAmount && (cents.value == null
+    || (props.action !== 'resolve' && cents.value <= 0)
+    || (props.action === 'partial' && cents.value >= limit)
+    || (props.action === 'resolve' && cents.value > limit)))
+  const valid = computed(() => !fileError.value && !invalidAmount.value
+    && (!needsText || props.action === 'accept' || reason.value.trim())
+    && (!adjusted.value || adjustment.value.trim())
+    && (props.action !== 'request' || (clause.value && selected.value.length > 0)))
+  const result = computed(() => !invalidAmount.value && ['request', 'no_show', 'resolve', 'accept'].includes(props.action)
+    ? preview(props.state.booking, noShow, cents.value)
+    : null)
+
+  function setAmount (value) {
+    amount.value = (value / 100).toFixed(2)
+  }
+
+  function submit () {
+    if (!valid.value || props.busy) return
+    const body = new FormData()
+    body.append('revision', props.state.claim?.revision || 0)
+    if (needsAmount) body.append('amount', amount.value.trim().replace(',', '.'))
+    if (reason.value.trim()) body.append('reason', reason.value.trim())
+    if (adjusted.value) body.append('adjustment', adjustment.value.trim())
+    if (props.action === 'request') {
+      body.append('clause', clause.value)
+      for (const value of selected.value) body.append('categories[]', value)
+    }
+    for (const file of files.value) body.append('evidence[]', file)
+    emit('submit', body)
+  }
+</script>
+
+<style scoped>
+.claim-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; border-top: 1px solid var(--er-stroke); padding-top: 16px; }
+.choices, .estimate p { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.estimate { background: var(--er-bg-soft); padding: 14px; border-radius: var(--er-radius-md); }
+.estimate p { justify-content: space-between; }
+.attachment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: .85rem; }
+.claim-form :deep(.v-messages__message) { line-height: 1.4; }
+</style>

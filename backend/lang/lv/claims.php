@@ -1,0 +1,27 @@
+<?php
+
+return [
+    'unanswered' => 'Pretenzija bez atbildes ir pieejama administratora izskatīšanai',
+    'terms' => 'Ja klients neierodas :minutes minūšu laikā pēc nomas sākuma, pēc klienta piekrišanas vai administratora lēmuma var ieturēt līdz :percent% no nomas maksas (:amount EUR). Drošības naudu atmaksā pilnībā.',
+    'limit' => 'Pārbaudiet summu un pretenzijas apmēru.',
+    'adjustment' => 'Pamatojiet izmaiņas salīdzinājumā ar aktu.',
+    'overdue' => 'Transportlīdzekļa atdošana kavējas',
+    'conflict' => 'Iepriekšējā noma kavējas. Rezervācija paliek spēkā. Sazinieties ar otru pusi.',
+    'no_show' => 'Iznomātājs ziņoja par neierašanos',
+    'requested' => 'Saņemta pretenzija',
+    'partial' => 'Klients piedāvāja citu summu',
+    'disputed' => 'Pretenzija apstrīdēta',
+    'supplement' => 'Pievienots pretenzijas papildinājums',
+    'review' => 'Administrators sāka izskatīšanu',
+    'accept' => 'Klients piekrita pretenzijai',
+    'resolve' => 'Administrators pieņēma lēmumu',
+    'retry' => 'Atmaksa pieprasīta atkārtoti',
+    'completed' => 'Pretenzijas izskatīšana pabeigta',
+    'refund_failed' => 'Maksājuma atmaksa neizdevās',
+    'deposit_refunding' => 'Sākta drošības naudas atmaksa',
+    'deposit_refunded' => 'Drošības nauda atmaksāta',
+    'deposit_partially_refunded' => 'Drošības nauda daļēji atmaksāta',
+    'deposit_refund_failed' => 'Drošības naudas atmaksa neizdevās',
+    'deposit_retained' => 'Drošības nauda ieturēta',
+    'details' => 'Atveriet rezervāciju savā EasyRent profilā vai administrācijas panelī, lai skatītu informāciju.',
+];

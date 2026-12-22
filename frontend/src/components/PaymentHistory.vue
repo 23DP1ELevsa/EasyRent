@@ -13,6 +13,7 @@
       </p>
       <strong class="amount">{{ formatPrice(payment.summa) }}</strong>
       <div class="refund">
+        <p v-if="booking.claim">{{ t('claims.' + booking.claim.kind) }} · {{ t('claims.' + booking.claim.statuss) }}</p>
         <DepositSummary v-if="booking.pricing_snapshot?.deposit_cents" :pricing="booking.pricing_snapshot || {}" total />
         <p>{{ t('deposit.title') }} · {{ t('deposit.' + (booking.deposit?.statuss || 'not_required')) }}</p>
         <p v-if="booking.deposit?.retained_cents">{{ t('deposit.kept') }} · {{ formatPrice(booking.deposit.retained_cents / 100) }}</p>
@@ -38,8 +39,8 @@
 <script setup>
   import { computed, ref, watch } from 'vue'
   import { useLocale } from '@/stores/locale'
-  import { formatDateTime as date } from '@/utils/calendar'
   import DepositSummary from './DepositSummary.vue'
+  import { actTime as date } from './handover/return'
 
   const props = defineProps({ bookings: { type: Array, required: true } })
   const { t, formatPrice } = useLocale()

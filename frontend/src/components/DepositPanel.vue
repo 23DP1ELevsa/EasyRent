@@ -105,10 +105,10 @@
   import { computed, ref, watch } from 'vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
-  import { formatDateTime } from '@/utils/calendar'
   import { depositActions, inputCents } from '@/utils/deposit'
+  import { actTime as formatDateTime } from './handover/return'
 
-  const props = defineProps({ record: { type: Object, required: true }, role: { type: String, required: true }, returnRequired: Boolean })
+  const props = defineProps({ record: { type: Object, required: true }, role: { type: String, required: true }, returnRequired: Boolean, readOnly: Boolean })
   const emit = defineEmits(['changed'])
   const { t, formatPrice } = useLocale()
   const copy = computed(() => t('deposit'))
@@ -118,7 +118,7 @@
     if (props.record.statuss === 'refund_failed') return 'error'
     return ['disputed', 'requested', 'retained'].includes(props.record.statuss) ? 'warning' : 'primary'
   })
-  const actions = computed(() => depositActions(props.record, props.role, props.returnRequired))
+  const actions = computed(() => props.readOnly ? [] : depositActions(props.record, props.role, props.returnRequired))
   const event = name => computed(() => props.record.history?.find(item => item.event === name))
   const requestInfo = event('requested')
   const dispute = event('disputed')

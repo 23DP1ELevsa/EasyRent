@@ -34,7 +34,7 @@ export function depositActions (record, role, returnRequired = false) {
     return returnRequired ? [] : ['complete']
   }
   if (role === 'provider' && state === 'awaiting_return') {
-    return ['refund', 'request']
+    return returnRequired ? ['refund'] : ['refund', 'request']
   }
   if (role === 'client' && state === 'requested') {
     return ['accept', 'dispute']

@@ -3,6 +3,7 @@
 // Set CATALOG_IDENTITY=1 for identity verification and returning to interrupted forms.
 // Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
 // Set CATALOG_DEPOSITS=1 for provider, client and admin deposit actions.
+// Set CATALOG_CLAIMS=1 for missed pickup, counteroffer and admin review.
 // Set CATALOG_CONTRACTS=1 for checkout and reservation document previews.
 // Set CATALOG_DISCOUNTS=1 for discounts, deposit, calendar and checkout.
 // Run Vite first. Optionally set CATALOG_CDP to an existing Chrome debugging URL.
@@ -543,6 +544,21 @@ socket.addEventListener('message', async event => {
         }
       } else if (url.pathname === '/api/admin/bookings' && process.env.CATALOG_CONTRACTS === '1') {
         result = { last_page: 1, data: [latestBooking] }
+      } else if (url.pathname === '/api/admin/claims') {
+        result = { last_page: 1, data: [{ ...latestBooking.claim, rezervacija: latestBooking }] }
+      } else if (url.pathname.startsWith('/api/rezervacijas/301/claim') || url.pathname.startsWith('/api/admin/claims/301/')) {
+        if (request.method === 'POST') {
+          const action = url.pathname.split('/').pop()
+          const statuss = { no_show: 'waiting', partial: 'partial', review: 'review', resolve: 'completed' }[action]
+          assert.ok(statuss)
+          latestBooking.no_show_reported_at = new Date().toISOString()
+          const claim = latestBooking.claim ||= { rezervacija_id: 301, kind: 'no_show', revision: 0, amount_cents: 900, history: [] }
+          claim.statuss = statuss
+          if (action === 'partial') claim.proposed_cents = 500
+          if (action === 'resolve') Object.assign(claim, { awarded_cents: 500, refund_cents: 13850 })
+          claim.history.push({ id: ++claim.revision, role: signIn.persona.loma, event: action, details: { reason: 'QA evidence' }, evidence: [], created_at: new Date().toISOString() })
+        }
+        result = { booking: latestBooking, claim: latestBooking.claim, can_review: latestBooking.claim?.statuss === 'partial', comparison: latestBooking.comparison }
       } else if (url.pathname === '/api/admin/deposits') {
         result = { last_page: 1, data: [{ ...latestBooking.deposit, rezervacija: latestBooking }] }
       } else if (request.method === 'POST' && (url.pathname.startsWith('/api/rezervacijas/301/deposit/') || url.pathname === '/api/admin/deposits/301/resolve')) {
@@ -972,6 +988,9 @@ try {
     await checkContracts()
     await checkSigning()
     assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_CLAIMS === '1') {
+    await checkClaims()
+    assert.deepEqual(failures, [])
   } else if (process.env.CATALOG_DEPOSITS === '1') {
     await checkDeposits()
     assert.deepEqual(failures, [])
@@ -1354,6 +1373,100 @@ async function checkHandover (visit) {
   await waitFor('document.querySelector(".handover-dialog h2")?.textContent.includes("Return report signed")')
   await layout()
   console.log('PASS physical receipt, inspection, comparison, objections and bilateral return signing')
+}
+
+async function checkClaims () {
+  const end = new Date(Date.now() + 86_400_000).toISOString()
+  latestBooking = {
+    rezervacija_id: ++bookingSequence, apmaksas_statuss: 'apmaksata', reservation_status: 'confirmed', return_required: true,
+    kopa_summa: '143.50', sakuma_laiks: new Date(Date.now() - 3_600_000).toISOString(), beigu_laiks: end,
+    transportlidzeklis: vehicles[0],
+    pricing_snapshot: { ...discountedQuote, paid_until: end, unit: 'day', units: 1, unit_price: '20.00',
+      no_show: { minutes: 30, deadline: new Date(Date.now() - 1_800_000).toISOString(), percent: 50, fee_cents: 900 } },
+    deposit: { rezervacija_id: 301, statuss: 'paid', amount_cents: 12550, history: [], evidence: [] },
+    maksajumi: [{ maksajums_id: 301, rezervacija_id: 301, summa: '143.50', is_test: true, statuss: 'apstiprinats', payment_method: 'card', created_at: new Date().toISOString() }],
+  }
+  const submit = '.claim-form button[type=submit]'
+  const field = '.claim-form input[inputmode=decimal]'
+  async function checkForm (name) {
+    await waitFor('!!document.querySelector(".claim-form")')
+    for (const [width, height] of [[320, 568], [768, 1024], [1280, 800]]) {
+      await resize(width, height)
+      await evaluate('document.querySelector(".claim-form").scrollIntoView({block:"center"})')
+      await delay(350)
+      await noOverflow()
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".case,.claim-form,.case .buttons")].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)'), [])
+      await screenshot('claim-' + name + '-' + width)
+    }
+  }
+  signIn.persona = signedInPersona(providerRole, true)
+  signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+  await evaluate("localStorage.setItem('easy-rent-locale','ru');localStorage.setItem('theme-mode','dark')")
+  await send('Page.navigate', { url: base + '/profile?section=reservations' })
+  await waitFor('!!document.querySelector(".case header button")')
+  await click('.case header button')
+  await checkForm('provider')
+  await input('.claim-form textarea', 'Missed pickup')
+  await click(submit)
+  await waitFor('!!document.querySelector(".statement")')
+  assert.equal(latestBooking.claim.statuss, 'waiting')
+  signIn.persona = signedInPersona('klients', true)
+  await evaluate("localStorage.setItem('easy-rent-locale','lv');localStorage.setItem('theme-mode','light')")
+  await send('Page.navigate', { url: base + '/profile?section=reservations' })
+  await waitFor('!!document.querySelector(".case header button")')
+  await click('.case header button')
+  await waitFor('!!document.querySelector("[data-claim-action=partial]")')
+  await click('[data-claim-action=partial]')
+  await input(field, '10')
+  await input('.claim-form textarea', 'Public transport delay')
+  assert.ok(await evaluate('document.querySelector(".claim-form button[type=submit]").disabled'))
+  await input(field, '5,00')
+  await checkForm('client')
+  await click(submit)
+  await waitFor('!document.querySelector(".claim-form")')
+  assert.equal(latestBooking.claim.statuss, 'partial')
+  signIn.persona = signedInPersona('administrators', true)
+  await evaluate("localStorage.setItem('easy-rent-locale','en')")
+  await send('Page.navigate', { url: base + '/admin/claims' })
+  await waitFor('!!document.querySelector(".records-table tbody button")')
+  await click('.records-table tbody button')
+  await waitFor('!!document.querySelector("[data-claim-action=review]")')
+  await click('[data-claim-action=review]')
+  await click(submit)
+  await waitFor('!!document.querySelector("[data-claim-action=resolve]")')
+  await click('[data-claim-action=resolve]')
+  await input(field, '5')
+  await input('.claim-form textarea', 'Agreed reduction')
+  await checkForm('admin')
+  await click(submit)
+  await waitFor('!document.querySelector(".claim-form")')
+  assert.equal(latestBooking.claim.statuss, 'completed')
+  signIn.persona = signedInPersona(providerRole, true)
+  signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+  const now = new Date().toISOString()
+  Object.assign(latestBooking, {
+    no_show_reported_at: null, claim: null, faktiskais_sakums: latestBooking.sakuma_laiks,
+    returned_at: now, return_signed_at: now,
+    comparison: {
+      contract: 'ER-NL-301', handover: 'ER-NA-301', number: 'ER-AA-301',
+      clauses: { 10: { en: '10. Fuel and charge' } },
+      schema: { readings: ['fuel'], equipment: ['keys'], conditions: ['damage'], categories: ['damage'] },
+      before: { owner: { fuel: 80, keys: 2, damage: 'Scratch' }, photos: [] },
+      inspection: { owner: { fuel: 20, keys: 1, damage: 'Scratch', claimAmount: '45.00', claimReason: 'Fuel', clause: 10 }, client: { objection: true }, photos: [] },
+    },
+  })
+  latestBooking.deposit.statuss = 'awaiting_return'
+  await send('Page.navigate', { url: base + '/profile?section=reservations&tab=history' })
+  await waitFor('!!document.querySelector(".case header button")')
+  await click('.case header button')
+  await waitFor('!!document.querySelector(".claim-form")')
+  assert.equal(await evaluate('document.querySelector(".claim-form input[inputmode=decimal]").value'), '45.00')
+  assert.equal(await evaluate('document.querySelector(".claim-form textarea").value'), 'Fuel')
+  assert.match(await evaluate('document.querySelector(".comparison").innerText'), /-60/)
+  await input(field, '48')
+  assert.equal(await evaluate('document.querySelectorAll(".claim-form .v-textarea").length'), 2)
+  await checkForm('return')
+  console.log('PASS missed pickup, counteroffer and admin resolution at 320–1280px')
 }
 
 async function checkDeposits () {

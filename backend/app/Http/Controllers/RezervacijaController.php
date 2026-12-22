@@ -55,7 +55,7 @@ class RezervacijaController extends Controller
         $party = fn ($query) => $query->withTrashed()->select('persona_id', 'vards', 'uzvards', 'deleted_at');
         $query = Rezervacija::with([
             'ligums' => fn ($q) => $q->where($persona->loma === 'klients' ? 'nomnieks_id' : 'iznomatajs_id', $persona->getKey()),
-            'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
+            'claim', 'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
             'klients:klients_id,persona_id',
             'klients.persona' => $party,
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
@@ -77,7 +77,7 @@ class RezervacijaController extends Controller
                 return $sniedzejs;
             }
 
-            $query->blocking()->whereHas('transportlidzeklis', function ($transportQuery) use ($sniedzejs) {
+            $query->visibleToProvider()->whereHas('transportlidzeklis', function ($transportQuery) use ($sniedzejs) {
                 $transportQuery->where('sniedzejs_id', $sniedzejs->sniedzejs_id);
             });
         } else {
@@ -105,6 +105,20 @@ class RezervacijaController extends Controller
             }
             $reservation->transportlidzeklis?->makeHidden(['adrese', 'deposit_cents', 'deposit_terms']);
         });
+
+        // The dashboard and email share the same deduplicated event. Never expose
+        // references containing a different customer's reservation number.
+        $latest = DB::table('rental_notices')->selectRaw('MAX(id)')->where('persona_id', $persona->getKey())
+            ->where('created_at', '>=', now()->subDays(30))->groupBy('rezervacija_id');
+        $notices = DB::table('rental_notices')->whereIn('id', $latest)
+            ->get(['id', 'event', 'rezervacija_id'])->keyBy('rezervacija_id');
+        foreach ($reservations as $booking) {
+            if ($notice = $notices->get($booking->getKey())) {
+                $booking->setAttribute('rental_notice', [
+                    'id' => $notice->id, 'event' => $notice->event, 'message' => __('claims.'.$notice->event),
+                ]);
+            }
+        }
 
         // Warn both parties without disclosing the other rental or changing its status.
         $upcoming = $reservations->filter(fn ($row) => $row->reservation_status === 'confirmed'
@@ -167,7 +181,7 @@ class RezervacijaController extends Controller
     {
         $reservation->load([
             'ligums',
-            'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
+            'claim', 'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
             'transportlidzeklis' => fn ($vehicle) => $vehicle->withPhotoSummary(),
             'transportlidzeklis.veids',
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
@@ -314,7 +328,7 @@ class RezervacijaController extends Controller
             function (Transportlidzeklis $transport) use ($id, $klients, $operation) {
                 $reservation = $transport->rezervacijas()->where('klients_id', $klients->getKey())->lockForUpdate()->findOrFail($id);
                 $status = $reservation->reservation_status;
-                abort_if($status === 'confirmed', 409, __('app.bookingAlreadyPaid'));
+                abort_if($reservation->apmaksas_statuss === 'apmaksata', 409, __('app.bookingAlreadyPaid'));
                 abort_if($status === 'cancelled', 409, __('app.bookingCanceled'));
                 abort_if($reservation->maksajumi()->whereNull('is_test')->exists(), 409, __('app.bookingPaymentExists'));
                 if ($status === 'expired') {

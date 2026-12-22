@@ -1,0 +1,27 @@
+<?php
+
+return [
+    'unanswered' => 'An unanswered claim is ready for administrator review',
+    'terms' => 'If pickup is missed by :minutes minutes, up to :percent% of the rent (EUR :amount) may be retained after client consent or an administrator decision. The deposit is refunded in full.',
+    'limit' => 'Check the amount against the claim.',
+    'adjustment' => 'Explain the difference from the return report.',
+    'overdue' => 'Vehicle return is overdue',
+    'conflict' => 'A delayed return may affect pickup. Your booking is still valid. Contact the other party.',
+    'no_show' => 'Provider reported a missed pickup',
+    'requested' => 'Claim submitted',
+    'partial' => 'Client proposed another amount',
+    'disputed' => 'Claim disputed',
+    'supplement' => 'New claim information',
+    'review' => 'Administrator review started',
+    'accept' => 'Client accepted the claim',
+    'resolve' => 'Administrator issued a decision',
+    'retry' => 'Refund requested again',
+    'completed' => 'Claim closed',
+    'refund_failed' => 'Payment refund failed',
+    'deposit_refunding' => 'Deposit refund started',
+    'deposit_refunded' => 'Deposit refunded',
+    'deposit_partially_refunded' => 'Deposit partially refunded',
+    'deposit_refund_failed' => 'Deposit refund failed',
+    'deposit_retained' => 'Deposit retained',
+    'details' => 'Open the booking in your EasyRent profile or administration panel for details.',
+];

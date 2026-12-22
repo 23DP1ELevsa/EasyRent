@@ -136,7 +136,7 @@ class TransportController extends Controller
         $transport->rezervacijas->each(function (Rezervacija $period) {
             if ($period->faktiskais_sakums) {
                 $period->sakuma_laiks = $period->faktiskais_sakums->min($period->sakuma_laiks);
-                $period->beigu_laiks = $period->returned_at; // null denotes open possession
+                $period->beigu_laiks = $period->occupiedUntil();
             }
             $period->setVisible(['sakuma_laiks', 'beigu_laiks']);
         });

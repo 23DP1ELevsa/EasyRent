@@ -28,14 +28,24 @@
       </div>
       <DepositPanel
         v-if="item.deposit"
+        :read-only="Boolean(item.claim)"
         :record="item.deposit"
         :return-required="Boolean(item.return_required || item.faktiskais_sakums)"
         :role="provider ? 'provider' : 'client'"
         @changed="emit('sync')"
       />
       <p v-else-if="!item.pricing_snapshot" class="details">{{ t('deposit.title') }} · {{ t('deposit.not_required') }}</p>
-      <AddressNavigation v-if="!provider && paid && item.pickup_location" v-bind="item.pickup_location" />
-      <ReservationDocuments :booking="item" :provider="provider" @sync="emit('sync')" />
+      <AddressNavigation v-if="!provider && paid && item.pickup_location && !item.no_show_closed_at" v-bind="item.pickup_location" />
+      <ReservationDocuments :booking="item" :provider="provider" @sync="emit('sync')">
+        <template #additional-documents>
+          <ClaimPanel
+            v-if="paid && (item.claim || (provider && (canReport || canClaim)))"
+            :booking="item"
+            :role="provider ? 'provider' : 'client'"
+            @changed="emit('sync')"
+          />
+        </template>
+      </ReservationDocuments>
       <div class="d-flex align-center flex-wrap ga-2">
         <v-btn
           v-if="item.invoice_available"
@@ -62,14 +72,15 @@
   import { computed } from 'vue'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
+  import ClaimPanel from '@/components/claims/ClaimPanel.vue'
   import DepositPanel from '@/components/DepositPanel.vue'
+  import { actTime as formatDateTime } from '@/components/handover/return'
   import PaymentTimer from '@/components/PaymentTimer.vue'
   import ReportButton from '@/components/ReportButton.vue'
   import ReservationDocuments from '@/components/ReservationDocuments.vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
-  import { formatDateTime } from '@/utils/calendar'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
   import { rentalState } from './bookings'
@@ -83,6 +94,9 @@
   const photo = computed(() => getVehicleImage(props.item.transportlidzeklis))
   const name = computed(() => reservationVehicleName(props.item))
   const paid = computed(() => props.item.apmaksas_statuss === 'apmaksata')
+  const canClaim = computed(() => props.item.return_signed_at && (!props.item.deposit || props.item.deposit.statuss === 'awaiting_return'))
+  const canReport = computed(() => props.item.return_required && !props.item.faktiskais_sakums && !props.item.return_conflict
+    && Date.parse(props.item.pricing_snapshot?.no_show?.deadline) <= Date.now())
   const pending = computed(() => !props.history && !paid.value)
   const status = computed(() => {
     if (pending.value) return copy.value.stats.awaitingPayment

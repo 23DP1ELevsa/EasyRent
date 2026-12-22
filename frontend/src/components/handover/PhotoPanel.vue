@@ -166,7 +166,7 @@
   const props = defineProps({
     state: { type: Object, required: true },
     base: { type: String, required: true },
-    change: { type: Function, required: true },
+    change: { type: Function, default: null },
     editable: Boolean,
     busy: Boolean,
   })

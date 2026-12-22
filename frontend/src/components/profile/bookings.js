@@ -7,6 +7,12 @@ export function prepareBookings (items, received = performance.now()) {
 }
 
 export function rentalState (item, now) {
+  if (item.no_show_closed_at) {
+    return 'no_show'
+  }
+  if (item.no_show_reported_at) {
+    return 'no_show_pending'
+  }
   if (item.return_signed_at) {
     return 'completed'
   }
@@ -37,11 +43,11 @@ export function groupBookings (bookings, now, clock) {
         }
       }
       const state = rentalState(item, now)
-      if (['inUse', 'received', 'overdue'].includes(state) || (!state && Date.parse(item.beigu_laiks) > now)) {
+      if (['inUse', 'received', 'overdue', 'no_show_pending'].includes(state) || (!state && Date.parse(item.beigu_laiks) > now)) {
         active.push(item)
         continue
       }
-      if (state !== 'uncollected') {
+      if (!['uncollected', 'no_show'].includes(state)) {
         completed++
       }
     } else if (item.reservation_status === 'pending_payment' && item.deadline > clock) {

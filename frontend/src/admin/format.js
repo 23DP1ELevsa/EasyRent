@@ -1,3 +1,4 @@
+import { actTime } from '@/components/handover/return'
 import { useLocale } from '@/stores/locale'
 import { formatDate, formatDateTime } from '@/utils/calendar'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
@@ -7,12 +8,18 @@ export function useAdminFormat () {
   const { t, getIntlLocale, formatPrice } = useLocale()
   const { licenceLabel } = useVehicleLabels()
   const label = (key, params) => {
+    if (key === 'claims') {
+      return t('claims.title')
+    }
+    if (key.startsWith('claims.')) {
+      return t(key, params)
+    }
     if (key === 'deposits') {
       return t('deposit.plural')
     }
     return t(/^(vehicleLicence|vehiclePhotos|rental|payment|identity|deposit)\./.test(key) ? key : `admin.${key}`, params)
   }
-  const status = value => label(/^(identity|deposit)\./.test(value) ? value : `values.${value}`)
+  const status = value => label(/^(identity|deposit|claims)\./.test(value) ? value : `values.${value}`)
   const number = value => new Intl.NumberFormat(getIntlLocale()).format(value ?? 0)
   const date = (value, time = true) => time ? formatDateTime(value) : formatDate(value)
 
@@ -24,6 +31,10 @@ export function useAdminFormat () {
       return '—'
     }
     switch (formatType) {
+      case 'claim': { return t('claims.' + value)
+      }
+      case 'localTime': { return actTime(value)
+      }
       case 'deposit': {
         return t('deposit.' + value)
       }

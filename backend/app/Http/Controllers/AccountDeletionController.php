@@ -120,7 +120,8 @@ class AccountDeletionController extends Controller
         $count = (clone $reservations)->outstanding()
             ->blocking()->count();
         $pendingPayments = $reservations->where(fn ($q) => $q
-            ->whereHas('maksajumi', fn ($query) => $query->where(fn ($p) => $p
+            ->whereHas('claim', fn ($query) => $query->where('statuss', '!=', 'completed'))
+            ->orWhereHas('maksajumi', fn ($query) => $query->where(fn ($p) => $p
                 ->where('statuss', 'gaida')->orWhereIn('refund_status', ['pending', 'failed'])))
             ->orWhereHas('deposit', fn ($d) => $d->whereIn('statuss',
                 ['paid', 'awaiting_return', 'requested', 'disputed', 'refunding', 'refund_failed'])))->count();

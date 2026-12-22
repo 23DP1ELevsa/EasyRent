@@ -36,6 +36,8 @@ class Rezervacija extends Model
         'sakuma_laiks' => 'datetime',
         'faktiskais_sakums' => 'immutable_datetime',
         'returned_at' => 'immutable_datetime',
+        'no_show_reported_at' => 'immutable_datetime',
+        'no_show_closed_at' => 'immutable_datetime',
         'return_signed_at' => 'immutable_datetime',
         'return_required' => 'boolean',
         'beigu_laiks' => 'datetime',
@@ -55,6 +57,8 @@ class Rezervacija extends Model
     public function getReservationStatusAttribute(): string
     {
         return match (true) {
+            $this->no_show_closed_at !== null => 'no_show',
+            $this->no_show_reported_at !== null => 'no_show_pending',
             $this->apmaksas_statuss === 'apmaksata' => 'confirmed',
             $this->cancelled_at !== null => 'cancelled',
             $this->expired_at !== null || ($this->expires_at ?? $this->sakuma_laiks) <= now() => 'expired',
@@ -67,17 +71,27 @@ class Rezervacija extends Model
         return $this->return_required || $this->faktiskais_sakums !== null;
     }
 
-    /** Physical possession is open-ended until receipt. Never rewrite the paid period. */
+    public function occupiedUntil(): ?\Carbon\CarbonInterface
+    {
+        if ($this->returned_at) {
+            return $this->returned_at;
+        }
+
+        return $this->faktiskais_sakums && $this->beigu_laiks <= now() ? null : $this->beigu_laiks;
+    }
+
+    /** Mirror occupiedUntil in SQL. Only overdue possession is open ended. */
     public function scopeOccupiedAfter(Builder $query, \Carbon\CarbonInterface $start): void
     {
-        $query->where(fn ($q) => $q->where('returned_at', '>', $start)
+        $query->whereNull('no_show_closed_at')->where(fn ($q) => $q->where('returned_at', '>', $start)
             ->orWhere(fn ($q) => $q->whereNull('returned_at')
-                ->where(fn ($q) => $q->whereNotNull('faktiskais_sakums')->orWhere('beigu_laiks', '>', $start))));
+                ->where(fn ($q) => $q->where('beigu_laiks', '>', $start)
+                    ->orWhere(fn ($q) => $q->whereNotNull('faktiskais_sakums')->where('beigu_laiks', '<=', now())))));
     }
 
     public function scopeOutstanding(Builder $query): void
     {
-        $query->where(fn ($q) => $q->where('beigu_laiks', '>', now())
+        $query->whereNull('no_show_closed_at')->where(fn ($q) => $q->where('beigu_laiks', '>', now())
             ->orWhere(fn ($q) => $q->whereNotNull('faktiskais_sakums')->whereNull('return_signed_at')));
     }
 
@@ -95,6 +109,11 @@ class Rezervacija extends Model
     }
 
     public function scopeBlocking(Builder $query): void
+    {
+        $query->whereNull('no_show_closed_at')->visibleToProvider();
+    }
+
+    public function scopeVisibleToProvider(Builder $query): void
     {
         $query->where(fn ($q) => $q->where('apmaksas_statuss', 'apmaksata')
             ->orWhere(fn ($hold) => $hold->pendingPayment())
@@ -145,6 +164,11 @@ class Rezervacija extends Model
     public function deposit(): HasOne
     {
         return $this->hasOne(DrosibasNauda::class, 'rezervacija_id');
+    }
+
+    public function claim(): HasOne
+    {
+        return $this->hasOne(Pretenzija::class, 'rezervacija_id');
     }
 
     public function showDepositStatus(): void

@@ -69,6 +69,7 @@ final class RentalDocument implements SignableDocument
     {
         // expires_at only limits the unpaid hold. A paid booking lasts until return.
         return $this->booking->apmaksas_statuss === 'apmaksata'
+            && ! $this->booking->no_show_reported_at
             && ! $this->booking->cancelled_at && ! $this->booking->expired_at
             && $this->deadline()->isFuture();
     }

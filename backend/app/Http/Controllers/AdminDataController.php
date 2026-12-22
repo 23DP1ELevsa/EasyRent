@@ -9,6 +9,7 @@ use App\Models\LietotajaIerobezojums as Restriction;
 use App\Models\Maksajums;
 use App\Models\ParkapumaZinojums as Report;
 use App\Models\Persona;
+use App\Models\Pretenzija;
 use App\Models\Rezervacija;
 use App\Models\TransportliedzieklsVeids;
 use App\Models\Transportlidzeklis;
@@ -196,11 +197,29 @@ class AdminDataController extends Controller
             ['rezervacija_id', 'transportlidzeklis_id']);
     }
 
+    public function claims(Request $request): JsonResponse
+    {
+        $filters = $request->validate(['status' => [Rule::in(Pretenzija::STATES)]]);
+        $query = Pretenzija::with([
+            'rezervacija.klients:klients_id,persona_id',
+            'rezervacija.klients.persona' => $this->person(),
+            'rezervacija.transportlidzeklis:'.self::VEHICLE,
+            'rezervacija.transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
+            'rezervacija.transportlidzeklis.sniedzejs.persona' => $this->person(),
+        ]);
+        if (isset($filters['status'])) {
+            $query->where('statuss', $filters['status']);
+        }
+
+        return $this->page($request, $query, ['rezervacija_id', 'amount_cents', 'statuss', 'updated_at'], ['rezervacija_id']);
+    }
+
     public function deposits(Request $request): JsonResponse
     {
         $filters = $request->validate(['status' => [Rule::in(DrosibasNauda::STATES)]]);
         $query = DrosibasNauda::with([
             'history', 'evidence:id,rezervacija_id,mime_type',
+            'rezervacija.claim',
             'rezervacija.klients:klients_id,persona_id',
             'rezervacija.klients.persona' => $this->person(),
             'rezervacija.transportlidzeklis:'.self::VEHICLE,

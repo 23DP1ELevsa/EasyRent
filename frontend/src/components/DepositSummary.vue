@@ -15,10 +15,14 @@
         <p>{{ pricing.deposit_terms }}</p>
       </details>
     </template>
+    <p v-if="!compact && pricing.no_show">
+      {{ t('claims.terms', { ...pricing.no_show, deadline: actTime(pricing.no_show.deadline), fee: formatPrice(pricing.no_show.fee_cents / 100) }) }}
+    </p>
   </section>
 </template>
 <script setup>
   import { useLocale } from '@/stores/locale'
+  import { actTime } from './handover/return'
   defineProps({ pricing: { type: Object, required: true }, compact: Boolean, total: Boolean })
   const { t, formatPrice } = useLocale()
 </script>

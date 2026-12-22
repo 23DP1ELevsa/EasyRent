@@ -10,6 +10,7 @@ trait CreatesHandover
     use CreatesRentalAgreement;
 
     private string $path;
+    private StripeTransport $transport;
 
     private array $fields = [
         'location' => 'Brīvības iela 20, Rīga', 'km' => 135002, 'fuel' => 0,
@@ -32,7 +33,7 @@ trait CreatesHandover
     private function prepare(): Rezervacija
     {
         config(['signing.mode' => 'demo', 'signing.early_minutes' => 30]);
-        $this->stripe();
+        $this->transport = $this->stripe();
         $this->vehicle->update(['degvielas_veids' => 'Benzīns']);
         $base = $this->book();
         $this->path = "$base/nodosana";

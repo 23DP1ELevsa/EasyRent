@@ -32,7 +32,7 @@
             </div>
           </div>
           <v-alert v-if="!pending" :type="confirmed ? 'success' : 'info'" variant="tonal">
-            {{ confirmed ? t('payment.confirmed') + ' · #' + paymentId : t('payment.' + booking.reservation_status) }}
+            {{ booking.no_show_reported_at ? t('calendar.' + booking.reservation_status) : confirmed ? t('payment.confirmed') + ' · #' + paymentId : t('payment.' + booking.reservation_status) }}
           </v-alert>
           <div v-else class="hold">
             <PaymentTimer :deadline="deadline" @elapsed="elapsed = true" @sync="sync" />
@@ -138,11 +138,11 @@
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
-  import { formatDateTime as date } from '@/utils/calendar'
   import { paymentDeadline } from '@/utils/paymentTime'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
   import DepositSummary from './DepositSummary.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
+  import { actTime as date } from './handover/return'
   import PaymentTimer from './PaymentTimer.vue'
   import ReservationDocuments from './ReservationDocuments.vue'
   import StripePaymentForm from './StripePaymentForm.vue'
@@ -164,7 +164,7 @@
   const error = ref('')
   const problem = computed(() => syncError.value || error.value)
   const pending = computed(() => booking.value?.reservation_status === 'pending_payment')
-  const confirmed = computed(() => booking.value?.reservation_status === 'confirmed')
+  const confirmed = computed(() => booking.value?.apmaksas_statuss === 'apmaksata')
   const pricing = computed(() => booking.value.pricing_snapshot)
   const rate = computed(() => {
     const { unit, settings } = pricing.value

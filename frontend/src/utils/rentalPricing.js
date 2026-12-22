@@ -111,9 +111,9 @@ export function updateAvailability (vehicles, booking) {
     return
   }
   const periods = (vehicle.rezervacijas || []).filter(item => item.rezervacija_id !== booking.rezervacija_id)
-  if (['confirmed', 'pending_payment'].includes(booking.reservation_status)) {
+  if (['confirmed', 'pending_payment', 'no_show_pending'].includes(booking.reservation_status) && !booking.returned_at) {
     const { rezervacija_id, apmaksas_statuss, sakuma_laiks, beigu_laiks, expires_at } = booking
-    periods.push({ rezervacija_id, apmaksas_statuss, sakuma_laiks, beigu_laiks, expires_at })
+    periods.push({ rezervacija_id, apmaksas_statuss, sakuma_laiks, beigu_laiks, expires_at, faktiskais_sakums: booking.faktiskais_sakums })
   }
   vehicle.rezervacijas = periods
 }
@@ -131,5 +131,7 @@ export function isVehicleAvailable (vehicle) {
     return false
   }
   return !vehicle.rezervacijas?.some(item => (!item.apmaksas_statuss || item.apmaksas_statuss === 'apmaksata' || new Date(item.expires_at) > now)
-    && new Date(item.sakuma_laiks) <= now && (item.beigu_laiks === null || now < new Date(item.beigu_laiks)))
+    && !item.no_show_closed_at && !item.returned_at
+    && (new Date(item.sakuma_laiks) <= now || Date.parse(item.faktiskais_sakums) <= now)
+    && (item.faktiskais_sakums || item.beigu_laiks === null || now < new Date(item.beigu_laiks)))
 }
