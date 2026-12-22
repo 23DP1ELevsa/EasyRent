@@ -56,6 +56,7 @@ final class ClaimWorkflow
         if ($action === 'request') {
             $rules += [
                 'categories' => 'required|array|list|min:1|max:6',
+                'damage_amount' => ['sometimes', 'numeric', 'regex:/^\d{1,6}(?:\.\d{1,2})?$/D'],
                 'categories.*' => 'distinct|string|in:late,damage,energy,missing,dirt,breach',
                 'clause' => 'required|integer|min:1', 'adjustment' => 'nullable|string|max:2000',
             ];
@@ -141,6 +142,18 @@ final class ClaimWorkflow
             $files = $input['evidence'] ?? [];
             $details = array_intersect_key($input, array_flip(['reason', 'adjustment', 'categories', 'clause']));
             $amount = isset($input['amount']) ? RentalPricing::cents((string) $input['amount']) : null;
+            if ($action === 'request') {
+                $limit = $booking->pricing_snapshot['deductible_cents'] ?? null;
+                $capped = $limit !== null && in_array('damage', $details['categories'], true);
+                $mixed = $capped && count($details['categories']) > 1;
+                abort_unless($mixed === isset($input['damage_amount']), 422, __('claims.limit'));
+                if ($capped) {
+                    // This is a component of the single claim, never an additional charge.
+                    $damage = $mixed ? RentalPricing::cents((string) $input['damage_amount']) : $amount;
+                    abort_if($damage <= 0 || $damage > $limit || ($mixed && $damage >= $amount), 422, __('claims.limit'));
+                    $details['damage_cents'] = $damage;
+                }
+            }
             if (in_array($action, ['request', 'legacy', 'no_show'], true)) {
                 abort_if($case, 409, __('deposit.conflict'));
                 $workflow->open($action, $details, $files, $amount, $inspection);

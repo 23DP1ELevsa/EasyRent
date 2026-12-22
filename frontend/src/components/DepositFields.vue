@@ -12,7 +12,7 @@
       <v-text-field
         v-model="form.amount"
         density="compact"
-        :error-messages="form.amount && depositError(form) ? t('deposit.invalid') : []"
+        :error-messages="form.amount && !(inputCents(form.amount) > 0) ? t('deposit.invalid') : []"
         hide-details="auto"
         inputmode="decimal"
         :label="t('deposit.amount')"
@@ -32,11 +32,24 @@
         variant="outlined"
       />
     </template>
+    <v-divider />
+    <v-text-field
+      v-model="form.deductible"
+      density="compact"
+      :error-messages="form.deductible?.trim() && inputCents(form.deductible) == null ? t('deposit.deductibleInvalid') : []"
+      :hint="t('deposit.deductibleInfo') + ' ' + t('deposit.deductibleHint')"
+      inputmode="decimal"
+      :label="t('deposit.deductible')"
+      maxlength="9"
+      persistent-hint
+      suffix="€"
+      variant="outlined"
+    />
   </section>
 </template>
 <script setup>
   import { useLocale } from '@/stores/locale'
-  import { depositError } from '@/utils/deposit'
+  import { inputCents } from '@/utils/deposit'
 
   const form = defineModel({ type: Object, required: true })
   const { t } = useLocale()

@@ -4,13 +4,24 @@ import copy from '../src/lang/deposit.js'
 import { depositActions, depositError, depositFields, depositPayload, depositStates, inputCents } from '../src/utils/deposit.js'
 
 test('existing vehicles default to disabled and disabling clears both fields', () => {
-  assert.deepEqual(depositFields({}), { enabled: false, amount: '', terms: '' })
+  assert.deepEqual(depositFields({}), { deductible: '', enabled: false, amount: '', terms: '' })
   const form = depositFields({ deposit_cents: 5010, deposit_terms: ' Return clean ' })
   assert.equal(form.amount, '50.10')
   form.amount = '25,01'
   assert.deepEqual(depositPayload(form), { enabled: 1, amount: '25.01', terms: 'Return clean' })
   form.enabled = false
   assert.deepEqual(depositPayload(form), { enabled: 0 })
+})
+
+test('deductible distinguishes unset and zero and validates independently of the deposit', () => {
+  assert.equal(depositFields({ deductible_cents: null }).deductible, '')
+  const form = depositFields({ deductible_cents: 0 })
+  assert.equal(form.deductible, '0.00')
+  assert.equal(depositError(form), '')
+  assert.equal(depositError({ ...form, deductible: '12,34' }), '')
+  for (const deductible of ['-1', '3.141', '1e3', '1000000']) {
+    assert.equal(depositError({ ...form, deductible }), 'deposit.deductibleInvalid')
+  }
 })
 
 test('fixed euro amounts support both separators with exact cent precision', () => {

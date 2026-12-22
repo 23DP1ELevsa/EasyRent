@@ -227,7 +227,7 @@ final class AtdosanasAktsTest extends TestCase
         $this->assertNull($first->fresh()->return_signed_at);
     }
 
-    private function claim(string $amount = '8.20', bool $photos = false): string
+    private function prepareClaim(bool $photos = false): string
     {
         $this->startRental($photos);
         $this->travel(2)->hours();
@@ -245,6 +245,13 @@ final class AtdosanasAktsTest extends TestCase
         $this->assertDatabaseCount('pretenzija', 0);
         $path = "$this->base/claim";
         $this->getJson($path)->assertOk()->assertJsonPath('comparison.inspection.owner.claimAmount', '8.20');
+
+        return $path;
+    }
+
+    private function claim(string $amount = '8.20', bool $photos = false): string
+    {
+        $path = $this->prepareClaim($photos);
         $data = ['revision' => 0, 'reason' => 'Fuel', 'clause' => 10, 'categories' => ['energy']];
         $this->postJson("$path/request", $data + ['amount' => '9.00'])->assertUnprocessable();
         $this->postJson("$path/request", $data + ['amount' => $amount, 'adjustment' => 'Receipt'])->assertOk()
@@ -340,6 +347,33 @@ final class AtdosanasAktsTest extends TestCase
             ->assertJsonPath('booking.deposit.retained_cents', 10000)->assertJsonPath('claim.statuss', 'completed');
         $this->assertEmpty($this->transport->refunds);
         $this->assertDatabaseCount('maksajums', 1);
+    }
+
+    public function test_mixed_claim_limits_damage_and_credits_the_deposit_once(): void
+    {
+        $this->vehicle->update(['deductible_cents' => 12000]);
+        $path = $this->prepareClaim();
+        $this->vehicle->update(['deductible_cents' => 99999]);
+        $base = ['revision' => 0, 'reason' => 'Damage', 'clause' => 12, 'adjustment' => 'Invoice'];
+        $this->postJson("$path/request", $base + ['amount' => '120.01', 'categories' => ['damage']])->assertUnprocessable();
+        $mixed = $base + ['amount' => '130', 'categories' => ['damage', 'energy']];
+        $this->postJson("$path/request", $mixed)->assertUnprocessable();
+        $this->postJson("$path/request", $mixed + ['damage_amount' => '120.01'])->assertUnprocessable();
+        $this->postJson("$path/request", $mixed + ['damage_amount' => '120'])->assertOk();
+        Sanctum::actingAs($this->client);
+        $this->postJson("$path/accept", ['revision' => 1])->assertOk()
+            ->assertJsonPath('claim.history.0.details.damage_cents', 12000)
+            ->assertJsonPath('booking.deposit.retained_cents', 10000)
+            ->assertJsonPath('claim.balance_cents', 3000);
+    }
+
+    public function test_zero_deductible_allows_energy_claim_only(): void
+    {
+        $this->vehicle->update(['deductible_cents' => 0]);
+        $path = $this->prepareClaim();
+        $base = ['revision' => 0, 'reason' => 'Invoice', 'amount' => '8.20'];
+        $this->postJson("$path/request", $base + ['clause' => 12, 'categories' => ['damage']])->assertUnprocessable();
+        $this->postJson("$path/request", $base + ['clause' => 10, 'categories' => ['energy']])->assertOk();
     }
 
     public function test_acceptance_without_deposit_records_the_entire_balance(): void

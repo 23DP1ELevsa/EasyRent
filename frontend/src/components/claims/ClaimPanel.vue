@@ -37,6 +37,7 @@
           <DepositSummary v-if="record.pricing_snapshot" :pricing="record.pricing_snapshot" total />
           <DepositPanel v-if="record.deposit" read-only :record="record.deposit" role="admin" />
         </div>
+        <p v-if="!admin && record.pricing_snapshot?.deductible_terms">{{ record.pricing_snapshot.deductible_terms[locale] }}</p>
         <div v-if="claim" class="amounts">
           <div v-for="item in amounts" :key="item.key">
             <small>{{ c[item.key] }}</small>
@@ -51,6 +52,7 @@
           <small>{{ t('deposit.' + entry.role) }} · {{ actTime(entry.created_at) }}</small>
           <b>{{ eventName(entry) }}</b>
           <p v-if="entry.details.reason">{{ entry.details.reason }}</p>
+          <p v-if="entry.details.damage_cents != null">{{ t('deposit.damagePart') }} · {{ money(entry.details.damage_cents) }}</p>
           <p v-if="entry.details.adjustment">{{ c.adjustment }} · {{ entry.details.adjustment }}</p>
           <div v-if="entry.evidence.length > 0" class="buttons">
             <v-btn

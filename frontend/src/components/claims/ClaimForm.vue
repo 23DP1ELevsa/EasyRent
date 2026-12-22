@@ -20,6 +20,17 @@
         variant="outlined"
       />
     </template>
+    <v-text-field
+      v-if="mixed"
+      v-model="damageAmount"
+      :error-messages="damageAmount && invalidDamage ? t('deposit.damageLimit') : ''"
+      hide-details="auto"
+      inputmode="decimal"
+      :label="t('deposit.damagePart')"
+      maxlength="9"
+      suffix="EUR"
+      variant="outlined"
+    />
     <div v-if="action === 'resolve'" class="choices">
       <v-btn size="small" variant="tonal" @click="setAmount(limit)">{{ c.full }}</v-btn>
       <v-btn size="small" variant="tonal" @click="setAmount(0)">{{ c.reject }}</v-btn>
@@ -28,7 +39,7 @@
     <v-text-field
       v-if="needsAmount"
       v-model="amount"
-      :error-messages="amount && invalidAmount ? c.limit : ''"
+      :error-messages="amountError"
       hide-details="auto"
       inputmode="decimal"
       :label="action === 'partial' ? c.proposed : (action === 'resolve' ? c.awarded : c.amount)"
@@ -111,12 +122,25 @@
   const noShow = props.state.claim?.kind === 'no_show' || props.action === 'no_show'
   const limit = props.state.claim?.amount_cents ?? props.state.booking.pricing_snapshot?.no_show?.fee_cents
   const cents = computed(() => needsAmount ? inputCents(amount.value) : limit)
+  const deductible = props.state.booking.pricing_snapshot?.deductible_cents
+  const damageAmount = ref('')
+  const capped = computed(() => deductible != null && selected.value.includes('damage'))
+  const mixed = computed(() => capped.value && selected.value.length > 1)
+  const invalidDamage = computed(() => {
+    if (!capped.value) return false
+    const damage = mixed.value ? inputCents(damageAmount.value) : cents.value
+    return damage == null || damage <= 0 || damage > deductible || (mixed.value && damage >= cents.value)
+  })
   const adjusted = computed(() => initial.claimAmount && inputCents(initial.claimAmount) !== cents.value)
   const fileError = computed(() => files.value.length > 3 || files.value.some(file => file.size > 1536 * 1024))
-  const invalidAmount = computed(() => needsAmount && (cents.value == null
+  const invalidAmount = computed(() => needsAmount && (cents.value == null || invalidDamage.value
     || (props.action !== 'resolve' && cents.value <= 0)
     || (props.action === 'partial' && cents.value >= limit)
     || (props.action === 'resolve' && cents.value > limit)))
+  const amountError = computed(() => {
+    if (invalidDamage.value && !mixed.value) return t('deposit.damageLimit')
+    return amount.value && invalidAmount.value && !invalidDamage.value ? c.value.limit : ''
+  })
   const valid = computed(() => !fileError.value && !invalidAmount.value
     && (!needsText || props.action === 'accept' || reason.value.trim())
     && (!adjusted.value || adjustment.value.trim())
@@ -138,6 +162,7 @@
     if (adjusted.value) body.append('adjustment', adjustment.value.trim())
     if (props.action === 'request') {
       body.append('clause', clause.value)
+      if (mixed.value) body.append('damage_amount', damageAmount.value.trim().replace(',', '.'))
       for (const value of selected.value) body.append('categories[]', value)
     }
     for (const file of files.value) body.append('evidence[]', file)

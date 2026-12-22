@@ -13,6 +13,7 @@ use App\Models\TransportlidzeklaFoto;
 use App\Models\Transportlidzeklis;
 use App\Support\DrivingLicence;
 use App\Support\RentalSettings;
+use App\Support\Deductible;
 use App\Support\DepositSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -190,6 +191,7 @@ class TransportController extends Controller
 
         $data += RentalSettings::validated($request);
         $data += DepositSettings::validated($request);
+        $data += Deductible::validated($request);
         $data += $this->contractRates($request);
         $photos = $data['photos'];
         $primaryIndex = (int) ($data['primary_photo_index'] ?? 0);
@@ -275,6 +277,7 @@ class TransportController extends Controller
 
         $data += RentalSettings::validated($request, $transport);
         $data += DepositSettings::validated($request);
+        $data += Deductible::validated($request);
         $data += $this->contractRates($request);
         $transport->update($data);
         RentalSettings::saveDiscounts($request, $transport);

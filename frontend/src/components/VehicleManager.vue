@@ -248,6 +248,7 @@
           degvielas_veids: editVehicle.value.degvielas_veids,
           ...pricingPayload(editVehicle.value),
           deposit: depositPayload(editVehicle.value.deposit),
+          deductible: editVehicle.value.deposit.deductible.trim().replace(',', '.') || null,
           statuss: editVehicle.value.statuss,
           registracijas_numurs: editVehicle.value.registracijas_numurs,
         }),
@@ -345,6 +346,7 @@
       const { deposit, papildu_tarifi, ...listing } = { ...newVehicle.value, ...pricingPayload(newVehicle.value) }
       for (const [field, entry] of Object.entries(papildu_tarifi)) body.append(`papildu_tarifi[${field}]`, entry)
       for (const [field, entry] of Object.entries(depositPayload(deposit))) body.append(`deposit[${field}]`, entry)
+      body.append('deductible', deposit.deductible.trim().replace(',', '.'))
       for (const [key, value] of Object.entries(listing)) {
         if (key === 'blocked_dates') {
           for (const date of value) body.append('blocked_dates[]', date)

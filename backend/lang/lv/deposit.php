@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'deductible_invalid' => 'Ievadiet nenegatīvu summu eiro ar ne vairāk kā divām zīmēm aiz komata.',
+    'deductible_terms' => 'Pašrisks ir :amount EUR par visu nomas periodu. Tas ierobežo nomnieka atbildību tikai par pierādītiem transportlīdzekļa bojājumiem, par kuriem atbild nomnieks. Pārējām prasībām šis limits nav piemērojams. Pašrisku nepieskaita nomas maksai un neietur automātiski. Zaudējumus izvērtē pretenzijas ietvaros. No drošības naudas segto summu atskaita no atlīdzināmās summas.',
     'title' => 'Drošības nauda',
     'rental' => 'Nomas maksa',
     'invalid' => 'Pārbaudiet drošības naudas iestatījumus.',

@@ -1,5 +1,10 @@
 export default {
   lv: {
+    deductible: 'Pašrisks', unset: 'Nav noteikts',
+    deductibleInfo: 'Atbildības limits par transportlīdzekļa bojājumiem visā nomas laikā. Automātiski neiekasē.',
+    damageLimit: 'Bojājumu summai jābūt lielākai par nulli un ne lielākai par pašrisku. Jauktā prasībā tai jābūt mazākai par kopsummu.',
+    deductibleHint: 'Tukšs lauks nozīmē, ka pašrisks nav noteikts. 0 € ir noteikts limits.', deductibleInvalid: 'Ievadiet nenegatīvu summu eiro ar ne vairāk kā divām zīmēm aiz komata.',
+    damagePart: 'No kopējās prasības par transportlīdzekļa bojājumiem',
     agreed: 'Klients piekrita ieturējumam', retried: 'Atmaksa pieprasīta atkārtoti', paymentRefund: 'Maksājuma atmaksa',
     discountedRental: 'Nomas maksa pēc atlaides',
     issue: 'Kļūda', updated: 'Atjaunināts',
@@ -24,6 +29,11 @@ export default {
     late_capture: 'Novēlots maksājums nosūtīts atmaksai', notice: 'Rezervācijai #{id} pieprasīts ieturējums. Izskatiet pierādījumus un atbildiet.', open: 'Skatīt rezervāciju',
   },
   ru: {
+    deductible: 'Франшиза', unset: 'Не установлена',
+    deductibleInfo: 'Лимит ответственности за повреждение транспорта за весь срок аренды. Автоматически не списывается.',
+    damageLimit: 'Сумма за повреждение должна быть больше нуля и не превышать франшизу. В смешанной претензии она должна быть меньше общей суммы.',
+    deductibleHint: 'Оставьте поле пустым, чтобы не устанавливать франшизу. 0 € означает нулевой лимит.', deductibleInvalid: 'Укажите неотрицательную сумму в евро с точностью до двух знаков после запятой.',
+    damagePart: 'Из общей суммы за повреждение транспорта',
     agreed: 'Клиент согласился с удержанием', retried: 'Возврат запрошен повторно', paymentRefund: 'Возврат по платежу',
     discountedRental: 'Аренда со скидкой',
     issue: 'Ошибка', updated: 'Обновлено',
@@ -48,6 +58,11 @@ export default {
     late_capture: 'Поздний платёж направлен на возврат', notice: 'По резервации №{id} запрошено удержание. Ознакомьтесь с материалами и ответьте.', open: 'Открыть резервацию',
   },
   en: {
+    deductible: 'Deductible', unset: 'Not set',
+    deductibleInfo: 'Liability limit for vehicle damage over the entire rental. No automatic charge.',
+    damageLimit: 'Damage must be greater than zero and within the deductible. For mixed claims it must be less than the total.',
+    deductibleHint: 'Leave blank for no agreed deductible. €0 sets a zero limit.', deductibleInvalid: 'Enter a non-negative euro amount with up to two decimal places.',
+    damagePart: 'Vehicle damage included in total claim',
     agreed: 'Client agreed to the deduction', retried: 'Refund requested again', paymentRefund: 'Payment refund',
     discountedRental: 'Rental after discount',
     issue: 'Error', updated: 'Updated',

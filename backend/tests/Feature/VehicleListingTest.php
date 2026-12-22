@@ -67,6 +67,23 @@ class VehicleListingTest extends TestCase
         $this->get($url, ['If-None-Match' => $image->headers->get('ETag')])->assertStatus(304);
     }
 
+    public function test_optional_deductible_is_independent_of_the_deposit(): void
+    {
+        $id = $this->api($this->owner, 'POST', '/api/transport', $this->payload(['deductible' => '0']))
+            ->assertCreated()->assertJsonPath('deductible_cents', 0)->json('transportlidzeklis_id');
+        $url = "/api/transport/$id";
+        foreach ([-1, true, '12.345', [], '1e3', '1000000'] as $value) {
+            $this->api($this->owner, 'PUT', $url, ['deductible' => $value])
+                ->assertUnprocessable()->assertJsonValidationErrors('deductible');
+        }
+        $this->api($this->owner, 'PUT', $url, ['deductible' => '124.09'])->assertOk();
+        $this->api($this->owner, 'PUT', $url, ['deposit' => ['enabled' => false]])
+            ->assertOk()->assertJsonPath('deductible_cents', 12409);
+        $this->api(null, 'GET', $url)->assertJsonPath('deductible_cents', 12409);
+        $this->api($this->owner, 'PUT', $url, ['deductible' => null])
+            ->assertOk()->assertJsonPath('deductible_cents', null);
+    }
+
     public function test_deposit_settings_are_owner_only_and_validate_multipart_and_json(): void
     {
         $terms = ['enabled' => '1', 'amount' => '300.05', 'terms' => 'Return clean'];

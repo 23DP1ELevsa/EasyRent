@@ -23,6 +23,22 @@ final class NomasLigumsTest extends TestCase
         $this->getJson('/api/rezervacijas/1/ligums/lv/pdf')->assertUnauthorized();
     }
 
+    public function test_deductible_terms_are_frozen_in_every_language_and_excluded_from_total(): void
+    {
+        $this->vehicle->update(['deductible_cents' => 13545]);
+        $path = $this->book();
+        $this->vehicle->update(['deductible_cents' => 0]);
+        $price = Rezervacija::sole()->pricing_snapshot;
+        $this->assertSame('235.00', $price['total']);
+        $this->assertSame(13545, $price['deductible_cents']);
+        foreach (['lv', 'ru', 'en'] as $locale) {
+            $terms = $price['deductible_terms'][$locale];
+            $this->assertStringContainsString('135.45 EUR', $terms);
+            $this->getJson("$path/ligums/$locale")->assertOk()
+                ->assertJsonPath('document.sections.11.paragraphs.2', $terms);
+        }
+    }
+
     public function test_both_parties_receive_the_original_after_stripe_and_edits(): void
     {
         $this->stripe();

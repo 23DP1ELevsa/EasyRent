@@ -94,6 +94,8 @@ final class RentalPricing
                 'deadline' => $start->addMinutes(config('rental.no_show_minutes'))->toISOString(),
             ],
             'deposit_cents' => $deposit,
+            'deductible_cents' => $vehicle->deductible_cents,
+            'deductible_terms' => Deductible::terms($vehicle->deductible_cents),
             'deposit_terms' => $deposit ? $vehicle->deposit_terms : null,
             'total' => self::euros($total),
         ];

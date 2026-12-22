@@ -803,6 +803,7 @@ async function saveVehicle() {
         degvielas_veids: editVehicle.value.degvielas_veids,
         ...pricingPayload(editVehicle.value),
         deposit: depositPayload(editVehicle.value.deposit),
+        deductible: editVehicle.value.deposit.deductible.trim().replace(',', '.') || null,
         statuss: editVehicle.value.statuss,
         registracijas_numurs: editVehicle.value.registracijas_numurs,
       }),

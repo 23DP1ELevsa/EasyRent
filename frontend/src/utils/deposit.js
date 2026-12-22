@@ -2,6 +2,7 @@ export const depositStates = ['awaiting_payment', 'paid', 'awaiting_return', 're
 
 export function depositFields (vehicle) {
   return {
+    deductible: vehicle?.deductible_cents == null ? '' : (vehicle.deductible_cents / 100).toFixed(2),
     enabled: vehicle?.deposit_cents > 0,
     amount: vehicle?.deposit_cents ? (vehicle.deposit_cents / 100).toFixed(2) : '',
     terms: vehicle?.deposit_terms || '',
@@ -22,6 +23,9 @@ export function inputCents (input) {
 }
 
 export function depositError (form) {
+  if (form?.deductible?.trim() && inputCents(form.deductible) == null) {
+    return 'deposit.deductibleInvalid'
+  }
   if (!form?.enabled) {
     return ''
   }

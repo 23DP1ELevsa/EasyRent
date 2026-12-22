@@ -17,6 +17,10 @@ final class ClaimDocuments
         abort_unless($doc->act?->statuss === 'completed' && Signing::complete($doc), 409);
         $data = $doc->frozen()->snapshot();
         $contract = RentalAgreement::snapshot($doc->rental->agreement);
+        $agreed = $contract['facts']['pricing'];
+        abort_unless(($booking->pricing_snapshot['deductible_cents'] ?? null) === ($agreed['deductible_cents'] ?? null)
+            && ($booking->pricing_snapshot['deductible_terms'] ?? []) == ($agreed['deductible_terms'] ?? []),
+            409, __('deposit.conflict'));
 
         return [
             'inspection' => $data['inspection'], 'before' => $data['before']['inspection'],

@@ -15,6 +15,12 @@
         <p>{{ pricing.deposit_terms }}</p>
       </details>
     </template>
+    <div v-if="pricing.deductible_cents !== undefined" class="deductible">
+      <span><v-icon icon="mdi-shield-outline" size="17" /> {{ t('deposit.deductible') }}</span>
+      <b>{{ pricing.deductible_cents == null ? t('deposit.unset') : formatPrice(pricing.deductible_cents / 100) }}</b>
+    </div>
+    <p v-if="!compact && pricing.deductible_terms">{{ pricing.deductible_terms[locale] }}</p>
+    <p v-else-if="pricing.deductible_cents != null">{{ t('deposit.deductibleInfo') }}</p>
     <p v-if="!compact && pricing.no_show">
       {{ t('claims.terms', { ...pricing.no_show, deadline: actTime(pricing.no_show.deadline), fee: formatPrice(pricing.no_show.fee_cents / 100) }) }}
     </p>
@@ -24,12 +30,13 @@
   import { useLocale } from '@/stores/locale'
   import { actTime } from './handover/return'
   defineProps({ pricing: { type: Object, required: true }, compact: Boolean, total: Boolean })
-  const { t, formatPrice } = useLocale()
+  const { t, formatPrice, locale } = useLocale()
 </script>
 <style scoped>
 .deposit-summary { min-width: 0; display: grid; gap: 6px; font-size: .88rem; line-height: 1.5; color: var(--er-text); overflow-wrap: anywhere; }
 .deposit-summary > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
-.deposit-line span { display: inline-flex; gap: 6px; align-items: center; }
+.deductible { border-top: 1px solid var(--er-stroke); padding-top: 6px; }
+.deposit-line span, .deductible span { display: inline-flex; gap: 6px; align-items: center; }
 .deposit-line b, summary { color: var(--er-primary-strong); font-weight: 750; }
 summary { cursor: pointer; padding-block: 4px; }
 .compact, p { font-size: .8rem; color: var(--er-text-muted); }

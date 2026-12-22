@@ -62,6 +62,9 @@ final class TemplateV1
                 'amount' => RentalPricing::euros($terms['fee_cents']),
             ], $locale);
         }
+        if (isset($price['deductible_terms'][$locale])) {
+            $sections[12]['paragraphs'][] = $price['deductible_terms'][$locale];
+        }
         if (! $price['deposit_cents']) {
             $sections[5]['paragraphs'] = [$copy['none']];
         } elseif (filled($price['deposit_terms'])) {

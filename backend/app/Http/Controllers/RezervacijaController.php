@@ -103,7 +103,7 @@ class RezervacijaController extends Controller
                     $party->makeHidden('persona_id');
                 }
             }
-            $reservation->transportlidzeklis?->makeHidden(['adrese', 'deposit_cents', 'deposit_terms']);
+            $reservation->transportlidzeklis?->makeHidden(['adrese', 'deposit_cents', 'deposit_terms', 'deductible_cents']);
         });
 
         // The dashboard and email share the same deduplicated event. Never expose
@@ -189,7 +189,7 @@ class RezervacijaController extends Controller
         ]);
         $vehicle = $reservation->transportlidzeklis;
         $vehicle->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
-        $vehicle->unsetRelation('primaryPhoto')->makeHidden(['adrese', 'deposit_cents', 'deposit_terms']);
+        $vehicle->unsetRelation('primaryPhoto')->makeHidden(['adrese', 'deposit_cents', 'deposit_terms', 'deductible_cents']);
         $reservation->setAttribute('server_time', now()->toISOString());
         $reservation->showDepositStatus();
 
