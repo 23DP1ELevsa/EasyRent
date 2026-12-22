@@ -85,17 +85,19 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
     });
 
     Route::prefix('rezervacijas')->group(function () {
-        Route::prefix('{id}/nodosana')->whereNumber('id')->name('handover.')->group(function () {
-            Route::get('/', [NodosanasAktsController::class, 'show'])->name('show')->middleware('throttle:90,1,handover-read');
-            Route::post('/', [NodosanasAktsController::class, 'change'])->name('change')->middleware('throttle:60,1,handover-write');
-            Route::get('/foto/{photo}', [NodosanasAktsController::class, 'photo'])->name('photo')->whereNumber('photo')->middleware('throttle:180,1,handover-photo');
-            Route::get('/review', [NodosanasAktsController::class, 'review'])->name('review')->middleware('throttle:30,1,handover-review');
-            Route::get('/versions/{version}/pdf', [NodosanasAktsController::class, 'original'])->name('original')->whereNumber('version')->middleware('throttle:30,1,handover-file');
-            Route::get('/paraksti', [ParakstsController::class, 'show'])->name('signatures')->middleware('throttle:90,1,signing-read');
-            Route::post('/paraksti/sessions/{session?}', [ParakstsController::class, 'change'])
-                ->whereUuid('session')->name('sign')->middleware('throttle:30,1,signing-change');
-            Route::get('/paraksti/pdf', [ParakstsController::class, 'download'])->name('final')->middleware('throttle:30,1,signing-file');
-        });
+        foreach (['nodosana' => 'handover', 'atdosana' => 'return'] as $segment => $name) {
+            Route::prefix("{id}/$segment")->whereNumber('id')->name($name.'.')->group(function () {
+                Route::get('/', [NodosanasAktsController::class, 'show'])->name('show')->middleware('throttle:90,1,handover-read');
+                Route::post('/', [NodosanasAktsController::class, 'change'])->name('change')->middleware('throttle:60,1,handover-write');
+                Route::get('/foto/{photo}', [NodosanasAktsController::class, 'photo'])->name('photo')->whereNumber('photo')->middleware('throttle:180,1,handover-photo');
+                Route::get('/review', [NodosanasAktsController::class, 'review'])->name('review')->middleware('throttle:30,1,handover-review');
+                Route::get('/versions/{version}/pdf', [NodosanasAktsController::class, 'original'])->name('original')->whereNumber('version')->middleware('throttle:30,1,handover-file');
+                Route::get('/paraksti', [ParakstsController::class, 'show'])->name('signatures')->middleware('throttle:90,1,signing-read');
+                Route::post('/paraksti/sessions/{session?}', [ParakstsController::class, 'change'])
+                    ->whereUuid('session')->name('sign')->middleware('throttle:30,1,signing-change');
+                Route::get('/paraksti/pdf', [ParakstsController::class, 'download'])->name('final')->middleware('throttle:30,1,signing-file');
+            });
+        }
         Route::get('/{id}/ligums/paraksti', [ParakstsController::class, 'show'])
             ->whereNumber('id')->middleware('throttle:90,1,signing-read');
         Route::post('/{id}/ligums/paraksti/sessions/{session?}', [ParakstsController::class, 'change'])

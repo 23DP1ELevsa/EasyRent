@@ -117,7 +117,7 @@ class AccountDeletionController extends Controller
     private function eligibility(Persona $persona): array
     {
         $reservations = $this->reservations($persona);
-        $count = (clone $reservations)->where('beigu_laiks', '>', now())
+        $count = (clone $reservations)->outstanding()
             ->blocking()->count();
         $pendingPayments = $reservations->where(fn ($q) => $q
             ->whereHas('maksajumi', fn ($query) => $query->where(fn ($p) => $p

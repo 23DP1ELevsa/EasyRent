@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Contracts\RentalAgreement;
-use App\Signing\HandoverDocument;
+use App\Signing\InspectionDocument;
 use App\Signing\RentalDocument;
 use App\Signing\SignableDocument;
 use App\Signing\Signing;
@@ -17,8 +17,8 @@ final class ParakstsController extends Controller
 {
     private function readable(Request $request, int $id): SignableDocument
     {
-        if ($request->routeIs('handover.*')) {
-            $document = HandoverDocument::load($id);
+        if ($request->routeIs('handover.*', 'return.*')) {
+            $document = InspectionDocument::forRequest($request)::load($id);
             abort_unless($document->role($request->user()) && $document->rental->booking->apmaksas_statuss === 'apmaksata', 404);
             $document->version();
 
@@ -55,7 +55,7 @@ final class ParakstsController extends Controller
         abort_if(array_diff_key($request->all(), $rules), 422);
         $input = $request->validate($rules);
         try {
-            $type = $request->routeIs('handover.*') ? HandoverDocument::class : RentalDocument::class;
+            $type = $request->routeIs('handover.*', 'return.*') ? InspectionDocument::forRequest($request) : RentalDocument::class;
             [$document, $event] = Signing::change($type, $id, $request->user(), $input, $session);
         } catch (DecryptException) {
             abort(409);
@@ -78,7 +78,7 @@ final class ParakstsController extends Controller
 
         return response($bytes, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="'.($document instanceof HandoverDocument ? $document->act : $document->agreement)->numurs.'-lv-demo.pdf"',
+            'Content-Disposition' => 'attachment; filename="'.($document instanceof InspectionDocument ? $document->act : $document->agreement)->numurs.'-lv-demo.pdf"',
             'X-Content-Type-Options' => 'nosniff',
             'X-Content-SHA256' => $digest,
             'Cache-Control' => 'private, no-store',

@@ -108,7 +108,7 @@
   import { formatDateTime } from '@/utils/calendar'
   import { depositActions, inputCents } from '@/utils/deposit'
 
-  const props = defineProps({ record: { type: Object, required: true }, role: { type: String, required: true } })
+  const props = defineProps({ record: { type: Object, required: true }, role: { type: String, required: true }, returnRequired: Boolean })
   const emit = defineEmits(['changed'])
   const { t, formatPrice } = useLocale()
   const copy = computed(() => t('deposit'))
@@ -118,7 +118,7 @@
     if (props.record.statuss === 'refund_failed') return 'error'
     return ['disputed', 'requested', 'retained'].includes(props.record.statuss) ? 'warning' : 'primary'
   })
-  const actions = computed(() => depositActions(props.record, props.role))
+  const actions = computed(() => depositActions(props.record, props.role, props.returnRequired))
   const event = name => computed(() => props.record.history?.find(item => item.event === name))
   const requestInfo = event('requested')
   const dispute = event('disputed')

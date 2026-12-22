@@ -30,7 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['turnstile_token']);
         $exceptions->render(function (\Illuminate\Contracts\Encryption\DecryptException $exception, Request $request) {
-            if ($request->is('api/rezervacijas/*/nodosana', 'api/rezervacijas/*/nodosana/*')) {
+            if ($request->routeIs('handover.*', 'return.*') || $request->is('api/rezervacijas/*/deposit/*', 'api/admin/deposits/*')) {
                 return response()->json(['code' => 'integrity'], 409)->header('Cache-Control', 'no-store');
             }
         });

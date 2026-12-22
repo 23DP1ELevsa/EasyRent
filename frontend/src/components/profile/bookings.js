@@ -6,6 +6,23 @@ export function prepareBookings (items, received = performance.now()) {
     : item)
 }
 
+export function rentalState (item, now) {
+  if (item.return_signed_at) {
+    return 'completed'
+  }
+  if (item.returned_at) {
+    return 'received'
+  }
+  const ended = Date.parse(item.beigu_laiks) <= now
+  if (item.faktiskais_sakums) {
+    return ended ? 'overdue' : 'inUse'
+  }
+  if (ended && item.return_required) {
+    return 'uncollected'
+  }
+  return null
+}
+
 export function groupBookings (bookings, now, clock) {
   const active = []
   const pending = []
@@ -19,11 +36,14 @@ export function groupBookings (bookings, now, clock) {
           testCents += Math.round(Number(payment.summa) * 100)
         }
       }
-      if (Date.parse(item.beigu_laiks) > now) {
+      const state = rentalState(item, now)
+      if (['inUse', 'received', 'overdue'].includes(state) || (!state && Date.parse(item.beigu_laiks) > now)) {
         active.push(item)
         continue
       }
-      completed++
+      if (state !== 'uncollected') {
+        completed++
+      }
     } else if (item.reservation_status === 'pending_payment' && item.deadline > clock) {
       pending.push(item)
       continue
@@ -32,6 +52,6 @@ export function groupBookings (bookings, now, clock) {
   }
   active.sort((a, b) => Date.parse(a.sakuma_laiks) - Date.parse(b.sakuma_laiks))
   pending.sort((a, b) => a.deadline - b.deadline)
-  const upcoming = active.filter(item => Date.parse(item.sakuma_laiks) >= now)
+  const upcoming = active.filter(item => !item.faktiskais_sakums && Date.parse(item.sakuma_laiks) >= now)
   return { active, pending, history, upcoming, completed, testVolume: testCents / 100 }
 }

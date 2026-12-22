@@ -16,7 +16,7 @@ final class VehicleSchedule
         $bookings = RentalAvailability::overlapping($vehicle->rezervacijas(), $from, $until);
         if ($owner) {
             $bookings->select(['rezervacija_id', 'klients_id', 'sakuma_laiks', 'beigu_laiks', 'apmaksas_statuss',
-                'expires_at', 'expired_at', 'cancelled_at', 'pricing_snapshot', 'kopa_summa'])->with([
+                'expires_at', 'expired_at', 'cancelled_at', 'return_required', 'return_signed_at', 'pricing_snapshot', 'kopa_summa'])->with([
                 'klients:klients_id,persona_id',
                 'klients.persona:persona_id,vards,uzvards',
                 'maksajumi:rezervacija_id,statuss,stripe_status,is_test,rekins',
@@ -29,10 +29,16 @@ final class VehicleSchedule
         }
 
         $events = [];
-        $bookings->addSelect('faktiskais_sakums');
-        foreach ($bookings->get() as $booking) {
+        $rows = $bookings->addSelect(['faktiskais_sakums', 'returned_at'])->get();
+        $overdue = $owner && $rows->contains(fn ($row) => $row->faktiskais_sakums && ! $row->returned_at && $row->beigu_laiks <= now());
+        foreach ($rows as $booking) {
             $start = $booking->faktiskais_sakums?->min($booking->sakuma_laiks) ?? $booking->sakuma_laiks;
-            $interval = $this->interval($start, $booking->beigu_laiks);
+            $end = $booking->faktiskais_sakums ? ($booking->returned_at ?? $until) : $booking->beigu_laiks;
+            $interval = $this->interval($start, $end);
+            if ($owner && $overdue && ! $booking->faktiskais_sakums && $booking->beigu_laiks > now()
+                && $booking->reservation_status === 'confirmed') {
+                $interval['conflict'] = true;
+            }
             if ($timeline && $booking->apmaksas_statuss === 'neapmaksata' && $booking->expires_at) {
                 $interval['temporary'] = true;
             }
@@ -126,7 +132,18 @@ final class VehicleSchedule
         $payment = $payments->firstWhere('statuss', 'apstiprinats');
         return [
             'id' => $booking->getKey(),
-            'status' => $booking->beigu_laiks <= now() ? 'completed' : 'confirmed',
+            'status' => match (true) {
+                (bool) $booking->return_signed_at => 'completed',
+                (bool) $booking->returned_at => 'received',
+                $booking->faktiskais_sakums && $booking->beigu_laiks <= now() => 'overdue',
+                (bool) $booking->faktiskais_sakums => 'inUse',
+                $booking->beigu_laiks <= now() => $booking->return_required ? 'uncollected' : 'completed',
+                default => 'confirmed',
+            },
+            'plannedStart' => $booking->sakuma_laiks->getTimestampMs(),
+            'plannedEnd' => $booking->beigu_laiks->getTimestampMs(),
+            'actualStart' => $booking->faktiskais_sakums?->getTimestampMs(),
+            'actualEnd' => $booking->returned_at?->getTimestampMs(),
             'client' => trim($client?->vards.' '.$client?->uzvards),
             'total' => $booking->kopa_summa,
             'pricing' => $booking->pricing_snapshot ? Arr::only($booking->pricing_snapshot,

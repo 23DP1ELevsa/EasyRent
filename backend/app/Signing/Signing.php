@@ -118,7 +118,7 @@ final class Signing
             'kods' => $provider->begin($user->getKey(), $id),
             'solis' => $input['method'] === 'eid' ? 'insert' : 'ready',
             'piekrita' => now(), 'statuss' => 'pending',
-            'expires_at' => now()->addMinutes(2)->min($document->deadline()),
+            'expires_at' => $document->deadline()?->min(now()->addMinutes(2)) ?? now()->addMinutes(2),
         ]);
     }
 
@@ -174,7 +174,7 @@ final class Signing
             && $row->sha256 === $binding['sha256'] && $row->is_demo;
     }
 
-    public static function signatures(SignableDocument $document, array $binding, bool $lock = false): array
+    public static function signatures(SignableDocument $document, array $binding, bool $lock = false, bool $isoTime = false): array
     {
         $signed = Signature::where($document->version())->where('is_demo', true)
             ->when($lock, fn ($q) => $q->lockForUpdate())->get();
@@ -183,6 +183,9 @@ final class Signing
             abort_unless(self::matches($signature, $binding) && $signature->statuss === 'signed'
                 && ($document->parties()[$signature->loma] ?? null) === (int) $signature->persona_id, 409);
             $result[$signature->loma] = $signature->details();
+            if ($isoTime) {
+                $result[$signature->loma]['signed_at'] = $signature->parakstits->toISOString();
+            }
         }
         ksort($result);
 

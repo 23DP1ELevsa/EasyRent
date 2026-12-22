@@ -133,7 +133,13 @@ class TransportController extends Controller
     private function exposePublicVehicle(Transportlidzeklis $transport): void
     {
         // The catalogue needs time windows only, without reservation IDs or payment state.
-        $transport->rezervacijas->each->setVisible(['sakuma_laiks', 'beigu_laiks']);
+        $transport->rezervacijas->each(function (Rezervacija $period) {
+            if ($period->faktiskais_sakums) {
+                $period->sakuma_laiks = $period->faktiskais_sakums->min($period->sakuma_laiks);
+                $period->beigu_laiks = $period->returned_at; // null denotes open possession
+            }
+            $period->setVisible(['sakuma_laiks', 'beigu_laiks']);
+        });
         $photo = $transport->primaryPhoto;
         $transport->setAttribute('primary_photo_url', $transport->statuss === 'neaktivs' ? null : $photo?->publicUrl());
         $transport->unsetRelation('primaryPhoto');
@@ -310,7 +316,7 @@ class TransportController extends Controller
         }
 
         $hasActiveReservations = Rezervacija::where('transportlidzeklis_id', $transport->transportlidzeklis_id)
-            ->blocking()->where('beigu_laiks', '>', now())
+            ->blocking()->outstanding()
             ->exists();
 
         if ($hasActiveReservations) {
@@ -339,8 +345,9 @@ class TransportController extends Controller
 
     private function availability(): \Closure
     {
-        return fn ($query) => $query->blocking()->where('beigu_laiks', '>', now())
-            ->select('rezervacija_id', 'transportlidzeklis_id', 'sakuma_laiks', 'beigu_laiks', 'apmaksas_statuss', 'expires_at');
+        return fn ($query) => $query->blocking()->occupiedAfter(now())
+            ->select('rezervacija_id', 'transportlidzeklis_id', 'sakuma_laiks', 'beigu_laiks', 'apmaksas_statuss', 'expires_at',
+                'faktiskais_sakums', 'returned_at');
     }
 
     private function buildProviderAddress(PakalpojumuSniedzejs $provider): string

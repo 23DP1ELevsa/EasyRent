@@ -6,18 +6,20 @@ use App\Contracts\RentalAgreement;
 use App\Handover\HandoverPdf;
 use App\Handover\Inspection;
 use App\Handover\Photos;
+use App\Handover\ReturnInspection;
 use App\Handover\Workflow;
 use App\Models\ParakstisanasSesija;
-use App\Signing\HandoverDocument;
+use App\Signing\InspectionDocument;
+use App\Signing\ReturnDocument;
 use App\Signing\Signing;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 final class NodosanasAktsController extends Controller
 {
-    private function readable(Request $request, int $id): HandoverDocument
+    private function readable(Request $request, int $id): InspectionDocument
     {
-        $doc = HandoverDocument::load($id);
+        $doc = InspectionDocument::forRequest($request)::load($id);
         abort_unless($doc->role($request->user()) && $doc->rental->booking->apmaksas_statuss === 'apmaksata', 404);
 
         return $doc;
@@ -35,19 +37,36 @@ final class NodosanasAktsController extends Controller
             $facts = $contract['facts'];
             $status = $act?->statuss ?? 'waiting';
             $privateDraft = $status === 'draft' && $role === 'nomnieks';
+            $return = $doc instanceof ReturnDocument;
+            $time = fn ($value) => $return ? $value?->toISOString() : HandoverPdf::time($value);
             $state = [
                 'role' => $role, 'status' => $status, 'available' => $doc->available(),
-                'early' => $doc->early(), 'opens' => HandoverPdf::time($doc->opens()),
-                'planned' => HandoverPdf::time($booking->sakuma_laiks), 'end' => HandoverPdf::time($booking->beigu_laiks),
-                'actual' => HandoverPdf::time($booking->faktiskais_sakums),
+                'early' => ! $return && $doc->early(), 'opens' => $return ? null : $time($doc->opens()),
+                'planned' => $time($booking->sakuma_laiks), 'end' => $time($booking->beigu_laiks),
+                'actual' => $time($return ? $booking->returned_at : $booking->faktiskais_sakums),
                 'booking' => $id, 'number' => $act?->numurs, 'contract' => $rental->agreement->numurs,
                 'version' => $act?->versija ?? 1, 'revision' => $act?->redakcija ?? 0,
             ];
+            if ($return) {
+                if (! $booking->faktiskais_sakums) {
+                    return $state;
+                }
+                $source = $doc->baseline();
+                $state += [
+                    'returning' => true, 'started' => $time($booking->faktiskais_sakums),
+                    'signedAt' => $time($booking->return_signed_at),
+                    'overdue' => ! $booking->returned_at && $booking->beigu_laiks <= now(),
+                ];
+            }
             if ($privateDraft || (! $act && (! $state['available'] || $role === 'nomnieks'))) {
                 return $state;
             }
             $inspection = $act?->apskate;
-            $schema = Inspection::schema($facts['vehicle']);
+            $schema = $source['schema'] ?? Inspection::schema($facts['vehicle']);
+            if ($return) {
+                $state += ['before' => $source['inspection'], 'handover' => $source['number'],
+                    'clauses' => ReturnInspection::clauses($contract)];
+            }
             if (in_array($status, ['signing', 'completed'], true)) {
                 $snapshot = $doc->frozen()->snapshot();
                 abort_unless($snapshot['inspection'] === $inspection, 409);
@@ -55,17 +74,17 @@ final class NodosanasAktsController extends Controller
             }
             $history = $act?->vesture()->latest('darbiba_id')->limit(100)->get()->map(fn ($event) => [
                 'event' => $event->notikums, 'role' => $event->loma,
-                'time' => HandoverPdf::time($event->laiks), 'version' => $event->versija,
+                'time' => $time($event->laiks), 'version' => $event->versija,
                 'reason' => $event->izmainas['reason'] ?? null,
             ]);
             $versions = $act?->versijas()->orderByDesc('versija')->get(['versija', 'pdf_sha256']);
             $previous = [];
             if ($act && $act->versija > 1) {
-                $previous = ParakstisanasSesija::where('dokumenta_tips', HandoverDocument::TYPE)
+                $previous = ParakstisanasSesija::where('dokumenta_tips', $doc::TYPE)
                     ->where('dokuments_id', $id)->where('is_demo', true)->where('versija', '!=', (string) $act->versija)
                     ->latest('meginajums_id')->get()->map(fn ($attempt) => [
                         'version' => $attempt->versija, 'role' => $attempt->loma,
-                        'status' => $attempt->statuss, 'time' => HandoverPdf::time($attempt->pabeigts),
+                        'status' => $attempt->statuss, 'time' => $time($attempt->pabeigts),
                     ])->groupBy('version');
             }
 

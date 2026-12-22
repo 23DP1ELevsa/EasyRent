@@ -22,7 +22,7 @@ interface SignableDocument
 
     public function eligible(): bool;
 
-    public function deadline(): CarbonInterface;
+    public function deadline(): ?CarbonInterface;
 
     public function finalPdf(array $signatures, string $sourceHash): string;
 }

@@ -68,6 +68,7 @@ declare module 'vue' {
     ReportButton: typeof import('./src/components/ReportButton.vue')['default']
     ReservationCard: typeof import('./src/components/profile/ReservationCard.vue')['default']
     ReservationDocuments: typeof import('./src/components/ReservationDocuments.vue')['default']
+    ReturnComparison: typeof import('./src/components/handover/ReturnComparison.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SigningDialog: typeof import('./src/components/SigningDialog.vue')['default']

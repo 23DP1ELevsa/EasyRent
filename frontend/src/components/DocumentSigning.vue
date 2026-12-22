@@ -29,7 +29,7 @@
           <div v-if="state.signatures[role]">
             <v-icon color="success" icon="mdi-check-circle" size="16" />
             {{ state.signatures[role].name }}
-            <div>{{ state.signatures[role].signed_at }} · {{ methods[state.signatures[role].method] }}</div>
+            <div>{{ actTime(state.signatures[role].signed_at) }} · {{ methods[state.signatures[role].method] }}</div>
           </div>
           <span v-else>{{ t('signing.' + state.parties[role]) }}</span>
         </div>
@@ -67,7 +67,7 @@
         <p v-if="state.history.length === 0">{{ t('signing.empty') }}</p>
         <ol v-else>
           <li v-for="(record, i) in state.history" :key="i">
-            <span>{{ record.time }} · {{ t('signing.' + record.role) }} · {{ methods[record.method] }}</span>
+            <span>{{ actTime(record.time) }} · {{ t('signing.' + record.role) }} · {{ methods[record.method] }}</span>
             <b>{{ t('signing.' + record.status) }}</b>
           </li>
         </ol>
@@ -95,6 +95,7 @@
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { paymentDeadline } from '@/utils/paymentTime'
+  import { actTime } from './handover/return'
   import SigningDialog from './SigningDialog.vue'
 
   const props = defineProps({

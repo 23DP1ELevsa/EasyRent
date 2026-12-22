@@ -28,10 +28,10 @@ export function depositError (form) {
   return inputCents(form.amount) > 0 ? '' : 'deposit.invalid'
 }
 
-export function depositActions (record, role) {
+export function depositActions (record, role, returnRequired = false) {
   const state = record.statuss
   if (role === 'provider' && state === 'paid') {
-    return ['complete']
+    return returnRequired ? [] : ['complete']
   }
   if (role === 'provider' && state === 'awaiting_return') {
     return ['refund', 'request']

@@ -28,8 +28,11 @@
         </template>
         <template v-else>
           <strong v-if="event.client">{{ event.client }}</strong>
-          <p>{{ t('payment.pickup') }} · {{ format(event.start) }}</p>
-          <p>{{ t('payment.return') }} · {{ format(event.end) }}</p>
+          <v-alert v-if="event.conflict" type="warning" variant="tonal">{{ t('calendar.returnConflict') }}</v-alert>
+          <p>{{ t('payment.pickup') }} · {{ format(event.plannedStart ?? event.start) }}</p>
+          <p>{{ t('payment.return') }} · {{ format(event.plannedEnd ?? event.end) }}</p>
+          <p v-if="event.actualStart">{{ t('calendar.actualStart') }} · {{ format(event.actualStart) }}</p>
+          <p v-if="event.actualEnd">{{ t('calendar.actualEnd') }} · {{ format(event.actualEnd) }}</p>
           <p>{{ t('rental.duration') }} · {{ Math.floor(minutes / 60) }} {{ t('rental.h') }} {{ minutes % 60 }} {{ t('rental.min') }}</p>
           <template v-if="event.total">
             <BookingPrice v-if="event.pricing" class="my-4" :paid-until="format(event.pricing.paid_until)" :pricing="event.pricing" />
@@ -78,7 +81,7 @@
   const title = computed(() => t('calendar.' + (block && !props.event.id ? 'block' : props.event.status)))
   const fields = ref([localFields(props.event.start), localFields(props.event.end)])
   const reason = ref(props.event.reason || '')
-  const minutes = Math.floor((props.event.end - props.event.start) / 60_000)
+  const minutes = Math.floor(((props.event.plannedEnd ?? props.event.end) - (props.event.plannedStart ?? props.event.start)) / 60_000)
   const saving = ref(false)
   const removing = ref(false)
   const error = ref('')

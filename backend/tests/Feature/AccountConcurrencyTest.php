@@ -425,26 +425,41 @@ class AccountConcurrencyTest extends TestCase
         $this->getJson("$base/paraksti")->assertJsonPath('status', 'completed');
         $this->getJson("$base/paraksti/pdf")->assertOk();
 
-        $this->assertConcurrentHandover($id, $tokens);
+        $this->assertConcurrentInspection($id, $tokens);
+        $this->assertConcurrentInspection($id, $tokens, true);
     }
 
-    private function assertConcurrentHandover(int $id, array $tokens): void
+    private function assertConcurrentInspection(int $id, array $tokens, bool $return = false): void
     {
-        $base = "/api/rezervacijas/$id/nodosana";
+        $base = "/api/rezervacijas/$id/".($return ? 'atdosana' : 'nodosana');
+        $prefix = $return ? 'atdosanas' : 'nodosanas';
         $submit = ['action' => 'submit', 'revision' => 0, 'early' => true, 'fields' => [
             'location' => 'Rīga', 'body' => 'OK', 'interior' => 'OK', 'wheels' => 'OK', 'cleanliness' => 'OK',
             'damage' => 'Nav', 'faults' => 'Nav', 'keys' => 1, 'documents' => 'yes', 'firstAid' => 'yes',
             'extinguisher' => 'yes', 'triangle' => 'yes',
         ]];
+        if ($return) {
+            $receive = ['action' => 'receive', 'revision' => 0];
+            $this->assertConcurrentRequest(['method' => 'POST', 'path' => $base, 'token' => $tokens[1], 'body' => $receive],
+                function (Process $worker) use ($id, $base, $receive, $tokens) {
+                    Persona::lockForUpdate()->findOrFail(\App\Models\NomasLigums::findOrFail($id)->iznomatajs_id);
+                    $this->startBlockedRequest($worker);
+                    $this->withToken($tokens[1])->postJson($base, $receive)->assertOk();
+                }, 409);
+            $this->assertSame(1, DB::table('atdosanas_darbiba')->where('notikums', 'receive')->count());
+            unset($submit['early']);
+            $submit['revision']++;
+        }
         $request = ['method' => 'POST', 'path' => $base, 'token' => $tokens[1], 'body' => $submit];
         $this->assertConcurrentRequest($request, function (Process $worker) use ($id, $base, $submit, $tokens) {
             Persona::lockForUpdate()->findOrFail(\App\Models\NomasLigums::findOrFail($id)->iznomatajs_id);
             $this->startBlockedRequest($worker);
             $this->withToken($tokens[1])->postJson($base, $submit)->assertOk();
         }, 409);
-        $this->assertDatabaseCount('nodosanas_akts', 1);
+        $this->assertDatabaseCount($prefix.'_akts', 1);
         Auth::forgetGuards();
-        $this->withToken($tokens[0])->postJson($base, ['action' => 'approve', 'early' => true, 'fields' => [], 'revision' => 1])->assertOk();
+        $approve = ['action' => 'approve', 'fields' => [], 'revision' => $submit['revision'] + 1];
+        $this->withToken($tokens[0])->postJson($base, $approve + ($return ? [] : ['early' => true]))->assertOk();
         $paths = [];
         foreach ($tokens as $token) {
             Auth::forgetGuards();
@@ -460,8 +475,8 @@ class AccountConcurrencyTest extends TestCase
             $this->startBlockedRequest($worker);
             $this->withToken($tokens[0])->postJson($paths[0], ['action' => 'confirm'])->assertOk();
         }, 200);
-        $this->assertDatabaseCount('parakstits_dokuments', 2);
-        $this->assertDatabaseCount('nodosanas_versija', 1);
+        $this->assertDatabaseCount('parakstits_dokuments', $return ? 3 : 2);
+        $this->assertDatabaseCount($prefix.'_versija', 1);
         $this->getJson($base)->assertJsonPath('status', 'completed');
         $this->getJson("$base/paraksti/pdf")->assertOk();
     }

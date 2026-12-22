@@ -131,5 +131,5 @@ export function isVehicleAvailable (vehicle) {
     return false
   }
   return !vehicle.rezervacijas?.some(item => (!item.apmaksas_statuss || item.apmaksas_statuss === 'apmaksata' || new Date(item.expires_at) > now)
-    && new Date(item.sakuma_laiks) <= now && now < new Date(item.beigu_laiks))
+    && new Date(item.sakuma_laiks) <= now && (item.beigu_laiks === null || now < new Date(item.beigu_laiks)))
 }

@@ -23,7 +23,8 @@ final class RentalAvailability
 
         return $periods->where(fn ($q) => $q->where('sakuma_laiks', '<', $until)
             ->when($booking, fn ($q) => $q->orWhere('faktiskais_sakums', '<', $until)))
-            ->where('beigu_laiks', '>', $start->toImmutable()->utc());
+            ->when($booking, fn ($q) => $q->occupiedAfter($start->toImmutable()->utc()),
+                fn ($q) => $q->where('beigu_laiks', '>', $start->toImmutable()->utc()));
     }
 
     public static function check(Transportlidzeklis $vehicle, CarbonInterface $start, CarbonInterface $end, ?Rezervacija $existing = null): void
@@ -60,10 +61,12 @@ final class RentalAvailability
             return;
         }
         $overlap = function ($query) use ($dates) {
+            $booking = $query->getModel() instanceof Rezervacija;
             foreach ($dates as $date) {
                 $day = CarbonImmutable::parse($date, RentalPricing::ZONE);
                 $query->orWhere(fn ($q) => $q->where('sakuma_laiks', '<', $day->addDay()->utc())
-                    ->where('beigu_laiks', '>', $day->utc()));
+                    ->when($booking, fn ($q) => $q->occupiedAfter($day->utc()),
+                        fn ($q) => $q->where('beigu_laiks', '>', $day->utc())));
             }
         };
         abort_if($vehicle->blocks()->where($overlap)->lockForUpdate()->first(['id'])

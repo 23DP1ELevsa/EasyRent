@@ -88,6 +88,8 @@ class RentalBookingTest extends TestCase
         $this->vehicle->update(['deposit_cents' => 30000, 'deposit_terms' => 'Return clean']);
         $path = $this->hold();
         $this->postJson("$path/payment-intent")->assertOk()->assertJsonPath('status', 'succeeded');
+        // Legacy bookings created before return acts still use the original deposit flow.
+        Rezervacija::whereKey(basename($path))->update(['return_required' => false]);
         $this->getJson($path)->assertJsonPath('deposit.statuss', 'paid');
         Sanctum::actingAs($this->owner);
         if ($complete) {
@@ -423,7 +425,7 @@ class RentalBookingTest extends TestCase
             ->assertJsonMissingPath('events.0.maksajumi');
         $this->postJson($this->path.'/blocks', $this->span('2026-12-16 11:00', '2026-12-16 14:00'))->assertConflict();
         $this->travel(20)->days();
-        $this->getJson($this->path.'/calendar'.$range)->assertJsonPath('events.0.status', 'completed');
+        $this->getJson($this->path.'/calendar'.$range)->assertJsonPath('events.0.status', 'uncollected');
     }
 
     public function test_timed_blocks_legacy_dates_ownership_and_month_boundary(): void

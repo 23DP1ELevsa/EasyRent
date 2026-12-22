@@ -29,11 +29,15 @@ class Rezervacija extends Model
         'transporta_snapshot',
         'pricing_snapshot',
         'expires_at',
+        'return_required',
     ];
 
     protected $casts = [
         'sakuma_laiks' => 'datetime',
         'faktiskais_sakums' => 'immutable_datetime',
+        'returned_at' => 'immutable_datetime',
+        'return_signed_at' => 'immutable_datetime',
+        'return_required' => 'boolean',
         'beigu_laiks' => 'datetime',
         'rezervacijas_datums' => 'date',
         'izveides_datums' => 'datetime',
@@ -56,6 +60,25 @@ class Rezervacija extends Model
             $this->expired_at !== null || ($this->expires_at ?? $this->sakuma_laiks) <= now() => 'expired',
             default => 'pending_payment',
         };
+    }
+
+    public function requiresReturn(): bool
+    {
+        return $this->return_required || $this->faktiskais_sakums !== null;
+    }
+
+    /** Physical possession is open-ended until receipt. Never rewrite the paid period. */
+    public function scopeOccupiedAfter(Builder $query, \Carbon\CarbonInterface $start): void
+    {
+        $query->where(fn ($q) => $q->where('returned_at', '>', $start)
+            ->orWhere(fn ($q) => $q->whereNull('returned_at')
+                ->where(fn ($q) => $q->whereNotNull('faktiskais_sakums')->orWhere('beigu_laiks', '>', $start))));
+    }
+
+    public function scopeOutstanding(Builder $query): void
+    {
+        $query->where(fn ($q) => $q->where('beigu_laiks', '>', now())
+            ->orWhere(fn ($q) => $q->whereNotNull('faktiskais_sakums')->whereNull('return_signed_at')));
     }
 
     public function scopeUnsettled(Builder $query): void

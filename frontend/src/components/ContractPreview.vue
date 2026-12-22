@@ -18,6 +18,14 @@
           <dd>{{ value }}</dd>
         </div>
       </dl>
+      <table v-if="section.comparison" class="comparison-table">
+        <thead><tr><th>Pozīcija</th><th>Pirms nomas</th><th>Atdodot</th></tr></thead>
+        <tbody>
+          <tr v-for="[name, before, after] in section.comparison" :key="name + before + after">
+            <th scope="row">{{ name }}</th><td>{{ before }}</td><td>{{ after }}</td>
+          </tr>
+        </tbody>
+      </table>
       <table v-if="section.rows">
         <tbody>
           <tr v-for="[label, value] in section.rows" :key="label">
@@ -55,5 +63,7 @@ dd { font-weight: 700; }
 table { width: 100%; font-size: .88rem; border-collapse: collapse; }
 td, th { text-align: left; padding: .5rem; border-bottom: 1px solid var(--er-stroke); font-weight: 500; }
 td { text-align: right; white-space: nowrap; }
+.comparison-table { table-layout:fixed; }
+.comparison-table td, .comparison-table th { text-align:left; white-space:pre-line; padding:.4rem .25rem; vertical-align:top; }
 tr:last-child > * { background: var(--er-primary-soft); font-weight: 800; }
 </style>

@@ -18,7 +18,7 @@ final class SigningState
         $attempts = Attempt::where($document->version())->where('is_demo', true)
             ->latest('meginajums_id')->get();
         $binding = $attempts->isEmpty() ? null : $document->binding();
-        $signed = $binding ? Signing::signatures($document, $binding) : [];
+        $signed = $binding ? Signing::signatures($document, $binding, isoTime: $document instanceof ReturnDocument) : [];
         $parties = [];
         $session = null;
         $history = [];
@@ -28,7 +28,8 @@ final class SigningState
             $time = $expired ? $attempt->expires_at : ($attempt->pabeigts ?? $attempt->piekrita);
             $history[] = [
                 'role' => $attempt->loma, 'method' => $attempt->metode, 'status' => $status,
-                'time' => $time->setTimezone(RentalPricing::ZONE)->format('d/m/y H:i'),
+                'time' => $document instanceof ReturnDocument ? $time->toISOString()
+                    : $time->setTimezone(RentalPricing::ZONE)->format('d/m/y H:i'),
             ];
             $parties[$attempt->loma] ??= $status;
             if ($available && $attempt->loma === $role && $status === 'pending'

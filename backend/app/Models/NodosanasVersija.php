@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-final class NodosanasVersija extends Model
+class NodosanasVersija extends Model
 {
     protected $table = 'nodosanas_versija';
 

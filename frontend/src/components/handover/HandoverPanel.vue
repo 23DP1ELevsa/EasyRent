@@ -5,7 +5,8 @@
       <p v-if="error" role="alert">{{ h[error] }}</p>
       <template v-else-if="state">
         <p v-if="state.available || state.number">{{ h[state.status] }}</p>
-        <strong v-if="state.actual">{{ h.started }} · {{ state.actual }}</strong>
+        <strong v-if="state.actual">{{ returning ? h.received : h.started }} · {{ actTime(state.actual) }}</strong>
+        <p v-else-if="returning && state.overdue" class="text-error">{{ t('calendar.overdue') }}</p>
         <p v-else-if="!state.available">{{ state.early ? h.opens.replace('{time}', state.opens) : h.unavailable }}</p>
       </template>
     </div>
@@ -39,14 +40,16 @@
 </template>
 
 <script setup>
-  import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { message, read } from './api'
   import HandoverDialog from './HandoverDialog.vue'
   import { useHandoverLocale } from './locale'
+  import { actTime } from './return'
 
-  const props = defineProps({ booking: { type: Object, required: true } })
-  const { h } = useHandoverLocale()
-  const base = '/api/rezervacijas/' + props.booking.rezervacija_id + '/nodosana'
+  const props = defineProps({ booking: { type: Object, required: true }, returning: Boolean })
+  const emit = defineEmits(['handed', 'sync'])
+  const { h, t } = useHandoverLocale(props.returning)
+  const base = '/api/rezervacijas/' + props.booking.rezervacija_id + (props.returning ? '/atdosana' : '/nodosana')
   const state = ref(null)
   const open = ref(false)
   const panel = ref(null)
@@ -58,6 +61,14 @@
     if (!state.value?.available || state.value.role === 'nomnieks') return 'open'
     if (state.value.status === 'waiting') return 'start'
     return ['draft', 'corrections'].includes(state.value.status) ? 'resume' : 'open'
+  })
+  watch([state, open], ([value, active]) => {
+    if (!value) return
+    if (!props.returning && value.status === 'completed') emit('handed')
+    if (active) return
+    if (props.returning
+      ? (Boolean(value.actual) !== Boolean(props.booking.returned_at) || Boolean(value.signedAt) !== Boolean(props.booking.return_signed_at))
+      : (value.actual && !props.booking.faktiskais_sakums)) emit('sync')
   })
   let timer
 
@@ -84,7 +95,7 @@
   onMounted(() => {
     reload()
     timer = setInterval(() => {
-      if (document.hidden || state.value?.actual || open.value) return
+      if (document.hidden || state.value?.status === 'completed' || open.value) return
       const box = panel.value.getBoundingClientRect()
       if (box.height && box.bottom > 0 && box.top < innerHeight) reload()
     }, 30_000)

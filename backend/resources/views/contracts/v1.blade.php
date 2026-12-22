@@ -70,6 +70,16 @@
                 @endforeach
             </table>
         @endisset
+        @isset($section['comparison'])
+            <table class="fields">
+                <thead><tr><td class="role">Pozīcija</td><td class="role">Pirms nomas</td><td class="role">Atdodot</td></tr></thead>
+                @foreach($section['comparison'] as [$label, $start, $end])
+                    <tr style="border-top: .5pt solid #cad7e1">
+                        <td class="key">{{ $label }}</td><td style="padding-right: 6pt">{{ $start }}</td><td>{{ $end }}</td>
+                    </tr>
+                @endforeach
+            </table>
+        @endisset
         @isset($section['rows'])
             <table class="money">
                 @foreach($section['rows'] as [$label, $value])

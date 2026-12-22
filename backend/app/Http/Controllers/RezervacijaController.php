@@ -106,6 +106,18 @@ class RezervacijaController extends Controller
             $reservation->transportlidzeklis?->makeHidden(['adrese', 'deposit_cents', 'deposit_terms']);
         });
 
+        // Warn both parties without disclosing the other rental or changing its status.
+        $upcoming = $reservations->filter(fn ($row) => $row->reservation_status === 'confirmed'
+            && ! $row->faktiskais_sakums && $row->beigu_laiks->isFuture());
+        if ($upcoming->isNotEmpty()) {
+            $delayed = Rezervacija::whereIn('transportlidzeklis_id', $upcoming->pluck('transportlidzeklis_id')->unique())
+                ->whereNotNull('faktiskais_sakums')->whereNull('returned_at')->where('beigu_laiks', '<=', now())
+                ->pluck('transportlidzeklis_id')->flip();
+            foreach ($upcoming as $booking) {
+                $booking->setAttribute('return_conflict', $delayed->has($booking->transportlidzeklis_id));
+            }
+        }
+
         // Only expose images that are still public, including for historical bookings.
         $publicVehicles = Transportlidzeklis::listed()->withPhotoSummary()
             ->when($persona->loma === 'klients', fn ($query) => $query->with('sniedzejs'))
@@ -260,6 +272,7 @@ class RezervacijaController extends Controller
                 $expires = $created->copy()->addMinutes($minutes);
                 abort_if($start < $expires, 422, __('rental.lead_time', ['minutes' => $minutes]));
                 $reservation = $transport->rezervacijas()->create([
+                    'return_required' => true,
                     'klients_id' => $klients->getKey(),
                     'sakuma_laiks' => $start,
                     'beigu_laiks' => $end,

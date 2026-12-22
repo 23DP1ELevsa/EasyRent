@@ -37,6 +37,15 @@ class DrosibasNauda extends Model
         return $this->hasMany(DrosibasNaudasPieradijums::class, 'rezervacija_id');
     }
 
+    public function matchesPayment(Rezervacija $booking, ?Maksajums $payment): bool
+    {
+        return $booking->reservation_status === 'confirmed' && $payment?->is_test && $payment->rekins
+            && $payment->paid_at && $payment->stripe_charge_id && $payment->stripe_status === 'succeeded'
+            && $payment->summa === $booking->kopa_summa && $payment->currency === 'eur'
+            && $this->amount_cents === ($booking->pricing_snapshot['deposit_cents'] ?? null)
+            && ! $this->refunded_cents && ! $payment->sync_until?->isFuture();
+    }
+
     // Only call under the reservation/deposit lock. State and audit entry commit together.
     public function transition(string $state, ?Persona $actor = null, ?int $amount = null, ?string $reason = null, ?string $event = null): void
     {

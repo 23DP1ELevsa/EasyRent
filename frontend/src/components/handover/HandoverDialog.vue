@@ -2,7 +2,7 @@
   <v-dialog
     :aria-label="h.title"
     :fullscreen="xs"
-    max-width="780"
+    :max-width="returning ? 920 : 780"
     model-value
     :persistent="busy"
     scrollable
@@ -22,11 +22,11 @@
           />
         </div>
         <div class="row">
-          <h2>{{ state.actual ? h.completed : h[steps[step]] }}</h2>
-          <b v-if="owner && !state.actual">{{ step + 1 }} / 7</b>
+          <h2>{{ completed ? h.completed : h[steps[step]] }}</h2>
+          <b v-if="owner && !completed">{{ step + 1 }} / 7</b>
         </div>
         <v-progress-linear
-          v-if="owner && !state.actual"
+          v-if="owner && !completed"
           :aria-label="h[steps[step]]"
           color="primary"
           height="5"
@@ -57,7 +57,18 @@
               variant="outlined"
             />
           </template>
+          <div v-if="returning && ownerEdit && !state.actual && (step === 0 || step === 5)" class="stack receipt">
+            <b v-if="state.overdue">{{ t('calendar.overdue') }}</b>
+            <p>{{ h.receiveHint }}</p>
+            <v-btn color="primary" :disabled="busy" prepend-icon="mdi-key-check" @click="receive">{{ h.receive }}</v-btn>
+          </div>
           <template v-if="step === 1">
+            <div v-if="returning" class="receipt">
+              <b>{{ h.before }} · {{ state.handover }}</b>
+              <p v-for="name in schema.readings" :key="name">{{ h[name] }} · {{ before[name] ?? h.missing }}</p>
+              <p>{{ h.oldDamage }} · {{ before.damage }}</p>
+              <p v-if="state.before.client?.damage">{{ t('signing.nomnieks') }} · {{ state.before.client.damage }}</p>
+            </div>
             <small v-if="schema.readings.length > 0">{{ h.readings }}</small>
             <div class="numbers">
               <v-text-field
@@ -67,7 +78,7 @@
                 :disabled="busy"
                 hide-details
                 inputmode="numeric"
-                :label="h[name]"
+                :label="h[name] + (before?.[name] != null ? ' *' : '')"
                 :max="name === 'km' ? 9999999 : 100"
                 min="0"
                 type="number"
@@ -76,6 +87,7 @@
             </div>
             <label v-for="name in schema.conditions" :key="name" class="condition">
               {{ h[name] }} *
+              <small v-if="returning">{{ h.before }} · {{ before[name] }}</small>
               <v-textarea
                 v-model="fields[name]"
                 :aria-label="h[name]"
@@ -89,6 +101,11 @@
             </label>
           </template>
           <template v-if="step === 3">
+            <div v-if="returning" class="receipt">
+              <b>{{ h.before }}</b>
+              <p v-for="key in schema.equipment" :key="key">{{ h[key] }} · {{ key === 'keys' ? before[key] : h[before[key]] }}</p>
+              <p v-if="before.extras?.length">{{ h.extras }} · {{ before.extras.join(' · ') }}</p>
+            </div>
             <template v-for="item in schema.equipment" :key="item">
               <v-text-field
                 v-if="item === 'keys'"
@@ -116,6 +133,16 @@
               </div>
             </template>
             <h3>{{ h.extras }}</h3>
+            <div v-if="returning && before.extras?.length" class="d-flex flex-wrap ga-2">
+              <v-btn
+                v-for="name in before.extras.filter(value => !fields.extras.includes(value))"
+                :key="name"
+                :disabled="busy || fields.extras.length >= 20"
+                prepend-icon="mdi-plus"
+                variant="tonal"
+                @click="fields.extras.push(name)"
+              >{{ name }}</v-btn>
+            </div>
             <div v-for="(item, i) in fields.extras" :key="i" class="row">
               <span>{{ item }}</span>
               <v-btn
@@ -139,8 +166,60 @@
               @keydown.enter.prevent="addExtra"
             />
           </template>
+          <template v-if="returning && step === 4">
+            <v-textarea
+              v-for="key in ['wear', 'excessDirt', 'violation']"
+              :key="key"
+              v-model="fields[key]"
+              auto-grow
+              :disabled="busy"
+              hide-details
+              :label="h[key]"
+              maxlength="1000"
+              rows="2"
+              variant="outlined"
+            />
+            <h3>{{ h.claim }} · {{ h.optional }}</h3>
+            <p>{{ h.separate }}</p>
+            <v-text-field
+              v-model="fields.claimAmount"
+              :disabled="busy"
+              hide-details
+              inputmode="decimal"
+              :label="h.claimAmount"
+              maxlength="9"
+              variant="outlined"
+            />
+            <v-select
+              v-model="fields.clause"
+              clearable
+              :disabled="busy"
+              hide-details
+              :items="Object.entries(state.clauses).map(([id, names]) => ({ value: Number(id), title: names[locale] }))"
+              :label="h.clause + ' · ' + state.contract"
+              variant="outlined"
+            />
+            <v-textarea
+              v-model="fields.claimReason"
+              auto-grow
+              :disabled="busy"
+              hide-details
+              :label="h.claimReason"
+              maxlength="1000"
+              rows="2"
+              variant="outlined"
+            />
+          </template>
           <template v-if="step === 4 || clientEdit">
             <h3 v-if="clientEdit">{{ t('signing.nomnieks') }}</h3>
+            <v-checkbox
+              v-if="clientEdit && returning"
+              v-model="fields.objection"
+              color="primary"
+              :disabled="busy"
+              hide-details
+              :label="h.objection"
+            />
             <v-textarea
               v-if="clientEdit"
               v-model="fields.damage"
@@ -165,13 +244,26 @@
           </template>
           <template v-if="step >= 5 || step === 2">
             <h3 v-if="step !== 2">{{ h.photos }}</h3>
-            <PhotoPanel
-              :base="base"
-              :busy="busy"
-              :change="change"
-              :editable="step === 2 || clientEdit"
-              :state="state"
-            />
+            <div :class="{ 'photo-pair': returning }">
+              <section v-if="returning">
+                <h3>{{ h.before }}</h3>
+                <PhotoPanel
+                  :base="'/api/rezervacijas/' + state.booking + '/nodosana'"
+                  :change="change"
+                  :state="{ ...state, inspection: state.before }"
+                />
+              </section>
+              <section>
+                <h3 v-if="returning">{{ h.after }}</h3>
+                <PhotoPanel
+                  :base="base"
+                  :busy="busy"
+                  :change="change"
+                  :editable="step === 2 || clientEdit"
+                  :state="state"
+                />
+              </section>
+            </div>
           </template>
           <template v-if="step === 5 && editingNow">
             <v-checkbox
@@ -182,16 +274,17 @@
               hide-details
               :label="h.early"
             />
+            <small v-if="returning && !state.actual">{{ h.receiveFirst }}</small>
             <v-btn
               class="send-report"
               color="primary"
-              :disabled="busy || (state.early && !early)"
+              :disabled="busy || (state.early && !early) || (returning && !state.actual)"
               prepend-icon="mdi-check-circle-outline"
               @click="send"
             >{{ owner ? h.submit : h.approve }}</v-btn>
           </template>
           <template v-if="step === 6">
-            <b v-if="state.actual" class="text-success">{{ h.completed }} · {{ h.started }} · {{ state.actual }}</b>
+            <b v-if="completed" class="text-success">{{ h.completed }} · {{ actTime(state.signedAt || state.actual) }}</b>
             <v-btn
               color="primary"
               :loading="downloading"
@@ -246,11 +339,11 @@
               </v-btn>
               <code>SHA-256 · {{ version.pdf_sha256 }}</code>
               <p v-for="(attempt, index) in state.previous?.[version.versija]" :key="index">
-                {{ attempt.time }} · {{ t('signing.' + attempt.role) }} · {{ t('signing.' + attempt.status) }}
+                {{ actTime(attempt.time) }} · {{ t('signing.' + attempt.role) }} · {{ t('signing.' + attempt.status) }}
               </p>
             </div>
             <div v-for="(event, i) in state.history" :key="i" class="event">
-              <small>{{ event.time }} · v{{ event.version }} · {{ t('signing.' + event.role) }}</small>
+              <small>{{ actTime(event.time) }} · v{{ event.version }} · {{ t('signing.' + event.role) }}</small>
               <div>{{ h.activity[event.event] }}</div>
               <p v-if="event.reason">{{ event.reason }}</p>
             </div>
@@ -292,7 +385,7 @@
           @click="next"
         >{{ h.next }}</v-btn>
         <v-btn
-          v-if="!editingNow && !state.actual"
+          v-if="!editingNow && !completed"
           color="primary"
           :loading="busy"
           prepend-icon="mdi-refresh"
@@ -315,11 +408,15 @@
   import HandoverSummary from './HandoverSummary.vue'
   import { useHandoverLocale } from './locale'
   import PhotoPanel from './PhotoPanel.vue'
+  import { actTime, returnError } from './return'
   import { editing, firstInvalid, initialFields, steps } from './steps'
 
   const props = defineProps({ state: { type: Object, required: true }, base: { type: String, required: true } })
   const emit = defineEmits(['change', 'close'])
-  const { t, h } = useHandoverLocale()
+  const returning = Boolean(props.state.returning)
+  const { t, h, locale } = useHandoverLocale(returning)
+  const completed = computed(() => props.state.status === 'completed')
+  const before = computed(() => props.state.before?.owner)
   const { xs } = useDisplay()
   const { notifySuccess } = useNotifications()
   const owner = props.state.role === 'iznomatajs'
@@ -423,9 +520,19 @@
     })
   }
 
+  async function receive () {
+    if (window.confirm(h.value.receiveHint)) await change('receive', {})
+  }
+
+  function payload () {
+    const data = { ...fields.value }
+    if (returning && data.claimAmount) data.claimAmount = data.claimAmount.trim().replace(',', '.')
+    return data
+  }
+
   async function save (announce) {
     if (owner) addExtra()
-    const ok = await change('save', { fields: fields.value })
+    const ok = await change('save', { fields: payload() })
     if (ok && announce) notifySuccess(h.value.saved)
     return ok
   }
@@ -437,6 +544,12 @@
 
   async function send () {
     if (owner) {
+      const issue = returning && returnError(before.value, fields.value, schema.value)
+      if (issue) {
+        go(issue[0])
+        error.value = issue[1]
+        return
+      }
       const index = firstInvalid(schema.value, fields.value)
       if (index >= 0) {
         go(index)
@@ -444,7 +557,7 @@
         return
       }
     }
-    await change(owner ? 'submit' : 'approve', { fields: fields.value, early: early.value })
+    await change(owner ? 'submit' : 'approve', { fields: payload(), ...(returning ? {} : { early: early.value }) })
   }
 
   async function revise () {
@@ -453,7 +566,7 @@
   }
 
   function updateSigning (value) {
-    if (value.status === 'completed' && !props.state.actual) reload()
+    if (value.status === 'completed' && !completed.value) reload()
     if (!value.can_sign || value.session) proof.value = null
   }
 
@@ -509,6 +622,9 @@ small, code { color:var(--er-text-muted); display:block; font-size:.8rem; }
 .row, footer { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
 .handover-dialog .handover-body { padding:20px clamp(14px,4vw,28px); }
 .stack { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.receipt { background:var(--er-primary-soft); padding:16px; border-radius:var(--er-radius-md); font-size:.92rem; }
+.photo-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:16px; }
+.photo-pair h3 { margin-bottom:8px; }
 .numbers { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:14px; }
 .equipment, .event, .version { border-bottom:1px solid var(--er-stroke); padding-bottom:8px; }
 .condition { display:grid; gap:6px; font-size:.87rem; font-weight:600; }

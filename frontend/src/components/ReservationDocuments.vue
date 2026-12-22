@@ -45,7 +45,21 @@
       @review="openOriginal"
       @state="signed = Boolean($event.role && $event.status === 'completed')"
     />
-    <HandoverPanel v-if="signing && signed && !inactive" :key="booking.rezervacija_id" :booking="booking" />
+    <template v-if="signing && signed && !inactive">
+      <HandoverPanel
+        :key="booking.rezervacija_id"
+        :booking="booking"
+        @handed="handed = true"
+        @sync="emit('sync')"
+      />
+      <HandoverPanel
+        v-if="handed"
+        :key="'return-' + booking.rezervacija_id"
+        :booking="booking"
+        returning
+        @sync="emit('sync')"
+      />
+    </template>
     <slot name="additional-documents" />
     <v-dialog
       v-if="agreement"
@@ -145,7 +159,9 @@
   const signingPath = computed(() => base.value + 'paraksti')
   const signing = computed(() => paid.value && agreement.value?.signing)
   const signatures = ref(null)
+  const emit = defineEmits(['sync'])
   const signed = ref(false)
+  const handed = ref(false)
   const canReview = ref(false)
   const review = ref(null)
   const agreed = ref(false)
@@ -173,6 +189,7 @@
   }
 
   watch([signingPath, signing], () => {
+    handed.value = false
     signed.value = false
     canReview.value = false
     open.value = false

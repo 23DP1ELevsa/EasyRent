@@ -9,6 +9,8 @@ use App\Models\Rezervacija;
 use App\Models\TransportlidzeklaFoto;
 use App\Payments\StripeGateway;
 use App\Payments\StripePayments;
+use App\Signing\ReturnDocument;
+use App\Signing\Signing;
 use App\Support\AccountRestrictions;
 use App\Support\RentalPricing;
 use Illuminate\Http\Request;
@@ -70,12 +72,14 @@ final class DepositController extends Controller
             $this->authorizeParty($actor, $booking);
             $payment = $booking->maksajumi()->lockForUpdate()->first();
             $deposit = $booking->deposit()->lockForUpdate()->firstOrFail();
-            abort_unless($booking->reservation_status === 'confirmed' && $payment?->is_test && $payment->rekins
-                && $payment->paid_at && $payment->stripe_charge_id && $payment->stripe_status === 'succeeded'
-                && $payment->summa === $booking->kopa_summa && $payment->currency === 'eur'
-                && $deposit->amount_cents === ($booking->pricing_snapshot['deposit_cents'] ?? null)
-                && $deposit->statuss === $expected && ! $deposit->refunded_cents
-                && ! $payment->sync_until?->isFuture(), 409, __('deposit.conflict'));
+            abort_unless($deposit->statuss === $expected && $deposit->matchesPayment($booking, $payment),
+                409, __('deposit.conflict'));
+
+            if ($booking->requiresReturn()) {
+                abort_unless($action !== 'complete' && $booking->returned_at && $booking->return_signed_at, 409, __('deposit.conflict'));
+                $return = ReturnDocument::load($id);
+                abort_unless($return->act?->statuss === 'completed' && Signing::complete($return), 409, __('deposit.conflict'));
+            }
 
             $reason = $data['reason'] ?? null;
             if ($action === 'complete') {

@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-final class NodosanasAkts extends Model
+class NodosanasAkts extends Model
 {
     protected $table = 'nodosanas_akts';
 
@@ -17,19 +17,25 @@ final class NodosanasAkts extends Model
 
     protected $casts = ['apskate' => 'encrypted:array', 'versija' => 'integer', 'redakcija' => 'integer'];
 
+    protected const VERSIJA = NodosanasVersija::class;
+
+    protected const FOTO = NodosanasFoto::class;
+
+    protected const DARBIBA = NodosanasDarbiba::class;
+
     public function versijas(): HasMany
     {
-        return $this->hasMany(NodosanasVersija::class, 'rezervacija_id');
+        return $this->hasMany(static::VERSIJA, 'rezervacija_id');
     }
 
     public function foto(): HasMany
     {
-        return $this->hasMany(NodosanasFoto::class, 'rezervacija_id');
+        return $this->hasMany(static::FOTO, 'rezervacija_id');
     }
 
     public function vesture(): HasMany
     {
-        return $this->hasMany(NodosanasDarbiba::class, 'rezervacija_id');
+        return $this->hasMany(static::DARBIBA, 'rezervacija_id');
     }
 
     public function record(string $role, int $actor, string $event, array $changes): void

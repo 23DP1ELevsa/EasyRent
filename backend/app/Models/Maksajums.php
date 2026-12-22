@@ -30,6 +30,7 @@ class Maksajums extends Model
         'summa' => 'decimal:2',
         'is_test' => 'boolean',
         'paid_at' => 'immutable_datetime',
+        'sync_until' => 'immutable_datetime',
     ];
 
     public function refunds(): HasMany

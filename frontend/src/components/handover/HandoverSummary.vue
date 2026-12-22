@@ -13,16 +13,21 @@
       </div>
     </div>
     <dl>
-      <div v-for="key in ['planned', 'end', ...(state.actual ? ['actual'] : [])]" :key="key">
-        <dt>{{ h[key] }}</dt><dd>{{ state[key] }}</dd>
+      <div v-for="key in times" :key="key">
+        <dt>{{ h[key] }}</dt><dd>{{ actTime(state[key]) }}</dd>
       </div>
       <div v-if="!general">
         <dt>{{ h.location }}</dt><dd>{{ fields.location || h.missing }}</dd>
       </div>
     </dl>
-    <small>{{ h.clock }} · {{ state.actual ? h.started : h.after }}</small>
+    <template v-if="state.returning">
+      <small>{{ deviceZone }} · {{ state.handover }}</small>
+      <strong v-if="timing">{{ timing === 'overdue' ? t('calendar.overdue') : h[timing] }}</strong>
+      <ReturnComparison v-if="!general" :client="client" :fields="fields" :state="state" />
+    </template>
+    <small v-else>{{ h.clock }} · {{ state.actual ? h.started : h.after }}</small>
     <p v-if="state.early && state.available" class="early">{{ h.earlyInfo }}</p>
-    <template v-if="!general">
+    <template v-if="!general && !state.returning">
       <template v-for="(group, key) in groups" :key="key">
         <h3>{{ h[key] }}</h3>
         <dl>
@@ -50,6 +55,8 @@
   import { computed } from 'vue'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import { useHandoverLocale } from './locale'
+  import { actTime, returnTiming } from './return'
+  import ReturnComparison from './ReturnComparison.vue'
 
   const props = defineProps({
     state: { type: Object, required: true },
@@ -57,7 +64,10 @@
     client: { type: Object, default: null },
     general: Boolean,
   })
-  const { t, h } = useHandoverLocale()
+  const { t, h } = useHandoverLocale(props.state.returning)
+  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const times = computed(() => ['planned', 'end', 'started', 'actual', 'signedAt'].filter(key => props.state[key]))
+  const timing = computed(() => returnTiming(props.state))
   const { typeLabel, attributeLabel } = useVehicleLabels()
   const vehicle = computed(() => props.state.vehicle)
   const groups = computed(() => ({

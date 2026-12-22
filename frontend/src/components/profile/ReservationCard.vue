@@ -12,6 +12,9 @@
       </div>
       <strong class="amount">{{ formatPrice(item.kopa_summa) }}</strong>
     </div>
+    <v-alert v-if="item.return_conflict" density="compact" type="warning" variant="tonal">
+      {{ t('calendar.returnConflict') }}
+    </v-alert>
     <dl>
       <div><dt>{{ t('payment.pickup') }}</dt><dd>{{ formatDateTime(item.sakuma_laiks) }}</dd></div>
       <v-icon icon="mdi-arrow-right" size="18" />
@@ -26,12 +29,13 @@
       <DepositPanel
         v-if="item.deposit"
         :record="item.deposit"
+        :return-required="Boolean(item.return_required || item.faktiskais_sakums)"
         :role="provider ? 'provider' : 'client'"
         @changed="emit('sync')"
       />
       <p v-else-if="!item.pricing_snapshot" class="details">{{ t('deposit.title') }} · {{ t('deposit.not_required') }}</p>
       <AddressNavigation v-if="!provider && paid && item.pickup_location" v-bind="item.pickup_location" />
-      <ReservationDocuments :booking="item" :provider="provider" />
+      <ReservationDocuments :booking="item" :provider="provider" @sync="emit('sync')" />
       <div class="d-flex align-center flex-wrap ga-2">
         <v-btn
           v-if="item.invoice_available"
@@ -68,6 +72,7 @@
   import { formatDateTime } from '@/utils/calendar'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
+  import { rentalState } from './bookings'
 
   const props = defineProps({ item: { type: Object, required: true }, provider: Boolean, compact: Boolean, history: Boolean })
   const emit = defineEmits(['resume', 'sync'])
@@ -82,6 +87,8 @@
   const status = computed(() => {
     if (pending.value) return copy.value.stats.awaitingPayment
     if (!paid.value) return t(props.item.reservation_status === 'cancelled' ? 'payment.cancelled' : 'payment.expiredLabel')
+    const state = rentalState(props.item, Date.now())
+    if (state) return t('calendar.' + state) + ' · ' + copy.value.reservations.paid
     return props.history ? copy.value.reservations.historyDone + ' · ' + copy.value.reservations.paid : copy.value.reservations.paid
   })
 

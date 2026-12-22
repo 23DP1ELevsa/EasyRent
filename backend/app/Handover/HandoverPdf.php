@@ -10,7 +10,7 @@ use Carbon\CarbonInterface;
 
 final class HandoverPdf
 {
-    private const LABELS = [
+    public const LABELS = [
         'km' => 'Nobraukums (km)', 'fuel' => 'Degviela (%)', 'charge' => 'Akumulatora uzlāde (%)',
         'body' => 'Virsbūve', 'frame' => 'Rāmis', 'hull' => 'Korpuss', 'interior' => 'Salons',
         'wheels' => 'Riepas un riteņi', 'cleanliness' => 'Tīrība', 'damage' => 'Bojājumi',
@@ -27,6 +27,35 @@ final class HandoverPdf
         return $date?->toImmutable()->setTimezone(RentalPricing::ZONE)->format('d/m/y H:i');
     }
 
+    public static function identity(array $contract): array
+    {
+        $vehicle = $contract['facts']['vehicle'];
+        $sections = array_slice($contract['documents']['lv']['sections'], 0, 2);
+        foreach ($sections as &$section) {
+            $section['paragraphs'] = [];
+        }
+        unset($section);
+        if (filled($vehicle['degvielas_veids'] ?? null) && $vehicle['degvielas_veids'] !== '-') {
+            $sections[1]['fields'][] = ['Piedziņa', $vehicle['degvielas_veids']];
+        }
+
+        return $sections;
+    }
+
+    public static function captions(array $inspection): array
+    {
+        $photos = [];
+        foreach ($inspection['photos'] as $i => $photo) {
+            $photos[] = [
+                'title' => ($i + 1).'. '.self::LABELS[$photo['category']].' · '.self::LABELS[$photo['role']],
+                'caption' => implode(' · ', array_filter([$photo['location'], $photo['description']], 'filled')),
+                'hash' => $photo['sha256'],
+            ];
+        }
+
+        return $photos;
+    }
+
     /** Freeze the display text as well as the structured baseline for a future return inspection. */
     public static function snapshot(RentalDocument $rental, NodosanasAkts $act, array $contract, array $inspection): array
     {
@@ -36,14 +65,7 @@ final class HandoverPdf
         $owner = $inspection['owner'];
         $client = $inspection['client'];
         $id = (int) $booking->getKey();
-        $sections = array_slice($contract['documents']['lv']['sections'], 0, 2);
-        foreach ($sections as &$section) {
-            $section['paragraphs'] = [];
-        }
-        unset($section);
-        if (filled($vehicle['degvielas_veids'] ?? null) && $vehicle['degvielas_veids'] !== '-') {
-            $sections[1]['fields'][] = ['Piedziņa', $vehicle['degvielas_veids']];
-        }
+        $sections = self::identity($contract);
         $sections[] = [
             'title' => '3. Nodošanas laiks un vieta',
             'fields' => [
@@ -76,14 +98,7 @@ final class HandoverPdf
             'Nomnieks · '.($client['notes'] ?? 'Nav norādītas'),
             'Nomnieka norādītie bojājumi · '.($client['damage'] ?? 'Nav norādīti'),
         ]];
-        $photos = [];
-        foreach ($inspection['photos'] as $i => $photo) {
-            $photos[] = [
-                'title' => ($i + 1).'. '.self::LABELS[$photo['category']].' · '.self::LABELS[$photo['role']],
-                'caption' => implode(' · ', array_filter([$photo['location'], $photo['description']], 'filled')),
-                'hash' => $photo['sha256'],
-            ];
-        }
+        $photos = self::captions($inspection);
         $sections[] = ['title' => '7. Fotofiksācija', 'paragraphs' => [
             $photos ? 'Fotogrāfiju uzņemšanas laiks nav apliecināts. SHA-256 attiecas uz glabāto fotoattēlu.' : 'Fotoattēli nav pievienoti.',
         ]];

@@ -68,10 +68,10 @@ final class Inspection
     }
 
     /** Drafts may be partial, but can never contain another role's fields. */
-    public static function validate(array $values, array $schema, bool $owner, bool $complete): array
+    public static function validate(array $values, array $schema, bool $owner, bool $complete, array $additional = []): array
     {
         $presence = $complete ? 'required' : 'nullable';
-        $rules = ['notes' => 'nullable|string|max:2000'];
+        $rules = $additional + ['notes' => 'nullable|string|max:2000'];
         if ($owner) {
             $rules['location'] = "$presence|string|max:250";
             foreach ($schema['conditions'] as $name) {

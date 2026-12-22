@@ -145,15 +145,30 @@ const report = {
   inspection: { owner: {}, client: {}, photos: [] }, versions: [], history: [],
 }
 
-function handoverFixture (url, request) {
+const returnSigning = structuredClone(signing)
+const returnReport = {
+  ...structuredClone(report), returning: true, number: 'ER-AA-00000301', handover: report.number,
+  planned: '2026-12-22T13:05:00Z', started: '2026-12-22T12:55:00Z', end: '2026-12-25T13:05:00Z',
+  early: false, overdue: true, clauses: { 10: { ru: '10. Возврат', lv: '10. Atdošana', en: '10. Return' } },
+}
+
+function handoverFixture (url, request, report, reportSigning) {
   const role = signIn.persona.loma === providerRole ? 'iznomatajs' : 'nomnieks'
   if (url.pathname.includes('/paraksti')) {
     const result = advanceSigning(request, reportSigning)
-    if (result.count === 2) Object.assign(report, { status: 'completed', actual: '22/12/26 14:55', available: false })
+    if (result.count === 2) {
+      Object.assign(report, { status: 'completed', available: false })
+      if (report.returning) report.signedAt = '2026-12-26T14:00:00Z'
+      else report.actual = '22/12/26 14:55'
+    }
     return result
   }
   if (url.pathname.endsWith('/review')) {
-    return { version: 1, document: { ...agreementFixture('lv', request).document, title: 'Nodošanas akts', photos: [] }, review: { token: 'review-lv', sha256: reportSigning.sha256 } }
+    const document = { ...agreementFixture('lv', request).document, title: report.returning ? 'Atdošanas akts' : 'Nodošanas akts', photos: [] }
+    if (report.returning) document.sections.push({
+      title: 'Salīdzinošā apskate', comparison: [['Virsbūve', 'Iepriekšējais stāvoklis', 'A'.repeat(100)]], paragraphs: [],
+    })
+    return { version: 1, document, review: { token: 'review-lv', sha256: reportSigning.sha256 } }
   }
   if (request.method === 'POST') {
     if (new Headers(request.headers).get('content-type').includes('multipart/form-data')) {
@@ -161,9 +176,14 @@ function handoverFixture (url, request) {
     } else {
       const body = JSON.parse(request.postData)
       assert.equal(body.revision, report.revision)
-      if (body.action !== 'save') assert.equal(body.early, true)
-      report.status = { submit: 'review', approve: 'signing', save: 'draft' }[body.action]
-      report.inspection[role === 'iznomatajs' ? 'owner' : 'client'] = body.fields
+      if (body.action === 'receive') {
+        assert.ok(report.returning && !report.actual)
+        Object.assign(report, { actual: '2026-12-26T12:35:00Z', status: 'draft', overdue: false })
+      } else {
+        if (body.action !== 'save') assert.equal(body.early, report.returning ? undefined : true)
+        report.status = { submit: 'review', approve: 'signing', save: 'draft' }[body.action]
+        report.inspection[role === 'iznomatajs' ? 'owner' : 'client'] = body.fields
+      }
     }
     report.revision++
   }
@@ -646,11 +666,14 @@ socket.addEventListener('message', async event => {
           signIn.persona = null
           responseCode = 204
         }
-      } else if (url.pathname.includes('/nodosana/foto/')) {
+      } else if (url.pathname.includes('/nodosana/foto/') || url.pathname.includes('/atdosana/foto/')) {
         responseHeaders[0].value = 'image/jpeg'
         responseBody = photoFixture
       } else if (url.pathname.includes('/nodosana')) {
-        result = handoverFixture(url, request)
+        result = handoverFixture(url, request, report, reportSigning)
+      } else if (url.pathname.includes('/atdosana')) {
+        returnReport.before = report.inspection
+        result = handoverFixture(url, request, returnReport, returnSigning)
       } else if (url.pathname.includes('/ligums/')) {
         const locale = url.pathname.split('/')[5]
         if (url.pathname.endsWith('/pdf')) {
@@ -1234,6 +1257,7 @@ async function checkHandover (visit) {
   }
   async function sign () {
     await click('.handover-dialog .review-sign')
+    await layout()
     await click('.handover-dialog .consent input')
     await click('.handover-dialog .consent button')
     await click('.sign-dialog .smart-id')
@@ -1289,6 +1313,47 @@ async function checkHandover (visit) {
   await layout()
   await screenshot('handover-complete')
   console.log('PASS handover draft, photo resizing and upload, consent and two signatures in RU, LV, EN at 320, 390 and 768px')
+  async function openReturn (role, width, theme, lang) {
+    await visit(role, width, theme, lang)
+    await waitFor('document.querySelectorAll(".open-handover").length === 2')
+    await click('.handover-panel:last-of-type .open-handover')
+    await layout()
+  }
+  await openReturn(providerRole, 320, 'dark', 'ru')
+  await evaluate('window.confirm = () => true')
+  await click('.receipt button')
+  assert.ok(returnReport.actual)
+  await click('.next-step')
+  await layout()
+  await evaluate(`document.querySelectorAll('.handover-body textarea:not([readonly]),.handover-body input[type=number]').forEach(el => {el.value=el.type==='number'?'50':'OK';el.dispatchEvent(new Event('input',{bubbles:true}))})`)
+  await click('.next-step')
+  await waitFor('!!document.querySelector(".photo-pair .thumb img")')
+  await layout()
+  await click('.next-step')
+  await input('.handover-body input[type=number]', '1')
+  await evaluate('document.querySelectorAll(".equipment button:first-child").forEach(el=>el.click())')
+  await click('.next-step')
+  await layout()
+  await click('.next-step')
+  await waitFor('document.querySelector(".comparison")?.textContent.includes("50 km")')
+  await layout()
+  await evaluate('document.querySelector(".comparison").scrollIntoView()')
+  await screenshot('return-320')
+  await click('.send-report')
+  assert.equal(returnReport.status, 'review')
+  await openReturn('klients', 1280, 'light', 'lv')
+  await evaluate('document.querySelector(".comparison").scrollIntoView()')
+  await screenshot('return-1280')
+  await click('.handover-body input[type=checkbox]')
+  await input('.handover-body textarea', 'Iebildumi')
+  await click('.send-report')
+  assert.equal(returnReport.inspection.client.objection, true)
+  await sign()
+  await openReturn(providerRole, 390, 'dark', 'en')
+  await sign()
+  await waitFor('document.querySelector(".handover-dialog h2")?.textContent.includes("Return report signed")')
+  await layout()
+  console.log('PASS physical receipt, inspection, comparison, objections and bilateral return signing')
 }
 
 async function checkDeposits () {
