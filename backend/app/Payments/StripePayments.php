@@ -187,8 +187,11 @@ class StripePayments
             $vehicle = Transportlidzeklis::lockForUpdate()->findOrFail($booking->transportlidzeklis_id);
             $locked = Rezervacija::lockForUpdate()->findOrFail($booking->getKey());
             $record = Maksajums::where('sync_token', $payment->sync_token)->lockForUpdate()->findOrFail($payment->getKey());
-            // A no-show is still an issued, paid booking. Never compensate it as a late capture.
+            // No-shows and paid cancellations keep their invoice and use the case refund.
             if ($locked->apmaksas_statuss === 'apmaksata' && $record->rekins) {
+                if ($locked->cancelled_at && $record->stripe_charge_id !== $intent->latest_charge->id) {
+                    throw new \UnexpectedValueException('Cancellation charge mismatch');
+                }
                 if (! $record->refund_status && ! $intent->latest_charge->amount_refunded) {
                     $record->sync_after = null;
                     $record->save();

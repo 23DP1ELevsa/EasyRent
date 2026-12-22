@@ -131,7 +131,7 @@ export function isVehicleAvailable (vehicle) {
     return false
   }
   return !vehicle.rezervacijas?.some(item => (!item.apmaksas_statuss || item.apmaksas_statuss === 'apmaksata' || new Date(item.expires_at) > now)
-    && !item.no_show_closed_at && !item.returned_at
+    && !item.cancelled_at && item.reservation_status !== 'cancelled' && !item.no_show_closed_at && !item.returned_at
     && (new Date(item.sakuma_laiks) <= now || Date.parse(item.faktiskais_sakums) <= now)
     && (item.faktiskais_sakums || item.beigu_laiks === null || now < new Date(item.beigu_laiks)))
 }

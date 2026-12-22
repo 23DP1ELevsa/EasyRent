@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { actionsFor, categories, claimStates, preview, timeline } from '../src/components/claims/claims.js'
+import { actionsFor, categories, claimStates, claimStatus, preview, timeline } from '../src/components/claims/claims.js'
 import { actTime } from '../src/components/handover/return.js'
 import { groupBookings, rentalState } from '../src/components/profile/bookings.js'
 import copy from '../src/lang/claims.js'
@@ -12,6 +12,41 @@ const booking = {
   sakuma_laiks: '2026-02-01T10:00:00Z', beigu_laiks: '2026-02-03T10:00:00Z',
   pricing_snapshot: { deposit_cents: 5000 }, kopa_summa: '150.00',
 }
+
+test('cancellation has distinct actions for each role and cannot offer a deduction', () => {
+  const state = { booking: { ...booking, can_cancel_paid: true } }
+  assert.deepEqual(actionsFor('client', state, false), ['request_cancel'])
+  assert.deepEqual(actionsFor('provider', state, false), ['cancel_booking'])
+  assert.deepEqual(actionsFor('provider', state, true), ['cancel_booking', 'no_show'])
+  state.claim = { kind: 'cancellation', statuss: 'waiting' }
+  assert.equal(claimStatus(state.booking, state.claim), 'waitingProvider')
+  assert.deepEqual(actionsFor('client', state), [])
+  assert.deepEqual(actionsFor('provider', state), ['approve_cancel', 'contest_cancel'])
+  state.claim.statuss = 'disputed'
+  state.can_review = true
+  assert.deepEqual(actionsFor('admin', state), ['review'])
+  state.claim.statuss = 'review'
+  state.can_review = false
+  assert.deepEqual(actionsFor('admin', state), ['grant_cancel', 'deny_cancel'])
+  state.claim.statuss = 'completed'
+  assert.equal(claimStatus(state.booking, state.claim), 'cancel_denied')
+  state.booking.cancelled_at = booking.sakuma_laiks
+  for (const role of ['client', 'provider', 'admin']) {
+    assert.deepEqual(actionsFor(role, state), [])
+  }
+})
+
+test('a paid cancellation releases the vehicle and appears only in history', () => {
+  const item = { ...booking, reservation_status: 'cancelled', cancelled_at: '2026-01-30T12:01:00Z' }
+  const groups = groupBookings([item], Date.parse('2026-01-31T12:01:00Z'), 0)
+  assert.equal(groups.active.length, 0)
+  assert.equal(groups.upcoming.length, 0)
+  assert.equal(groups.completed, 0)
+  assert.deepEqual(groups.history, [item])
+  const vehicle = { transportlidzeklis_id: 4, rezervacijas: [booking] }
+  updateAvailability([vehicle], item)
+  assert.deepEqual(vehicle.rezervacijas, [])
+})
 
 test('return claims share one decision and never turn a proposal into authorization', () => {
   const state = { booking, claim: { statuss: 'waiting' } }

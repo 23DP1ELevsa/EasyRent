@@ -28,19 +28,23 @@
       </div>
       <DepositPanel
         v-if="item.deposit"
-        :read-only="Boolean(item.claim)"
+        :read-only="Boolean(item.claim && !cancellationDeclined(item))"
         :record="item.deposit"
         :return-required="Boolean(item.return_required || item.faktiskais_sakums)"
         :role="provider ? 'provider' : 'client'"
         @changed="emit('sync')"
       />
       <p v-else-if="!item.pricing_snapshot" class="details">{{ t('deposit.title') }} · {{ t('deposit.not_required') }}</p>
-      <AddressNavigation v-if="!provider && paid && item.pickup_location && !item.no_show_closed_at" v-bind="item.pickup_location" />
+      <AddressNavigation v-if="!provider && paid && item.pickup_location && !item.no_show_closed_at && !item.cancelled_at" v-bind="item.pickup_location" />
+      <p v-if="paid && item.cancelled_at" class="details">
+        {{ t('claims.booking_cancelled') }} · {{ formatDateTime(item.cancelled_at) }}
+      </p>
       <ReservationDocuments :booking="item" :provider="provider" @sync="emit('sync')">
         <template #additional-documents>
           <ClaimPanel
-            v-if="paid && (item.claim || (provider && (canReport || canClaim)))"
+            v-if="paid && (item.can_cancel_paid || item.claim || (provider && (canReport || canClaim)))"
             :booking="item"
+            :can-report="canReport"
             :role="provider ? 'provider' : 'client'"
             @changed="emit('sync')"
           />
@@ -73,6 +77,7 @@
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
   import ClaimPanel from '@/components/claims/ClaimPanel.vue'
+  import { cancellationDeclined } from '@/components/claims/claims'
   import DepositPanel from '@/components/DepositPanel.vue'
   import { actTime as formatDateTime } from '@/components/handover/return'
   import PaymentTimer from '@/components/PaymentTimer.vue'
@@ -95,12 +100,13 @@
   const name = computed(() => reservationVehicleName(props.item))
   const paid = computed(() => props.item.apmaksas_statuss === 'apmaksata')
   const canClaim = computed(() => props.item.return_signed_at && (!props.item.deposit || props.item.deposit.statuss === 'awaiting_return'))
-  const canReport = computed(() => props.item.return_required && !props.item.faktiskais_sakums && !props.item.return_conflict
+  const canReport = computed(() => props.item.return_required && !props.item.cancelled_at && !props.item.faktiskais_sakums && !props.item.return_conflict
     && Date.parse(props.item.pricing_snapshot?.no_show?.deadline) <= Date.now())
   const pending = computed(() => !props.history && !paid.value)
   const status = computed(() => {
     if (pending.value) return copy.value.stats.awaitingPayment
     if (!paid.value) return t(props.item.reservation_status === 'cancelled' ? 'payment.cancelled' : 'payment.expiredLabel')
+    if (props.item.cancelled_at) return t('calendar.cancelled')
     const state = rentalState(props.item, Date.now())
     if (state) return t('calendar.' + state) + ' · ' + copy.value.reservations.paid
     return props.history ? copy.value.reservations.historyDone + ' · ' + copy.value.reservations.paid : copy.value.reservations.paid

@@ -41,7 +41,7 @@ final class RentalNotices
             self::parties($id, 'overdue', 'overdue');
             $affected = $booking->transportlidzeklis->rezervacijas()
                 ->where('apmaksas_statuss', 'apmaksata')->whereNull('faktiskais_sakums')
-                ->whereNull('no_show_closed_at')->where('beigu_laiks', '>', now());
+                ->whereNull('cancelled_at')->whereNull('no_show_closed_at')->where('beigu_laiks', '>', now());
             foreach ($affected->with('klients')->get() as $next) {
                 // Only reference the recipient's own reservation in mail.
                 self::queue($next->getKey(), $next->klients->persona_id, 'conflict', 'conflict-'.$id);

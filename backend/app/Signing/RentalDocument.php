@@ -18,6 +18,11 @@ final class RentalDocument implements SignableDocument
     public static function load(int $id, bool $lock = false): static
     {
         $booking = Rezervacija::when($lock, fn ($q) => $q->lockForUpdate())->findOrFail($id);
+        if ($lock) {
+            // Read the current decision even if the transaction took a snapshot
+            // before waiting for the vehicle and reservation locks.
+            $booking->setRelation('claim', $booking->claim()->lockForUpdate()->first());
+        }
         $agreement = NomasLigums::when($lock, fn ($q) => $q->lockForUpdate())->findOrFail($id);
 
         return new self($booking, $agreement);
@@ -71,6 +76,7 @@ final class RentalDocument implements SignableDocument
         return $this->booking->apmaksas_statuss === 'apmaksata'
             && ! $this->booking->no_show_reported_at
             && ! $this->booking->cancelled_at && ! $this->booking->expired_at
+            && ($this->booking->claim?->kind !== 'cancellation' || $this->booking->claim->cancellationDeclined())
             && $this->deadline()->isFuture();
     }
 

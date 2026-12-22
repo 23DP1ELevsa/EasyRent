@@ -18,9 +18,10 @@ final class DepositRefunds
      * Always look for its metadata first, including after an ambiguous timeout. */
     public function submit(Maksajums $payment, array $refunds, int $available): ?Refund
     {
-        $noShow = $payment->rezervacija->no_show_closed_at;
-        $source = $noShow ? Pretenzija::findOrFail($payment->rezervacija_id) : DrosibasNauda::find($payment->rezervacija_id);
-        if (! $source || $source->statuss !== ($noShow ? 'settling' : 'refunding') || ! $source->refund_key
+        $booking = $payment->rezervacija;
+        $combined = $booking->no_show_closed_at || $booking->cancelled_at;
+        $source = $combined ? Pretenzija::findOrFail($payment->rezervacija_id) : DrosibasNauda::find($payment->rezervacija_id);
+        if (! $source || $source->statuss !== ($combined ? 'settling' : 'refunding') || ! $source->refund_key
             || $source->stripe_refund_id || $this->match($source, $refunds)) {
             return null;
         }
@@ -31,13 +32,18 @@ final class DepositRefunds
             return null;
         }
         $amount = $this->amount($source);
-        $pricing = $payment->rezervacija->pricing_snapshot;
-        $valid = $noShow
-            ? $source->kind === 'no_show' && $source->awarded_cents !== null
+        $pricing = $booking->pricing_snapshot;
+        $valid = match (true) {
+            (bool) $booking->cancelled_at => $source->kind === 'cancellation' && $booking->beforeHandover()
+                && $booking->apmaksas_statuss === 'apmaksata' && $payment->statuss === 'apstiprinats'
+                && $amount === $available && $amount === $source->amount_cents
+                && $pricing['total'] === $payment->summa && $booking->kopa_summa === $payment->summa,
+            $combined => $source->kind === 'no_show' && $source->awarded_cents !== null
                 && $source->awarded_cents <= $pricing['no_show']['fee_cents']
-                && $amount === $available - $source->awarded_cents && $amount >= $pricing['deposit_cents']
-            : $amount <= $source->amount_cents && ! $source->refunded_cents
-                && $source->retained_cents <= $source->requested_cents && $pricing['deposit_cents'] === $source->amount_cents;
+                && $amount === $available - $source->awarded_cents && $amount >= $pricing['deposit_cents'],
+            default => $amount <= $source->amount_cents && ! $source->refunded_cents
+                && $source->retained_cents <= $source->requested_cents && $pricing['deposit_cents'] === $source->amount_cents,
+        };
         if (! $valid || $amount <= 0 || $amount > $available
             || ! $payment->is_test || ! $payment->rekins || ! $payment->paid_at
             || ! Maksajums::whereKey($payment->getKey())->where('sync_token', $payment->sync_token)
@@ -89,10 +95,17 @@ final class DepositRefunds
             $locked = Maksajums::where('sync_token', $payment->sync_token)->lockForUpdate()->findOrFail($payment->getKey());
             $deposit = DrosibasNauda::lockForUpdate()->find($locked->rezervacija_id);
             $case = Pretenzija::lockForUpdate()->find($locked->rezervacija_id);
-            if ($case?->kind === 'no_show' && $case->refund_key) {
+            if ($case?->combinedRefund() && $case->refund_key) {
                 // One Stripe refund combines unused rent and the entire deposit.
                 $refund = $this->match($case, $refunds);
-                if ($refund) {
+                if ($case->kind === 'cancellation' && $status === 'succeeded' && $refund?->status !== 'succeeded') {
+                    // A manual refund may have returned the whole payment in
+                    // several parts. Do not assign those parts a fictitious ID.
+                    if ($deposit) {
+                        $this->apply($deposit, 'succeeded', $deposit->amount_cents);
+                    }
+                    $this->updateCase($case, 'succeeded', null);
+                } elseif ($refund) {
                     $case->stripe_refund_id = $refund->id;
                     if ($deposit) {
                         $deposit->stripe_refund_id = $refund->id;

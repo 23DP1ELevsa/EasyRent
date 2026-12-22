@@ -59,8 +59,8 @@ class Rezervacija extends Model
         return match (true) {
             $this->no_show_closed_at !== null => 'no_show',
             $this->no_show_reported_at !== null => 'no_show_pending',
-            $this->apmaksas_statuss === 'apmaksata' => 'confirmed',
             $this->cancelled_at !== null => 'cancelled',
+            $this->apmaksas_statuss === 'apmaksata' => 'confirmed',
             $this->expired_at !== null || ($this->expires_at ?? $this->sakuma_laiks) <= now() => 'expired',
             default => 'pending_payment',
         };
@@ -69,6 +69,25 @@ class Rezervacija extends Model
     public function requiresReturn(): bool
     {
         return $this->return_required || $this->faktiskais_sakums !== null;
+    }
+
+    public function beforeHandover(): bool
+    {
+        // Legacy bookings without handover tracking cannot prove possession after pickup.
+        return ! $this->faktiskais_sakums && ! $this->returned_at && ! $this->return_signed_at
+            && ! $this->no_show_reported_at && ! $this->no_show_closed_at
+            && ($this->return_required || $this->sakuma_laiks->gt($this->cancelled_at ?? now()));
+    }
+
+    public function canCancelPaid(): bool
+    {
+        $payment = $this->maksajumi->first();
+
+        return $this->reservation_status === 'confirmed' && $this->beforeHandover()
+            && (! $this->claim || $this->claim->cancellationDeclined())
+            && $payment?->is_test && $payment->statuss === 'apstiprinats' && ! $payment->refund_status
+            && ($this->pricing_snapshot['total'] ?? null) === $payment->summa
+            && (! $this->deposit || $this->deposit->statuss === 'paid');
     }
 
     public function occupiedUntil(): ?\Carbon\CarbonInterface
@@ -110,7 +129,7 @@ class Rezervacija extends Model
 
     public function scopeBlocking(Builder $query): void
     {
-        $query->whereNull('no_show_closed_at')->visibleToProvider();
+        $query->whereNull('cancelled_at')->whereNull('no_show_closed_at')->visibleToProvider();
     }
 
     public function scopeVisibleToProvider(Builder $query): void

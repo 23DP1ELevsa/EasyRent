@@ -548,15 +548,7 @@ socket.addEventListener('message', async event => {
         result = { last_page: 1, data: [{ ...latestBooking.claim, rezervacija: latestBooking }] }
       } else if (url.pathname.startsWith('/api/rezervacijas/301/claim') || url.pathname.startsWith('/api/admin/claims/301/')) {
         if (request.method === 'POST') {
-          const action = url.pathname.split('/').pop()
-          const statuss = { no_show: 'waiting', partial: 'partial', review: 'review', resolve: 'completed' }[action]
-          assert.ok(statuss)
-          latestBooking.no_show_reported_at = new Date().toISOString()
-          const claim = latestBooking.claim ||= { rezervacija_id: 301, kind: 'no_show', revision: 0, amount_cents: 900, history: [] }
-          claim.statuss = statuss
-          if (action === 'partial') claim.proposed_cents = 500
-          if (action === 'resolve') Object.assign(claim, { awarded_cents: 500, refund_cents: 13850 })
-          claim.history.push({ id: ++claim.revision, role: signIn.persona.loma, event: action, details: { reason: 'QA evidence' }, evidence: [], created_at: new Date().toISOString() })
+          applyClaimAction(url.pathname.split('/').pop())
         }
         result = { booking: latestBooking, claim: latestBooking.claim, can_review: latestBooking.claim?.statuss === 'partial', comparison: latestBooking.comparison }
       } else if (url.pathname === '/api/admin/deposits') {
@@ -1375,6 +1367,36 @@ async function checkHandover (visit) {
   console.log('PASS physical receipt, inspection, comparison, objections and bilateral return signing')
 }
 
+function applyClaimAction (action) {
+  const statuss = { request_cancel: 'waiting', approve_cancel: 'completed', no_show: 'waiting', partial: 'partial', review: 'review', resolve: 'completed' }[action]
+  assert.ok(statuss)
+  if (action === 'request_cancel') {
+    latestBooking.can_cancel_paid = false
+    latestBooking.claim = { rezervacija_id: 301, kind: 'cancellation', revision: 0, amount_cents: 14_350, history: [] }
+  }
+  if (action === 'approve_cancel') {
+    latestBooking.reservation_status = 'cancelled'
+    latestBooking.cancelled_at = new Date().toISOString()
+    latestBooking.claim.stripe_refund_id = 're_301'
+    latestBooking.maksajumi[0].refund_status = 'succeeded'
+    latestBooking.deposit.statuss = 'refunded'
+  }
+  if (action === 'no_show') {
+    latestBooking.no_show_reported_at = new Date().toISOString()
+    latestBooking.claim = { rezervacija_id: 301, kind: 'no_show', revision: 0, amount_cents: 900, history: [] }
+  }
+  const claim = latestBooking.claim
+  claim.statuss = statuss
+  if (action === 'partial') {
+    claim.proposed_cents = 500
+  }
+  if (action === 'resolve') {
+    Object.assign(claim, { awarded_cents: 500, refund_cents: 13_850 })
+  }
+  const event = { request_cancel: 'cancel_requested', approve_cancel: 'booking_cancelled' }[action] || action
+  claim.history.push({ id: ++claim.revision, role: signIn.persona.loma, event, details: { reason: 'QA evidence' }, evidence: [], created_at: new Date().toISOString() })
+}
+
 async function checkClaims () {
   const end = new Date(Date.now() + 86_400_000).toISOString()
   latestBooking = {
@@ -1399,11 +1421,48 @@ async function checkClaims () {
       await screenshot('claim-' + name + '-' + width)
     }
   }
+  const original = structuredClone(latestBooking)
+  latestBooking.can_cancel_paid = true
+  const reservations = base + '/profile?section=reservations'
+  signIn.persona = signedInPersona(providerRole, true)
+  signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+  await evaluate('localStorage.setItem("easy-rent-locale","ru");localStorage.setItem("theme-mode","dark")')
+  await send('Page.navigate', { url: reservations })
+  await waitFor('document.querySelectorAll(".case header button").length === 2')
+  await click('.case header button')
+  await checkForm('provider-cancel')
+  assert.ok(await evaluate('document.querySelector(".claim-form button[type=submit]").disabled'))
+  await input('.claim-form textarea', 'Maintenance')
+  assert.ok(!await evaluate('document.querySelector(".claim-form button[type=submit]").disabled'))
+  signIn.persona = signedInPersona('klients', true)
+  await evaluate('localStorage.setItem("easy-rent-locale","lv");localStorage.setItem("theme-mode","light")')
+  await send('Page.navigate', { url: reservations })
+  await waitFor('document.documentElement.lang === "lv" && !!document.querySelector(".case header button")')
+  await click('.case header button')
+  await checkForm('client-cancel')
+  assert.match(await evaluate('document.querySelector(".estimate").innerText'), /143[.,]50/)
+  await click(submit)
+  await waitFor('!!document.querySelector(".statement")')
+  assert.equal(latestBooking.claim.statuss, 'waiting')
+  signIn.persona = signedInPersona(providerRole, true)
+  signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
+  await evaluate('localStorage.setItem("easy-rent-locale","en")')
+  await send('Page.navigate', { url: reservations })
+  await waitFor('document.documentElement.lang === "en" && !!document.querySelector(".case header button")')
+  await click('.case header button')
+  await waitFor('!!document.querySelector("[data-claim-action=approve_cancel]")')
+  await click('[data-claim-action=approve_cancel]')
+  await click(submit)
+  await waitFor('!document.querySelector(".reservation-card")')
+  await click('[data-tab=history]')
+  await waitFor('document.querySelector(".case [role=status]")?.textContent.includes("Completed")')
+  console.log('PASS cancellation reason, preview, approval and refund in history')
+  latestBooking = original
   signIn.persona = signedInPersona(providerRole, true)
   signIn.persona.pakalpojumu_sniedzejs.sniedzejs_id = 1
   await evaluate("localStorage.setItem('easy-rent-locale','ru');localStorage.setItem('theme-mode','dark')")
   await send('Page.navigate', { url: base + '/profile?section=reservations' })
-  await waitFor('!!document.querySelector(".case header button")')
+  await waitFor('document.documentElement.lang === "ru" && !!document.querySelector(".case header button")')
   await click('.case header button')
   await checkForm('provider')
   await input('.claim-form textarea', 'Missed pickup')

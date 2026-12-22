@@ -89,7 +89,8 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
         Route::get('/{id}/claim', [ClaimController::class, 'show'])->whereNumber('id')->middleware('throttle:60,1,claim-read');
         Route::get('/{id}/claim/evidence/{file}', [ClaimController::class, 'evidence'])->whereNumber(['id', 'file']);
         Route::post('/{id}/claim/{action}', [ClaimController::class, 'change'])->whereNumber('id')
-            ->whereIn('action', ['no_show', 'request', 'accept', 'partial', 'dispute', 'supplement'])->middleware('throttle:30,1,claim');
+            ->whereIn('action', ['no_show', 'request', 'accept', 'partial', 'dispute', 'supplement',
+                'request_cancel', 'cancel_booking', 'approve_cancel', 'contest_cancel'])->middleware('throttle:30,1,claim');
         foreach (['nodosana' => 'handover', 'atdosana' => 'return'] as $segment => $name) {
             Route::prefix("{id}/$segment")->whereNumber('id')->name($name.'.')->group(function () {
                 Route::get('/', [NodosanasAktsController::class, 'show'])->name('show')->middleware('throttle:90,1,handover-read');
@@ -147,7 +148,7 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministr
     Route::prefix('admin')->group(function () {
         Route::get('/claims', [AdminDataController::class, 'claims']);
         Route::post('/claims/{id}/{action}', [ClaimController::class, 'change'])
-            ->whereNumber('id')->whereIn('action', ['review', 'resolve', 'retry'])->middleware('throttle:30,1,claim');
+            ->whereNumber('id')->whereIn('action', ['review', 'resolve', 'retry', 'grant_cancel', 'deny_cancel'])->middleware('throttle:30,1,claim');
         Route::get('/deposits', [AdminDataController::class, 'deposits']);
         Route::post('/deposits/{id}/{action}', [DepositController::class, 'change'])
             ->whereNumber('id')->whereIn('action', ['resolve', 'retry'])->middleware('throttle:30,1,deposit');

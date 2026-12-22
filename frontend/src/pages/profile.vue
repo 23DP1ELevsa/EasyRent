@@ -94,6 +94,7 @@
   import { computed, onUnmounted, ref, watch } from 'vue'
   import { useRoute } from 'vue-router'
   import BookingFlow from '@/components/BookingFlow.vue'
+  import { claimStatus } from '@/components/claims/claims'
   import FavoritesSection from '@/components/FavoritesSection.vue'
   import IdentityVerification from '@/components/IdentityVerification.vue'
   import PaymentHistory from '@/components/PaymentHistory.vue'
@@ -156,7 +157,7 @@
         const id = item.rezervacija_id
         let message = ''
         if (item.return_conflict) message = t('calendar.returnConflict')
-        else if (item.claim && item.claim.statuss !== 'completed') message = t('claims.' + item.claim.kind) + ' · ' + t('claims.' + item.claim.statuss)
+        else if (item.claim && item.claim.statuss !== 'completed') message = t('claims.' + item.claim.kind) + ' · ' + t('claims.' + claimStatus(item))
         else if (!item.claim && client.value && item.deposit?.statuss === 'requested') message = t('deposit.notice', { id })
         else if (item.deposit?.statuss === 'refund_failed') message = t('deposit.refund_failed')
         else if (item.faktiskais_sakums && !item.returned_at && Date.parse(item.beigu_laiks) <= Date.now()) message = t('calendar.overdue')

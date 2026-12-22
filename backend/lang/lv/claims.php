@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'cancel_requested' => 'Klients lūdz atcelt rezervāciju. Apstipriniet vai nododiet jautājumu administratoram.',
+    'booking_cancelled' => 'Rezervācija atcelta. Pieprasīta pilna nomas maksas un drošības naudas atmaksa.',
+    'cancel_denied' => 'Administrators noraidīja atcelšanu. Rezervācija paliek spēkā.',
+    'cancel_refunded' => 'Rezervācija atcelta. Stripe apstiprināja pilnu atmaksu.',
     'unanswered' => 'Pretenzija bez atbildes ir pieejama administratora izskatīšanai',
     'terms' => 'Ja klients neierodas :minutes minūšu laikā pēc nomas sākuma, pēc klienta piekrišanas vai administratora lēmuma var ieturēt līdz :percent% no nomas maksas (:amount EUR). Drošības naudu atmaksā pilnībā.',
     'limit' => 'Pārbaudiet summu un pretenzijas apmēru.',

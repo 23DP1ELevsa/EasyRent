@@ -2,12 +2,16 @@
   <section class="case">
     <header>
       <div>
-        <h3><v-icon icon="mdi-scale-balance" size="20" /> {{ summary ? c[summary.kind] : c.title }}</h3>
-        <p v-if="summary">{{ c[summary.statuss] }} · <b>{{ money(summary.amount_cents) }}</b></p>
+        <h3><v-icon :icon="cancellation ? 'mdi-calendar-remove-outline' : 'mdi-scale-balance'" size="20" /> {{ summary ? c[summary.kind] : cancellation ? c.cancellation : c.title }}</h3>
+        <p v-if="summary">{{ c[claimStatus(current, summary)] }} · <b>{{ money(summary.amount_cents) }}</b></p>
+        <p v-if="current.cancelled_at && cancellation" role="status">
+          {{ t('payment.refund') }} · {{ refundState }}
+        </p>
       </div>
-      <v-btn v-if="!admin" color="primary" variant="tonal" @click="toggle">
-        {{ open ? t('map.close') : summary ? c.view : booking.return_signed_at ? c.create : c.report }}
+      <v-btn v-if="!admin" color="primary" variant="tonal" @click="toggle()">
+        {{ open ? t('map.close') : buttonTitle }}
       </v-btn>
+      <v-btn v-if="!open && !summary && cancellation && canReport && role === 'provider'" variant="outlined" @click="toggle('no_show')">{{ c.report }}</v-btn>
       <v-btn
         v-if="open"
         :aria-label="c.refresh"
@@ -38,7 +42,7 @@
           <DepositPanel v-if="record.deposit" read-only :record="record.deposit" role="admin" />
         </div>
         <p v-if="!admin && record.pricing_snapshot?.deductible_terms">{{ record.pricing_snapshot.deductible_terms[locale] }}</p>
-        <div v-if="claim" class="amounts">
+        <div v-if="claim && !cancellation" class="amounts">
           <div v-for="item in amounts" :key="item.key">
             <small>{{ c[item.key] }}</small>
             <strong>{{ money(item.value) }}</strong>
@@ -104,7 +108,7 @@
           </ol>
         </details>
         <template v-if="actions.length > 0">
-          <v-alert v-if="!['retry', 'review'].includes(action)" density="compact" type="info" variant="tonal">
+          <v-alert v-if="!['retry', 'review'].includes(action) && (!cancellation || action === 'no_show' || action === 'request')" density="compact" type="info" variant="tonal">
             {{ noShow ? c.noShowHint : c.noCharge }}
             <p v-if="!admin">{{ c.actionHint }}</p>
           </v-alert>
@@ -157,9 +161,9 @@
   import { actTime } from '../handover/return'
   import ReturnComparison from '../handover/ReturnComparison.vue'
   import ClaimForm from './ClaimForm.vue'
-  import { actionsFor, timeline } from './claims'
+  import { actionsFor, claimStatus, timeline } from './claims'
 
-  const props = defineProps({ booking: { type: Object, required: true }, role: { type: String, required: true } })
+  const props = defineProps({ booking: { type: Object, required: true }, role: { type: String, required: true }, canReport: Boolean })
   const emit = defineEmits(['changed'])
   const { h, t, locale } = useHandoverLocale(true)
   const { h: handover } = useHandoverLocale()
@@ -179,12 +183,24 @@
   const claim = computed(() => state.value?.claim)
   const summary = computed(() => claim.value || props.booking.claim)
   const record = computed(() => state.value.booking)
+  const current = computed(() => state.value?.booking || props.booking)
+  const cancellation = computed(() => summary.value ? summary.value.kind === 'cancellation' : current.value.can_cancel_paid)
+  const buttonTitle = computed(() => {
+    if (summary.value) return cancellation.value ? c.value.viewCancel : c.value.view
+    if (cancellation.value) return props.role === 'provider' ? c.value.cancel_booking : c.value.request_cancel
+    return props.booking.return_signed_at ? c.value.create : c.value.report
+  })
+  const refundState = computed(() => {
+    if (summary.value.error_code) return t('deposit.' + summary.value.error_code)
+    const status = current.value.maksajumi?.[0]?.refund_status
+    return status && (summary.value.stripe_refund_id || status === 'succeeded') ? refundLabel(status) : c.value.awaitingStripe
+  })
   const vehicle = computed(() => record.value.transporta_snapshot || record.value.transportlidzeklis)
   const people = computed(() => [record.value.klients?.persona, record.value.transportlidzeklis?.sniedzejs?.persona])
   const comparison = computed(() => state.value.comparison)
-  const noShow = computed(() => claim.value?.kind === 'no_show' || (!claim.value && !record.value.return_signed_at))
+  const noShow = computed(() => action.value === 'no_show' || claim.value?.kind === 'no_show' || (!claim.value && !record.value.return_signed_at))
   const inspection = side => side === 'before' ? comparison.value.before : comparison.value.inspection
-  const actions = computed(() => actionsFor(props.role, state.value))
+  const actions = computed(() => actionsFor(props.role, state.value, props.canReport))
   const statements = computed(() => claim.value?.history.filter(entry => entry.role !== 'system' && entry.event !== 'review') || [])
   const amounts = computed(() => [
     { key: 'amount', value: claim.value.amount_cents },
@@ -221,20 +237,20 @@
       else load()
     }
   })
-  function toggle () {
+  function toggle (initial) {
     if (busy.value) return
     open.value = !open.value
-    if (open.value) load()
+    if (open.value) load(initial)
     else state.value = null
   }
-  async function load () {
+  async function load (initial) {
     if (busy.value) return
     state.value = null
     error.value = ''
     busy.value = true
     try {
       state.value = await read(base + '/claim', { signal: lifetime.signal })
-      action.value = claim.value ? '' : actions.value[0]
+      action.value = claim.value ? '' : (actions.value.includes(initial) ? initial : actions.value[0])
     } catch {
       error.value = t('deposit.error')
     } finally {

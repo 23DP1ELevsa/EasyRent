@@ -1,21 +1,52 @@
 export const claimStates = ['waiting', 'partial', 'disputed', 'review', 'decided', 'settling', 'refund_failed', 'completed']
 export const categories = ['late', 'damage', 'energy', 'missing', 'dirt', 'breach']
 
-export function actionsFor (role, { claim, booking, can_review }) {
-  if (!claim) {
-    return role === 'provider' ? [booking.return_signed_at ? 'request' : 'no_show'] : []
+export function cancellationDeclined (booking, claim = booking.claim) {
+  return claim?.kind === 'cancellation' && claim.statuss === 'completed' && !booking.cancelled_at
+}
+
+export function claimStatus (booking, claim = booking.claim) {
+  if (cancellationDeclined(booking, claim)) {
+    return 'cancel_denied'
+  }
+  if (claim.kind === 'cancellation' && claim.statuss === 'waiting') {
+    return 'waitingProvider'
+  }
+  return claim.statuss
+}
+
+export function actionsFor (role, { claim, booking, can_review }, canReport = true) {
+  if (!claim || cancellationDeclined(booking, claim)) {
+    if (role === 'admin' || booking.cancelled_at) {
+      return []
+    }
+    const actions = []
+    if (booking.can_cancel_paid) {
+      actions.push(role === 'provider' ? 'cancel_booking' : 'request_cancel')
+    }
+    if (role === 'provider') {
+      if (booking.return_signed_at && (!booking.deposit || booking.deposit.statuss === 'awaiting_return')) {
+        actions.push('request')
+      } else if (canReport && !booking.faktiskais_sakums) {
+        actions.push('no_show')
+      }
+    }
+    return actions
   }
   if (role === 'admin') {
     if (can_review) {
       return ['review']
     }
     if (claim.statuss === 'review') {
-      return ['resolve']
+      return claim.kind === 'cancellation' ? ['grant_cancel', 'deny_cancel'] : ['resolve']
     }
     if (claim.statuss === 'refund_failed' && claim.error_code === 'refund_failed') {
       return ['retry']
     }
     return []
+  }
+  if (claim.statuss === 'waiting' && claim.kind === 'cancellation') {
+    return role === 'provider' ? ['approve_cancel', 'contest_cancel'] : []
   }
   if (claim.statuss === 'waiting' && role === 'client') {
     return ['accept', 'partial', 'dispute', 'supplement']

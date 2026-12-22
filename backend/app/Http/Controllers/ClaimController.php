@@ -24,13 +24,14 @@ final class ClaimController extends Controller
             $user = $request->user();
             ClaimWorkflow::authorize($user, $booking);
             $case = $booking->claim;
-            abort_unless($booking->apmaksas_statuss === 'apmaksata' && ($case ||
+            abort_unless($booking->apmaksas_statuss === 'apmaksata' && ($case || $booking->canCancelPaid() ||
                 ($user->loma === 'pakalpojumu_sniedzejs' && ($booking->return_signed_at ||
                     (! $booking->faktiskais_sakums && isset($booking->pricing_snapshot['no_show']))))), 404);
             $case?->load('history.evidence:id,event_id,mime_type');
             $booking->load(['ligums', 'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
                 'maksajumi:maksajums_id,rezervacija_id,statuss,summa,paid_at,is_test,stripe_status,refund_status,rekins',
                 'maksajumi.refunds']);
+            $booking->setAttribute('can_cancel_paid', $booking->canCancelPaid());
             $booking->unsetRelation('claim')->append('reservation_status');
             $state = [
                 'booking' => $booking, 'claim' => $case, 'server_time' => now(),

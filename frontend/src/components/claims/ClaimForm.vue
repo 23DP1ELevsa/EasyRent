@@ -1,6 +1,14 @@
 <template>
   <form class="claim-form" @submit.prevent="submit">
     <strong>{{ title }}</strong>
+    <v-alert v-if="cancelAction" density="compact" type="warning" variant="tonal">
+      <span class="cancel-warning">{{ c[cancelAction] }}</span>
+    </v-alert>
+    <div v-if="fullRefund" class="estimate">
+      <p>{{ t('deposit.rental') }} <b>{{ money(total - deposit) }}</b></p>
+      <p>{{ t('deposit.title') }} <b>{{ money(deposit) }}</b></p>
+      <p>{{ c.estimated }} <b>{{ money(total) }}</b></p>
+    </div>
     <template v-if="action === 'request'">
       <v-select
         v-model="selected"
@@ -62,12 +70,12 @@
       v-model="reason"
       auto-grow
       hide-details
-      :label="action === 'accept' ? t('deposit.comment') : c.explain + ' *'"
+      :label="action === 'accept' ? t('deposit.comment') : (cancelAction ? c.reason : c.explain) + ' *'"
       maxlength="2000"
       rows="3"
       variant="outlined"
     />
-    <label v-if="needsText && action !== 'resolve'" class="attachment">
+    <label v-if="needsText && !cancelAction && action !== 'resolve'" class="attachment">
       <span>{{ t('deposit.evidence') }} · {{ c.optional }}</span>
       <v-file-input
         v-model="files"
@@ -117,10 +125,17 @@
   const adjustment = ref('')
   const files = ref([])
   const amount = ref(initial.claimAmount || '')
-  const needsText = !['review', 'retry'].includes(props.action)
+  const cancelAction = {
+    request_cancel: 'cancelTerms', cancel_booking: 'cancelWarning', approve_cancel: 'cancelWarning',
+    grant_cancel: 'cancelWarning', contest_cancel: 'contestHint', deny_cancel: 'denyHint',
+  }[props.action]
+  const fullRefund = ['request_cancel', 'cancel_booking', 'approve_cancel', 'grant_cancel'].includes(props.action)
+  const total = Math.round(Number(props.state.booking.kopa_summa) * 100)
+  const deposit = props.state.booking.pricing_snapshot?.deposit_cents || 0
+  const needsText = !['review', 'retry', 'request_cancel', 'approve_cancel'].includes(props.action)
   const needsAmount = ['request', 'partial', 'resolve'].includes(props.action)
   const noShow = props.state.claim?.kind === 'no_show' || props.action === 'no_show'
-  const limit = props.state.claim?.amount_cents ?? props.state.booking.pricing_snapshot?.no_show?.fee_cents
+  const limit = props.action === 'no_show' ? props.state.booking.pricing_snapshot.no_show.fee_cents : props.state.claim?.amount_cents
   const cents = computed(() => needsAmount ? inputCents(amount.value) : limit)
   const deductible = props.state.booking.pricing_snapshot?.deductible_cents
   const damageAmount = ref('')
@@ -175,6 +190,7 @@
 .choices, .estimate p { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .estimate { background: var(--er-bg-soft); padding: 14px; border-radius: var(--er-radius-md); }
 .estimate p { justify-content: space-between; }
+.cancel-warning { color: var(--er-text); }
 .attachment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: .85rem; }
 .claim-form :deep(.v-messages__message) { line-height: 1.4; }
 </style>

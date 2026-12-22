@@ -38,6 +38,16 @@ final class Pretenzija extends Model
             || ($this->statuss === 'waiting' && $this->created_at->copy()->addHours(self::RESPONSE_HOURS)->lte(now()));
     }
 
+    public function combinedRefund(): bool
+    {
+        return in_array($this->kind, ['no_show', 'cancellation'], true);
+    }
+
+    public function cancellationDeclined(): bool
+    {
+        return $this->kind === 'cancellation' && $this->statuss === 'completed' && ! $this->refund_key;
+    }
+
     // Called with the booking or payment locked. History is append-only.
     public function record(string $event, string $state, ?Persona $actor = null, array $details = [], array $files = []): void
     {
@@ -53,6 +63,9 @@ final class Pretenzija extends Model
             $row->evidence()->create(['mime_type' => $file->getMimeType(), 'content' => base64_encode($file->getContent())]);
         }
         if ($event !== 'settling') {
+            if ($this->kind === 'cancellation' && $event === 'completed') {
+                $event = 'cancel_refunded';
+            }
             RentalNotices::parties($this->getKey(), $event, 'claim-'.$row->id, $actor?->getKey());
         }
     }

@@ -35,7 +35,7 @@
     </div>
     <DocumentSigning
       v-if="signing"
-      :key="signingPath"
+      :key="signingPath + inactive"
       ref="signatures"
       :agreement="agreement"
       :downloading="downloading"
@@ -152,6 +152,7 @@
   const paid = computed(() => props.booking.apmaksas_statuss === 'apmaksata')
   const waiting = computed(() => props.provider && !paid.value)
   const inactive = computed(() => ['cancelled', 'expired'].includes(props.booking.reservation_status)
+    || (props.booking.claim?.kind === 'cancellation' && props.booking.claim.statuss !== 'completed')
     || props.booking.cancelled_at || props.booking.expired_at)
   const language = ref('lv')
   const base = computed(() => '/api/rezervacijas/' + props.booking.rezervacija_id + '/ligums/')
@@ -188,7 +189,7 @@
     open.value = false
   }
 
-  watch([signingPath, signing], () => {
+  watch([signingPath, signing, inactive], () => {
     handed.value = false
     signed.value = false
     canReview.value = false

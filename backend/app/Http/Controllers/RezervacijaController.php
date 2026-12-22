@@ -88,11 +88,12 @@ class RezervacijaController extends Controller
             ? $q->select('maksajums_id', 'rezervacija_id', 'summa', 'currency', 'payment_method', 'is_test',
                 'statuss', 'stripe_status', 'paid_at', 'created_at', 'refund_status')
                 ->with('refunds:maksajums_id,amount_cents,status,requested_at,refunded_at')
-            : $q->select('rezervacija_id', 'is_test', 'statuss', 'summa')]);
+            : $q->select('rezervacija_id', 'is_test', 'statuss', 'summa', 'refund_status')]);
 
         $reservations = $query->get()->each(function (Rezervacija $reservation) {
             $reservation->append('reservation_status');
             $reservation->showDepositStatus();
+            $reservation->setAttribute('can_cancel_paid', $reservation->canCancelPaid());
             if ($reservation->apmaksas_statuss === 'neapmaksata') {
                 $reservation->setAttribute('server_time', now()->toISOString());
             }
@@ -144,7 +145,7 @@ class RezervacijaController extends Controller
             if ($vehicle && $vehicle->statuss !== 'neaktivs') {
                 $reservation->transportlidzeklis?->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
             }
-            if ($persona->loma !== 'klients' || $reservation->apmaksas_statuss !== 'apmaksata') {
+            if ($persona->loma !== 'klients' || $reservation->apmaksas_statuss !== 'apmaksata' || $reservation->cancelled_at) {
                 continue;
             }
             $location = $vehicle?->sniedzejs?->publicPickupLocation();

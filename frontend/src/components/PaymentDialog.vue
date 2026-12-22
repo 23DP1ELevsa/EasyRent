@@ -164,7 +164,7 @@
   const error = ref('')
   const problem = computed(() => syncError.value || error.value)
   const pending = computed(() => booking.value?.reservation_status === 'pending_payment')
-  const confirmed = computed(() => booking.value?.apmaksas_statuss === 'apmaksata')
+  const confirmed = computed(() => booking.value?.apmaksas_statuss === 'apmaksata' && !booking.value.cancelled_at)
   const pricing = computed(() => booking.value.pricing_snapshot)
   const rate = computed(() => {
     const { unit, settings } = pricing.value

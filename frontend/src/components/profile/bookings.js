@@ -7,6 +7,9 @@ export function prepareBookings (items, received = performance.now()) {
 }
 
 export function rentalState (item, now) {
+  if (item.cancelled_at || item.reservation_status === 'cancelled') {
+    return 'cancelled'
+  }
   if (item.no_show_closed_at) {
     return 'no_show'
   }
@@ -47,7 +50,7 @@ export function groupBookings (bookings, now, clock) {
         active.push(item)
         continue
       }
-      if (!['uncollected', 'no_show'].includes(state)) {
+      if (!['uncollected', 'no_show', 'cancelled'].includes(state)) {
         completed++
       }
     } else if (item.reservation_status === 'pending_payment' && item.deadline > clock) {

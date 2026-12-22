@@ -1,4 +1,4 @@
-import { claimStates } from '../components/claims/claims.js'
+import { claimStates, claimStatus } from '../components/claims/claims.js'
 import { depositStates } from '../utils/deposit.js'
 
 export const roles = ['klients', 'pakalpojumu_sniedzejs', 'administrators']
@@ -93,7 +93,7 @@ export const sections = {
     columns: [
       column('rezervacija_id', 'bookingId', 'id', 'rezervacija_id'),
       column('kind', 'claims.kind', 'claim'),
-      column('statuss', 'status', 'claim', 'statuss'),
+      column('statuss', 'status', 'claim', 'statuss', row => claimStatus(row.rezervacija, row)),
       column('amount_cents', 'claims.amount', 'money', 'amount_cents', row => row.amount_cents / 100),
       party('client', 'client', row => row.rezervacija?.klients?.persona),
       party('provider', 'provider', row => row.rezervacija?.transportlidzeklis?.sniedzejs?.persona),

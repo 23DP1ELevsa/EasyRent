@@ -61,7 +61,9 @@ final class ClaimWorkflow
                 'clause' => 'required|integer|min:1', 'adjustment' => 'nullable|string|max:2000',
             ];
         }
-        if (! in_array($action, ['retry', 'review', 'complete', 'refund'], true)) {
+        if (in_array($action, ['cancel_booking', 'contest_cancel', 'grant_cancel', 'deny_cancel'], true)) {
+            $rules['reason'] = 'required|string|max:2000';
+        } elseif (! in_array($action, ['retry', 'review', 'complete', 'refund', 'request_cancel', 'approve_cancel'], true)) {
             $optional = $action === 'accept' || ($compat && $action === 'dispute');
             $rules['reason'] = ($optional ? 'nullable' : 'required').'|string|max:2000';
             if ($action !== 'resolve') {
@@ -80,6 +82,9 @@ final class ClaimWorkflow
     public static function change(Request $request, int $id, string $action, bool $compat = false): void
     {
         $roles = match ($action) {
+            'request_cancel' => [self::CLIENT],
+            'cancel_booking', 'approve_cancel', 'contest_cancel' => [self::OWNER],
+            'grant_cancel', 'deny_cancel' => [self::ADMIN],
             'complete', 'refund', 'request', 'legacy', 'no_show' => [self::OWNER],
             'accept', 'partial', 'dispute' => [self::CLIENT],
             'supplement' => [self::OWNER, self::CLIENT],
@@ -101,7 +106,8 @@ final class ClaimWorkflow
             $payment = $booking->maksajumi()->lockForUpdate()->first();
             $deposit = $booking->deposit()->lockForUpdate()->first();
             $case = $booking->claim()->lockForUpdate()->first();
-            abort_unless($booking->apmaksas_statuss === 'apmaksata' && ! $booking->cancelled_at && ! $booking->expired_at
+            $retryCancellation = $action === 'retry' && $case?->kind === 'cancellation' && $booking->cancelled_at;
+            abort_unless($booking->apmaksas_statuss === 'apmaksata' && (! $booking->cancelled_at || $retryCancellation) && ! $booking->expired_at
                 && $payment?->is_test && $payment->rekins && $payment->paid_at && $payment->stripe_charge_id
                 && $payment->stripe_status === 'succeeded' && $payment->currency === 'eur'
                 && $payment->summa === $booking->kopa_summa
@@ -109,11 +115,17 @@ final class ClaimWorkflow
                 409, __('deposit.conflict'));
 
             $workflow = new self($booking, $payment, $deposit, $actor);
+            // One case per booking. Keep the revision and all statements if the
+            // booking continues after a declined cancellation.
+            $previous = $case?->cancellationDeclined() ? $case : null;
             if ($compat) {
                 // Older clients cannot bypass the revision check or act on a different amount.
-                abort_if($case && $case->kind !== 'legacy', 409, __('deposit.conflict'));
+                abort_if($case && ! $previous && $case->kind !== 'legacy', 409, __('deposit.conflict'));
             } else {
                 abort_unless((int) $input['revision'] === ($case?->revision ?? 0), 409, __('deposit.conflict'));
+            }
+            if ($previous) {
+                $case = null;
             }
             abort_if($payment->sync_until?->isFuture(), 409, __('deposit.conflict'));
             if ($action === 'retry') {
@@ -123,6 +135,11 @@ final class ClaimWorkflow
                 }
 
                 return $workflow->retry($case);
+            }
+            if ($case?->kind === 'cancellation' || in_array($action, [
+                'request_cancel', 'cancel_booking', 'approve_cancel', 'contest_cancel', 'grant_cancel', 'deny_cancel',
+            ], true)) {
+                return $workflow->cancellation($action, $input, $case, $previous);
             }
             abort_if($payment->refund_status || $deposit?->refunded_cents, 409, __('deposit.conflict'));
             if ($action === 'complete') {
@@ -156,7 +173,7 @@ final class ClaimWorkflow
             }
             if (in_array($action, ['request', 'legacy', 'no_show'], true)) {
                 abort_if($case, 409, __('deposit.conflict'));
-                $workflow->open($action, $details, $files, $amount, $inspection);
+                $workflow->open($action, $details, $files, $amount, $inspection, $previous);
 
                 return null;
             }
@@ -172,6 +189,66 @@ final class ClaimWorkflow
                 logger()->warning('Refund deferred to payments:reconcile', ['booking' => $id, 'type' => $e::class]);
             }
         }
+    }
+
+    private function newCase(string $kind, ?Pretenzija $previous): Pretenzija
+    {
+        $case = $previous ?? new Pretenzija;
+        $case->rezervacija_id = $this->booking->getKey();
+        $case->revision ??= 0;
+        $case->created_at = now();
+        $case->kind = $kind;
+
+        return $case;
+    }
+
+    private function cancellation(string $action, array $input, ?Pretenzija $case, ?Pretenzija $previous): ?Maksajums
+    {
+        $booking = $this->booking;
+        $total = RentalPricing::cents($this->payment->summa);
+        $details = array_intersect_key($input, ['reason' => true]);
+        if ($case) {
+            abort_unless($case->kind === 'cancellation' && $case->amount_cents === $total, 409);
+            // A dispute can still be closed without moving money if Stripe has
+            // changed since the request, or a legacy pickup time has passed.
+            if (in_array($action, ['review', 'supplement'], true)) {
+                return $this->respond($case, $action, $details, $input['evidence'] ?? [], null, false);
+            }
+            if ($action === 'contest_cancel' && $case->statuss === 'waiting') {
+                $case->record('disputed', 'disputed', $this->actor, $details);
+
+                return null;
+            }
+            if ($action === 'deny_cancel' && $case->statuss === 'review') {
+                $case->record('cancel_denied', 'completed', $this->actor, $details);
+
+                return null;
+            }
+            abort_unless(($action === 'approve_cancel' && $case->statuss === 'waiting')
+                || ($action === 'grant_cancel' && $case->statuss === 'review'), 409);
+        }
+
+        abort_unless($booking->beforeHandover() && $this->payment->stripe_intent_id && ! $this->payment->refund_status
+            && $this->payment->statuss === 'apstiprinats' && ! $this->payment->refunds()->exists()
+            && (! $this->deposit || ($this->deposit->statuss === 'paid' && ! $this->deposit->refunded_cents))
+            && ($booking->pricing_snapshot['total'] ?? null) === $this->payment->summa, 409, __('deposit.conflict'));
+        if (! $case) {
+            abort_unless(in_array($action, ['request_cancel', 'cancel_booking'], true), 409);
+            $case = $this->newCase('cancellation', $previous);
+            $case->amount_cents = $total;
+            if ($action === 'request_cancel') {
+                $case->record('cancel_requested', 'waiting', $this->actor, ['amount_cents' => $total]);
+
+                return null;
+            }
+        }
+
+        $booking->cancelled_at = now();
+        $booking->saveOrFail();
+        $case->refund_cents = $total;
+        $case->record('booking_cancelled', 'settling', $this->actor, $details + ['refund_cents' => $total]);
+
+        return $this->refund($case);
     }
 
     private function reportNoShow(): int
@@ -196,12 +273,9 @@ final class ClaimWorkflow
         return $terms['fee_cents'];
     }
 
-    private function open(string $action, array $details, array $files, ?int $amount, ?array $inspection): void
+    private function open(string $action, array $details, array $files, ?int $amount, ?array $inspection, ?Pretenzija $previous): void
     {
-        $case = new Pretenzija;
-        $case->rezervacija_id = $this->booking->getKey();
-        $case->revision = 0;
-        $case->kind = $action;
+        $case = $this->newCase($action, $previous);
         if ($action === 'no_show') {
             $amount = $this->reportNoShow();
         } else {
@@ -305,7 +379,7 @@ final class ClaimWorkflow
 
     private function retry(?Pretenzija $case): Maksajums
     {
-        $source = $case?->kind === 'no_show' ? $case : $this->deposit;
+        $source = $case?->combinedRefund() ? $case : $this->deposit;
         abort_unless((! $case || $case->statuss === 'refund_failed') && $source?->error_code === 'refund_failed'
             && $source->stripe_refund_id && $this->payment->refunds()->whereKey($source->stripe_refund_id)
                 ->whereIn('status', ['failed', 'canceled'])->exists(), 409, __('deposit.conflict'));
@@ -321,7 +395,7 @@ final class ClaimWorkflow
     {
         abort_if($this->deposit?->refunded_cents, 409, __('deposit.conflict'));
         abort_unless(StripeGateway::configured(), 503, __('payment.configuration'));
-        $source = $case?->kind === 'no_show' ? $case : $this->deposit;
+        $source = $case?->combinedRefund() ? $case : $this->deposit;
         $source->refund_key = (string) Str::uuid();
         $source->refund_started_at = now();
         $source->stripe_refund_id = null;

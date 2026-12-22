@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'cancel_requested' => 'The customer requested cancellation. Confirm or refer it to an administrator.',
+    'booking_cancelled' => 'Booking cancelled. A full refund of rent and deposit has been requested.',
+    'cancel_denied' => 'The administrator declined cancellation. The booking remains valid.',
+    'cancel_refunded' => 'Booking cancelled. Stripe confirmed the full refund.',
     'unanswered' => 'An unanswered claim is ready for administrator review',
     'terms' => 'If pickup is missed by :minutes minutes, up to :percent% of the rent (EUR :amount) may be retained after client consent or an administrator decision. The deposit is refunded in full.',
     'limit' => 'Check the amount against the claim.',
