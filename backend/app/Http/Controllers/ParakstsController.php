@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Contracts\RentalAgreement;
+use App\Signing\HandoverDocument;
 use App\Signing\RentalDocument;
+use App\Signing\SignableDocument;
 use App\Signing\Signing;
 use App\Signing\SigningNotices;
 use App\Signing\SigningState;
@@ -13,8 +15,15 @@ use Illuminate\Support\Facades\DB;
 
 final class ParakstsController extends Controller
 {
-    private function readable(Request $request, int $id): RentalDocument
+    private function readable(Request $request, int $id): SignableDocument
     {
+        if ($request->routeIs('handover.*')) {
+            $document = HandoverDocument::load($id);
+            abort_unless($document->role($request->user()) && $document->rental->booking->apmaksas_statuss === 'apmaksata', 404);
+            $document->version();
+
+            return $document;
+        }
         $document = RentalDocument::load($id);
         $user = $request->user();
         abort_unless($document->booking->apmaksas_statuss === 'apmaksata'
@@ -46,11 +55,12 @@ final class ParakstsController extends Controller
         abort_if(array_diff_key($request->all(), $rules), 422);
         $input = $request->validate($rules);
         try {
-            [$document, $event] = Signing::change(RentalDocument::class, $id, $request->user(), $input, $session);
+            $type = $request->routeIs('handover.*') ? HandoverDocument::class : RentalDocument::class;
+            [$document, $event] = Signing::change($type, $id, $request->user(), $input, $session);
         } catch (DecryptException) {
             abort(409);
         }
-        if ($event) {
+        if ($event && $document instanceof RentalDocument) {
             SigningNotices::send($document->agreement, $event, $request->user()->getKey());
         }
 
@@ -68,7 +78,7 @@ final class ParakstsController extends Controller
 
         return response($bytes, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="'.$document->agreement->numurs.'-lv-demo.pdf"',
+            'Content-Disposition' => 'attachment; filename="'.($document instanceof HandoverDocument ? $document->act : $document->agreement)->numurs.'-lv-demo.pdf"',
             'X-Content-Type-Options' => 'nosniff',
             'X-Content-SHA256' => $digest,
             'Cache-Control' => 'private, no-store',

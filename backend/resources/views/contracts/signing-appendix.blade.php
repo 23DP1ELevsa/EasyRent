@@ -6,6 +6,10 @@
         Šī ir simulācija. Tā neveido elektronisko parakstu, kvalificētu sertifikātu vai uzticamu laika zīmogu.
         Norādīts EasyRent servera reģistrētais laiks Rīgas laika joslā.
     </div>
+    @isset($actual)
+        <h2>Transportlīdzeklis nodots · Noma uzsākta</h2>
+        <p>Faktiskā nodošana un nomas sākums · <b>{{ $actual }}</b> (Europe/Riga)</p>
+    @endisset
     <h2>Sākotnējais dokuments latviešu valodā</h2>
     <p>Oriģinālā PDF faila SHA-256</p>
     <p style="font-size: 9pt">{{ $sourceHash }}</p>

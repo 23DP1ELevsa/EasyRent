@@ -11,11 +11,11 @@ export default {
     choose: 'Izvēlieties parakstīšanas metodi', demo: 'Tikai simulācija. Parakstam nav juridiska spēka. PIN kodi un īsta karte nav vajadzīgi.',
     connect: 'Pievienot testa karti', check: 'Pārbaudīt karti', ready: 'Testa karte pārbaudīta', confirm: 'Apstiprināt parakstīšanu',
     rejection: 'Rezervācija un maksājumi paliek spēkā. Parakstīšanu var mēģināt vēlreiz.',
-    unavailable: 'Neizdevās ielādēt parakstīšanas datus.', changed: 'Pārbaudiet statusu un vēlreiz atveriet līgumu.',
+    unavailable: 'Neizdevās ielādēt parakstīšanas datus.', changed: 'Pārbaudiet statusu un vēlreiz atveriet dokumentu.',
     remaining: 'Atlikušais laiks', disabled: 'Testa parakstīšana ir izslēgta.',
   },
   ru: {
-    name: 'Чтобы имя и фамилия вошли в приложение к договору, сначала заполните оба поля в профиле.',
+    name: 'Чтобы имя и фамилия вошли в приложение о подписях, сначала заполните оба поля в профиле.',
     unsigned: 'Не подписан', waiting_iznomatajs: 'Ожидает подписи арендодателя', waiting_nomnieks: 'Ожидает подписи арендатора',
     completed: 'Подписан в тестовом режиме', rejected: 'Подписание отклонено', pending: 'Ожидание подтверждения',
     cancelled: 'Подписание отменено', failed: 'Ошибка подписания', expired: 'Время ожидания истекло', signed: 'Тестовая подпись сохранена',
@@ -26,7 +26,7 @@ export default {
     choose: 'Выберите способ подписания', demo: 'Только симуляция. Подпись не имеет юридической силы. PIN-коды и настоящая карта не нужны.',
     connect: 'Подключить тестовую карту', check: 'Проверить карту', ready: 'Тестовая карта проверена', confirm: 'Подтвердить подписание',
     rejection: 'Бронирование и платежи остаются без изменений. Можно повторить попытку.',
-    unavailable: 'Не удалось загрузить данные о подписях.', changed: 'Проверьте статус и откройте договор заново.',
+    unavailable: 'Не удалось загрузить данные о подписях.', changed: 'Проверьте статус и откройте документ заново.',
     remaining: 'Осталось', disabled: 'Тестовое подписание отключено.',
   },
   en: {
@@ -41,7 +41,7 @@ export default {
     choose: 'Choose a signing method', demo: 'Simulation only. This signature has no legal effect. No PIN or real card is needed.',
     connect: 'Connect test card', check: 'Check card', ready: 'Test card verified', confirm: 'Confirm signing',
     rejection: 'The booking and payments are unchanged. You can try signing again.',
-    unavailable: 'Could not load signing details.', changed: 'Check the status and reopen the agreement.',
+    unavailable: 'Could not load signing details.', changed: 'Check the status and reopen the document.',
     remaining: 'Time left', disabled: 'Test signing is turned off.',
   },
 }

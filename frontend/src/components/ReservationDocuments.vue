@@ -43,7 +43,9 @@
       @available="canReview = $event"
       @download="download(true)"
       @review="openOriginal"
+      @state="signed = Boolean($event.role && $event.status === 'completed')"
     />
+    <HandoverPanel v-if="signing && signed && !inactive" :key="booking.rezervacija_id" :booking="booking" />
     <slot name="additional-documents" />
     <v-dialog
       v-if="agreement"
@@ -118,13 +120,15 @@
 </template>
 
 <script setup>
-  import { computed, onBeforeUnmount, ref, watch } from 'vue'
+  import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
   import { useDisplay } from 'vuetify'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import ContractPreview from './ContractPreview.vue'
   import DocumentSigning from './DocumentSigning.vue'
+
+  const HandoverPanel = defineAsyncComponent(() => import('./handover/HandoverPanel.vue'))
 
   const props = defineProps({ booking: { type: Object, required: true }, provider: Boolean })
   const { t, supportedLanguages } = useLocale()
@@ -141,6 +145,7 @@
   const signingPath = computed(() => base.value + 'paraksti')
   const signing = computed(() => paid.value && agreement.value?.signing)
   const signatures = ref(null)
+  const signed = ref(false)
   const canReview = ref(false)
   const review = ref(null)
   const agreed = ref(false)
@@ -168,6 +173,7 @@
   }
 
   watch([signingPath, signing], () => {
+    signed.value = false
     canReview.value = false
     open.value = false
   })

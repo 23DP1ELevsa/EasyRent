@@ -25,7 +25,7 @@ async function decodePhoto (file) {
   }
 }
 
-export async function prepareVehiclePhoto (file) {
+export async function prepareVehiclePhoto (file, { maxSide = MAX_SIDE, maxBytes = MAX_BYTES, qualities = [0.9, 0.82, 0.73, 0.62] } = {}) {
   const allowedType = /^(image\/(jpeg|png|webp|hei[cf](?:-sequence)?))$/i
   if (!(allowedType.test(file.type) || (!file.type && /\.(jpe?g|png|webp|hei[cf])$/i.test(file.name)))) {
     throw new Error('invalid')
@@ -43,7 +43,7 @@ export async function prepareVehiclePhoto (file) {
     const canvas = document.createElement('canvas')
     const width = image.naturalWidth || image.width
     const height = image.naturalHeight || image.height
-    const scale = Math.min(1, MAX_SIDE / Math.max(width, height))
+    const scale = Math.min(1, maxSide / Math.max(width, height))
     canvas.width = Math.max(1, Math.round(width * scale))
     canvas.height = Math.max(1, Math.round(height * scale))
     const context = canvas.getContext('2d', { alpha: false })
@@ -51,9 +51,9 @@ export async function prepareVehiclePhoto (file) {
     context.fillRect(0, 0, canvas.width, canvas.height)
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
 
-    for (const quality of [0.9, 0.82, 0.73, 0.62]) {
+    for (const quality of qualities) {
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
-      if (blob && blob.size <= MAX_BYTES) {
+      if (blob && blob.size <= maxBytes) {
         return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: blob.type })
       }
     }

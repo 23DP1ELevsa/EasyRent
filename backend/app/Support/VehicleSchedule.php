@@ -29,8 +29,10 @@ final class VehicleSchedule
         }
 
         $events = [];
+        $bookings->addSelect('faktiskais_sakums');
         foreach ($bookings->get() as $booking) {
-            $interval = $this->interval($booking->sakuma_laiks, $booking->beigu_laiks);
+            $start = $booking->faktiskais_sakums?->min($booking->sakuma_laiks) ?? $booking->sakuma_laiks;
+            $interval = $this->interval($start, $booking->beigu_laiks);
             if ($timeline && $booking->apmaksas_statuss === 'neapmaksata' && $booking->expires_at) {
                 $interval['temporary'] = true;
             }

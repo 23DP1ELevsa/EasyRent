@@ -69,13 +69,18 @@ final class RentalAgreement
 
     public static function read(NomasLigums $record, string $locale): array
     {
+        return self::snapshot($record)['documents'][$locale] ?? abort(404);
+    }
+
+    public static function snapshot(NomasLigums $record): array
+    {
         try {
             $json = $record->saturs;
             abort_unless(hash_equals($record->sha256, hash('sha256', $json)), 409);
             $data = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
             abort_unless($data['metadata'] === self::metadata($record), 409);
 
-            return $data['documents'][$locale] ?? abort(404);
+            return $data;
         } catch (DecryptException|\JsonException) {
             abort(409);
         }

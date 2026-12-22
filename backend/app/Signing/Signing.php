@@ -156,6 +156,9 @@ final class Signing
         // If the appendix fails, roll back the second signature too. Its session
         // can then be retried without leaving an inaccessible completed document.
         ksort($signatures);
+        if ($document instanceof OnSigningCompleted) {
+            $document->complete($signature);
+        }
         $bytes = $document->finalPdf($signatures, $binding['sha256']);
         Completed::forceCreate($binding + [
             'pdf_sha256' => hash('sha256', $bytes),

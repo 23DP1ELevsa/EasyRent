@@ -384,7 +384,7 @@ class AccountConcurrencyTest extends TestCase
     public function test_parallel_rental_signatures_archive_one_copy(): void
     {
         $this->migrateDisposableDatabase();
-        config(['signing.mode' => 'demo']);
+        config(['signing.mode' => 'demo', 'signing.early_minutes' => 60, 'rental.hold_minutes' => 15]);
         Mail::fake();
         $this->stripe();
         $owner = $this->account('pakalpojumu_sniedzejs');
@@ -401,7 +401,7 @@ class AccountConcurrencyTest extends TestCase
         $this->withToken($tokens[0]);
         $id = $this->postJson('/api/rezervacijas', $this->quoted([
             'transportlidzeklis_id' => $vehicle->getKey(),
-            'sakuma_laiks' => now()->addDays(2)->toISOString(), 'beigu_laiks' => now()->addDays(3)->toISOString(),
+            'sakuma_laiks' => now()->addMinutes(25)->toISOString(), 'beigu_laiks' => now()->addDays(3)->toISOString(),
         ]))->assertCreated()->json('rezervacija_id');
         $this->postJson("/api/rezervacijas/$id/payment-intent")->assertJsonPath('status', 'succeeded');
         $base = "/api/rezervacijas/$id/ligums";
@@ -424,13 +424,53 @@ class AccountConcurrencyTest extends TestCase
         $this->assertDatabaseCount('parakstits_dokuments', 1);
         $this->getJson("$base/paraksti")->assertJsonPath('status', 'completed');
         $this->getJson("$base/paraksti/pdf")->assertOk();
+
+        $this->assertConcurrentHandover($id, $tokens);
+    }
+
+    private function assertConcurrentHandover(int $id, array $tokens): void
+    {
+        $base = "/api/rezervacijas/$id/nodosana";
+        $submit = ['action' => 'submit', 'revision' => 0, 'early' => true, 'fields' => [
+            'location' => 'Rīga', 'body' => 'OK', 'interior' => 'OK', 'wheels' => 'OK', 'cleanliness' => 'OK',
+            'damage' => 'Nav', 'faults' => 'Nav', 'keys' => 1, 'documents' => 'yes', 'firstAid' => 'yes',
+            'extinguisher' => 'yes', 'triangle' => 'yes',
+        ]];
+        $request = ['method' => 'POST', 'path' => $base, 'token' => $tokens[1], 'body' => $submit];
+        $this->assertConcurrentRequest($request, function (Process $worker) use ($id, $base, $submit, $tokens) {
+            Persona::lockForUpdate()->findOrFail(\App\Models\NomasLigums::findOrFail($id)->iznomatajs_id);
+            $this->startBlockedRequest($worker);
+            $this->withToken($tokens[1])->postJson($base, $submit)->assertOk();
+        }, 409);
+        $this->assertDatabaseCount('nodosanas_akts', 1);
+        Auth::forgetGuards();
+        $this->withToken($tokens[0])->postJson($base, ['action' => 'approve', 'early' => true, 'fields' => [], 'revision' => 1])->assertOk();
+        $paths = [];
+        foreach ($tokens as $token) {
+            Auth::forgetGuards();
+            $review = $this->withToken($token)->getJson("$base/review")->assertOk()->json('review.token');
+            $session = $this->postJson("$base/paraksti/sessions", [
+                'method' => 'smart_id', 'consent' => true, 'review' => $review,
+            ])->assertOk()->json('session.id');
+            $paths[] = "$base/paraksti/sessions/$session";
+        }
+        $request = ['method' => 'POST', 'path' => $paths[1], 'token' => $tokens[1], 'body' => ['action' => 'confirm']];
+        $this->assertConcurrentRequest($request, function (Process $worker) use ($paths, $tokens) {
+            \App\Models\Transportlidzeklis::lockForUpdate()->sole();
+            $this->startBlockedRequest($worker);
+            $this->withToken($tokens[0])->postJson($paths[0], ['action' => 'confirm'])->assertOk();
+        }, 200);
+        $this->assertDatabaseCount('parakstits_dokuments', 2);
+        $this->assertDatabaseCount('nodosanas_versija', 1);
+        $this->getJson($base)->assertJsonPath('status', 'completed');
+        $this->getJson("$base/paraksti/pdf")->assertOk();
     }
 
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void
     {
         $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key'),
             'IDENTITY_VERIFICATION_MODE' => config('identity.mode'), 'DOCUMENT_SIGNING_MODE' => config('signing.mode'),
-            'MAIL_MAILER' => 'array']);
+            'HANDOVER_EARLY_MINUTES' => config('signing.early_minutes'), 'MAIL_MAILER' => 'array']);
         try {
             DB::transaction(fn () => $whileBlocked($worker));
             $this->assertSame(0, $worker->wait(), $worker->getErrorOutput());

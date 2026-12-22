@@ -102,7 +102,7 @@
     path: { type: String, required: true },
     downloading: Boolean,
   })
-  const emit = defineEmits(['review', 'available', 'download'])
+  const emit = defineEmits(['review', 'available', 'download', 'state'])
   const { t } = useLocale()
   const { notifySuccess, notifyError, notifyInfo } = useNotifications()
   const methods = { smart_id: 'Smart-ID', eid: 'eID' }
@@ -140,6 +140,7 @@
     const ended = session.value && session.value.id !== next.session?.id
     if (next.session) next.session.deadline = paymentDeadline(next.session)
     state.value = next
+    emit('state', next)
     error.value = ''
     if (!active.value) return
     if (ended || (!next.can_sign && !next.session)) {

@@ -20,7 +20,7 @@
             @click="emit('close')"
           />
         </div>
-        <h2>{{ t('documents.contract') }}</h2>
+        <h2>{{ agreement.title || t('documents.contract') }}</h2>
         <p>{{ agreement.numurs }} · v{{ agreement.versija }} · LV</p>
         <details>
           <summary>SHA-256</summary>

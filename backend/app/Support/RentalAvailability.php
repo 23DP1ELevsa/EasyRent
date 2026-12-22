@@ -18,7 +18,11 @@ final class RentalAvailability
 
     public static function overlapping(HasMany $periods, CarbonInterface $start, CarbonInterface $end): HasMany
     {
-        return $periods->where('sakuma_laiks', '<', $end->toImmutable()->utc())
+        $until = $end->toImmutable()->utc();
+        $booking = $periods->getRelated() instanceof Rezervacija;
+
+        return $periods->where(fn ($q) => $q->where('sakuma_laiks', '<', $until)
+            ->when($booking, fn ($q) => $q->orWhere('faktiskais_sakums', '<', $until)))
             ->where('beigu_laiks', '>', $start->toImmutable()->utc());
     }
 

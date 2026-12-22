@@ -29,6 +29,11 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['turnstile_token']);
+        $exceptions->render(function (\Illuminate\Contracts\Encryption\DecryptException $exception, Request $request) {
+            if ($request->is('api/rezervacijas/*/nodosana', 'api/rezervacijas/*/nodosana/*')) {
+                return response()->json(['code' => 'integrity'], 409)->header('Cache-Control', 'no-store');
+            }
+        });
         $expectsJson = fn (Request $request) => $request->expectsJson() || $request->is('api/*');
         $exceptions->shouldRenderJsonWhen($expectsJson);
         $exceptions->render(function (PostTooLargeException $exception, Request $request) {

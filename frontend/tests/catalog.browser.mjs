@@ -132,10 +132,47 @@ const signing = {
   parties: { nomnieks: 'unsigned', iznomatajs: 'unsigned' }, signatures: {}, sha256: 'a'.repeat(64),
 }
 let signingLifetime = 120_000
+const reportSigning = structuredClone(signing)
+const report = {
+  status: 'waiting', version: 1, revision: 0, number: 'ER-NA-00000301', contract: 'ER-NL-00000301', booking: 301,
+  planned: '22/12/26 15:05', end: '25/12/26 15:05', early: true, available: true, location: 'Rīga',
+  schema: {
+    readings: ['km', 'charge'], conditions: ['body', 'interior', 'wheels', 'cleanliness', 'damage', 'faults'],
+    categories: ['front', 'left', 'damage'], equipment: ['keys', 'documents', 'firstAid', 'triangle', 'cable'],
+  },
+  parties: { iznomatajs: { name: 'SIA Īre', email: 'test@example.test' }, nomnieks: { name: 'Ирина Тестова' } },
+  vehicle: { veids: 'Auto', marka: 'Test', modelis: 'Model', degvielas_veids: 'Elektro' },
+  inspection: { owner: {}, client: {}, photos: [] }, versions: [], history: [],
+}
+
+function handoverFixture (url, request) {
+  const role = signIn.persona.loma === providerRole ? 'iznomatajs' : 'nomnieks'
+  if (url.pathname.includes('/paraksti')) {
+    const result = advanceSigning(request, reportSigning)
+    if (result.count === 2) Object.assign(report, { status: 'completed', actual: '22/12/26 14:55', available: false })
+    return result
+  }
+  if (url.pathname.endsWith('/review')) {
+    return { version: 1, document: { ...agreementFixture('lv', request).document, title: 'Nodošanas akts', photos: [] }, review: { token: 'review-lv', sha256: reportSigning.sha256 } }
+  }
+  if (request.method === 'POST') {
+    if (new Headers(request.headers).get('content-type').includes('multipart/form-data')) {
+      report.inspection.photos.push({ role, id: 1, category: 'front' })
+    } else {
+      const body = JSON.parse(request.postData)
+      assert.equal(body.revision, report.revision)
+      if (body.action !== 'save') assert.equal(body.early, true)
+      report.status = { submit: 'review', approve: 'signing', save: 'draft' }[body.action]
+      report.inspection[role === 'iznomatajs' ? 'owner' : 'client'] = body.fields
+    }
+    report.revision++
+  }
+  return { ...report, role }
+}
 
 function agreementFixture (locale, request) {
   if (locale === 'paraksti') {
-    return signingFixture(request)
+    return advanceSigning(request, signing)
   }
   const result = { document: {
     locale, number: latestBooking.ligums.numurs, reference: 'Rezervācija #301 · 16/12/26 15:05 · Europe/Riga · v1.0',
@@ -155,7 +192,7 @@ function agreementFixture (locale, request) {
   return result
 }
 
-function signingFixture (request) {
+function advanceSigning (request, signing) {
   const role = signIn.persona.loma === providerRole ? 'iznomatajs' : 'nomnieks'
   const time = '21/12/26 15:05'
   if (signing.session && Date.parse(signing.session.expires_at) <= Date.now()) {
@@ -609,6 +646,11 @@ socket.addEventListener('message', async event => {
           signIn.persona = null
           responseCode = 204
         }
+      } else if (url.pathname.includes('/nodosana/foto/')) {
+        responseHeaders[0].value = 'image/jpeg'
+        responseBody = photoFixture
+      } else if (url.pathname.includes('/nodosana')) {
+        result = handoverFixture(url, request)
       } else if (url.pathname.includes('/ligums/')) {
         const locale = url.pathname.split('/')[5]
         if (url.pathname.endsWith('/pdf')) {
@@ -1176,6 +1218,77 @@ async function checkSigning () {
   await click('.final-pdf')
   await waitFor('window.savedAgreement === "ER-NL-00000301-lv-demo.pdf"')
   console.log('PASS signing consent, Smart-ID rejection and retry, eID, history and final PDF at 320, 768, 1280px')
+  await checkHandover(visit)
+}
+
+async function checkHandover (visit) {
+  async function open (role, width, theme, lang) {
+    await visit(role, width, theme, lang)
+    await waitFor('!!document.querySelector(".open-handover")')
+    await click('.open-handover')
+    await layout()
+  }
+  async function layout () {
+    await noOverflow()
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.handover-dialog,.handover-body,.handover-dialog footer,.photo-preview,.photo-panel,.handover-dialog .stack')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [])
+  }
+  async function sign () {
+    await click('.handover-dialog .review-sign')
+    await click('.handover-dialog .consent input')
+    await click('.handover-dialog .consent button')
+    await click('.sign-dialog .smart-id')
+    await click('.sign-next')
+  }
+  await open(providerRole, 320, 'dark', 'ru')
+  await screenshot('handover-general')
+  await input('.handover-body input', 'Brīvības 10')
+  await click('.save-draft')
+  await open(providerRole, 320, 'dark', 'ru')
+  assert.equal(await evaluate('document.querySelector(".handover-body input").value'), 'Brīvības 10')
+  await click('.next-step')
+  await layout()
+  await screenshot('handover-inspection')
+  await evaluate(`document.querySelectorAll('.handover-body textarea:not([readonly]),.handover-body input[type=number]').forEach(el => {el.value=el.type==='number'?'0':'Labā stāvoklī';el.dispatchEvent(new Event('input',{bubbles:true}))})`)
+  await click('.next-step')
+  await waitFor('!!document.querySelector(".photo-panel input[capture=environment]")')
+  await evaluate(`(async () => {
+    const el = document.querySelector('.photo-panel input[type=file]:not([capture])')
+    const canvas = document.createElement('canvas')
+    canvas.width = 3000
+    canvas.height = 2000
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([await new Promise(r=>canvas.toBlob(r))], 'front.png', {type:'image/png'}))
+    el.files = transfer.files
+    el.dispatchEvent(new Event('change'))
+  })()`)
+  await waitFor('document.querySelector(".photo-preview img")?.naturalWidth === 2048')
+  await layout()
+  await click('.photo-preview .v-card-actions button:last-child')
+  await waitFor('!!document.querySelector(".photo-panel .thumb img")')
+  await screenshot('handover-photos')
+  await click('.next-step')
+  await input('.handover-body input[type=number]', '2')
+  await evaluate('document.querySelectorAll(".equipment button:first-child").forEach(el=>el.click())')
+  await layout()
+  await click('.next-step')
+  await click('.next-step')
+  assert.ok(await evaluate('document.querySelector(".send-report").disabled'))
+  await click('.handover-body input[type=checkbox]')
+  await click('.send-report')
+  assert.equal(report.status, 'review')
+  await open('klients', 390, 'light', 'lv')
+  await input('.handover-body textarea', 'Papildu bojājums')
+  await click('.handover-body input[type=checkbox]')
+  await click('.send-report')
+  assert.equal(report.inspection.client.damage, 'Papildu bojājums')
+  await layout()
+  await sign()
+  await open(providerRole, 768, 'light', 'en')
+  await sign()
+  await waitFor('document.querySelector(".handover-body")?.textContent.includes("Rental started")')
+  await layout()
+  await screenshot('handover-complete')
+  console.log('PASS handover draft, photo resizing and upload, consent and two signatures in RU, LV, EN at 320, 390 and 768px')
 }
 
 async function checkDeposits () {

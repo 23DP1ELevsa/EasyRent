@@ -33,6 +33,7 @@ class Rezervacija extends Model
 
     protected $casts = [
         'sakuma_laiks' => 'datetime',
+        'faktiskais_sakums' => 'immutable_datetime',
         'beigu_laiks' => 'datetime',
         'rezervacijas_datums' => 'date',
         'izveides_datums' => 'datetime',

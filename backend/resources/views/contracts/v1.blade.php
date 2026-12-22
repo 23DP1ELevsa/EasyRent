@@ -29,6 +29,13 @@
     .money tr:last-child td { background: #e2f2ef; font-weight: bold; color: #064f4e; }
     .note { border-left: 2pt solid #9bb9bb; padding-left: 10pt; font-size: 9pt; word-wrap: break-word; }
     .sign { border-top: 1pt solid #78909f; padding-top: 5pt; margin: 36pt 12pt 0 0; }
+    @isset($photos)
+    section, .fields { page-break-inside: auto; }
+    p { word-wrap: break-word; white-space: pre-line; }
+    .photo { page-break-inside: avoid; margin: 14pt 0; padding-top: 6pt; border-top: 1pt solid #cad7e1; }
+    .photo img { max-width: 490pt; max-height: 360pt; }
+    .photo .reference { font-size: 8pt; }
+    @endisset
 </style>
 </head>
 <body>
@@ -84,6 +91,14 @@
     @isset($section['note'])
         <p class="note"><b>{{ $section['note'][0] }}</b><br>{{ $section['note'][1] }}</p>
     @endisset
+@endforeach
+@foreach($photos ?? [] as $photo)
+    <div class="photo">
+        <h2>{{ $photo['title'] }}</h2>
+        <div style="text-align: center"><img src="{{ $photo['src'] }}"></div>
+        <p>{{ $photo['caption'] }}</p>
+        <p class="reference">SHA-256 · {{ $photo['hash'] }}</p>
+    </div>
 @endforeach
 @isset($signatures)
     @include('contracts.signing-appendix')

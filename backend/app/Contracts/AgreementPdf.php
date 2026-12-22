@@ -43,7 +43,7 @@ final class AgreementPdf
         return self::render('contracts.v1', $document + compact('signatures', 'sourceHash'));
     }
 
-    private static function render(string $view, array $document): string
+    public static function render(string $view, array $document): string
     {
         $pdf = new Dompdf(new Options([
             'defaultFont' => 'DejaVu Sans',

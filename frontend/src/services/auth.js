@@ -43,7 +43,33 @@ async function refreshCsrf () {
   await csrfRequest
 }
 
-export async function apiFetch (path, { auth = true, singleAttempt = false, ...options } = {}) {
+function uploadWithProgress (path, { method, body, signal }, headers, progress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open(method, path)
+    for (const [key, value] of headers.entries()) {
+      request.setRequestHeader(key, value)
+    }
+    const abort = () => request.abort()
+    signal?.throwIfAborted()
+    signal?.addEventListener('abort', abort, { once: true })
+    request.onloadend = () => signal?.removeEventListener('abort', abort)
+    request.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) {
+        progress(Math.round(event.loaded * 100 / event.total))
+      }
+    })
+    const interrupted = () => reject(new Error('Upload interrupted'))
+    request.addEventListener('error', interrupted)
+    request.addEventListener('abort', interrupted)
+    request.addEventListener('load', () => resolve(new Response(request.responseText, {
+      status: request.status, headers: { 'Content-Type': request.getResponseHeader('Content-Type') || '' },
+    })))
+    request.send(body)
+  })
+}
+
+export async function apiFetch (path, { auth = true, singleAttempt = false, onUploadProgress, ...options } = {}) {
   const headers = new Headers(options.headers)
   headers.set('Accept', 'application/json')
   headers.set('Accept-Language', getLocale())
@@ -67,7 +93,7 @@ export async function apiFetch (path, { auth = true, singleAttempt = false, ...o
     } else {
       headers.delete('X-XSRF-TOKEN')
     }
-    return fetch(path, { ...options, headers })
+    return onUploadProgress ? uploadWithProgress(path, options, headers, onUploadProgress) : fetch(path, { ...options, headers })
   }
 
   const response = await send()
@@ -123,8 +149,12 @@ async function fetchCurrentUser (useBearer, allowStoredUser) {
     }
     if (response.status === 401 || response.status === 403) {
       const result = response.status === 403 ? await response.json().catch(() => null) : null
-      if (revision !== authRevision) return null
-      if (result?.code === 'account_blocked') blockedLogin.value = result
+      if (revision !== authRevision) {
+        return null
+      }
+      if (result?.code === 'account_blocked') {
+        blockedLogin.value = result
+      }
       if (useBearer || result?.code === 'account_blocked') {
         clearAuthSession({ emitLogout: false })
       }
