@@ -17,9 +17,9 @@ export function useAdminFormat () {
     if (key === 'deposits') {
       return t('deposit.plural')
     }
-    return t(/^(vehicleLicence|vehiclePhotos|rental|payment|identity|deposit)\./.test(key) ? key : `admin.${key}`, params)
+    return t(/^(calendar|vehicleLicence|vehiclePhotos|rental|payment|identity|deposit)\./.test(key) ? key : `admin.${key}`, params)
   }
-  const status = value => label(/^(identity|deposit|claims)\./.test(value) ? value : `values.${value}`)
+  const status = value => label(/^(identity|deposit|claims|calendar|payment)\./.test(value) ? value : `values.${value}`)
   const number = value => new Intl.NumberFormat(getIntlLocale()).format(value ?? 0)
   const date = (value, time = true) => time ? formatDateTime(value) : formatDate(value)
 
@@ -44,8 +44,11 @@ export function useAdminFormat () {
       case 'method': {
         return value === 'unknown' ? '—' : t('payment.' + value)
       }
+      case 'lifecycle': {
+        return label(value === 'pickup' ? value : 'calendar.' + value)
+      }
       case 'mode': {
-        return t(value ? 'payment.testMode' : 'payment.legacy')
+        return label(value)
       }
       case 'refund': {
         return t('payment.' + ({ pending: 'pendingRefund', requires_action: 'pendingRefund', failed: 'refundFailed' }[value] || value))
@@ -96,13 +99,13 @@ export function useAdminFormat () {
 }
 
 export function stateColor (value) {
-  if (['active', 'yes', 'pieejams', 'visible', 'apmaksata', 'apstiprinats', 'atrisinats'].includes(value)) {
+  if (['completed', 'inUse', 'active', 'yes', 'pieejams', 'visible', 'apmaksata', 'apstiprinats', 'atrisinats'].includes(value)) {
     return 'success'
   }
-  if (['hidden', 'blocked', 'atteikts', 'noraidits'].includes(value)) {
+  if (['overdue', 'no_show', 'hidden', 'blocked', 'atteikts', 'noraidits'].includes(value)) {
     return 'error'
   }
-  if (['gaida', 'aiznemts', 'neapmaksata', 'jauns', 'izskatisana'].includes(value)) {
+  if (['pickup', 'no_show_pending', 'received', 'pending_payment', 'gaida', 'aiznemts', 'neapmaksata', 'jauns', 'izskatisana'].includes(value)) {
     return 'warning'
   }
   return undefined

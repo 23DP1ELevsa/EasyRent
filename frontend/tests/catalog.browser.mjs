@@ -2,6 +2,7 @@
 // Set CATALOG_FAVORITES=1 to run only the favorites scenario.
 // Set CATALOG_IDENTITY=1 for identity verification and returning to interrupted forms.
 // Set CATALOG_PROFILE=1 to check both account dashboards at ten screen sizes.
+// Set CATALOG_ADMIN=1 for the administration dashboard and booking details.
 // Set CATALOG_DEPOSITS=1 for provider, client and admin deposit actions.
 // Set CATALOG_CLAIMS=1 for missed pickup, counteroffer and admin review.
 // Set CATALOG_NOTICES=1 for the inbox, preferences and cancellation withdrawal.
@@ -555,7 +556,14 @@ socket.addEventListener('message', async event => {
           responseCode = 403
           result = { code: 'email_not_verified' }
         }
-      } else if (url.pathname === '/api/admin/bookings' && process.env.CATALOG_CONTRACTS === '1') {
+      } else if (url.pathname === '/api/admin/bookings/' + latestBooking?.rezervacija_id) {
+        result = latestBooking
+      } else if (url.pathname === '/api/admin/bookings/301/history') {
+        result = { last_page: 1, data: [{ source: 'booking', event: 'created', at: latestBooking.sakuma_laiks }] }
+      } else if (url.pathname === '/api/admin/deposits/301') {
+        result = { ...latestBooking.deposit, rezervacija: latestBooking }
+      } else if (url.pathname === '/api/admin/bookings' && (process.env.CATALOG_CONTRACTS || process.env.CATALOG_ADMIN)) {
+        adminQueries.push(Object.fromEntries(url.searchParams))
         result = { last_page: 1, data: [latestBooking] }
       } else if (url.pathname === '/api/admin/claims') {
         result = { last_page: 1, data: [{ ...latestBooking.claim, rezervacija: latestBooking }] }
@@ -579,10 +587,12 @@ socket.addEventListener('message', async event => {
         result = {
           users: 8, roles: { klients: 5, pakalpojumu_sniedzejs: 2 }, new_registrations: 3, vehicles: 9, active_vehicles: 7,
           hidden_vehicles: 2, bookings: { apmaksata: 4, neapmaksata: 2 }, confirmed_payment_volume: '140.00', test_payment_volume: '20.00',
+          lifecycle: { overdue: 1, upcoming: 2, completed: 14, cancelled: 3, inUse: 4, no_show: 1 }, open_claims: 3, conflicts: 1, urgent: 1, disputes: 2,
+          money: { test: { rental_cents: 19003, deposit_cents: 10200, refunded_cents: 4500 } },
           active_restrictions: 1, open_reports: 2, recent_bookings: [], recent_actions: [],
           series: Array.from({ length: days }, (_, day) => ({
             date: new Date(Date.UTC(2026, 10, 25 - days + day)).toISOString().slice(0, 10),
-            registrations: day % 4, paid_bookings: day % 3,
+            registrations: day % 4, bookings: day % 6, live: day % 3, test: day % 7, legacy: 0,
           })),
         }
       } else if (url.pathname === '/api/admin/users') {
@@ -989,7 +999,10 @@ try {
   await resize(1440, 1000)
   await send('Page.navigate', { url: `${base}/map` })
   await waitFor('document.querySelectorAll(".point-row").length === 5 && document.querySelectorAll(".marker-point").length === 7', 'Map API data loaded')
-  if (process.env.CATALOG_CONTRACTS === '1') {
+  if (process.env.CATALOG_ADMIN === '1') {
+    await checkAdmin()
+    assert.deepEqual(failures, [])
+  } else if (process.env.CATALOG_CONTRACTS === '1') {
     await checkContracts()
     await checkSigning()
     assert.deepEqual(failures, [])
@@ -1024,6 +1037,56 @@ try {
   socket.close()
   await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {})
   if (browser) browser.kill()
+}
+
+async function checkAdmin () {
+  signIn.persona = signedInPersona('administrators', true)
+  latestBooking = {
+    rezervacija_id: 301, transportlidzeklis_id: 1, transportlidzeklis: vehicles[0],
+    lifecycle: 'overdue', apmaksas_statuss: 'apmaksata', kopa_summa: '143.50',
+    sakuma_laiks: '2026-11-18T16:30:00Z', beigu_laiks: '2026-11-19T16:30:00Z',
+    pricing_snapshot: { ...discountedQuote, paid_until: '2026-11-19T16:30:00Z', unit: 'day', units: 1, unit_price: '20.00', deductible_cents: 5000 },
+    deposit: { rezervacija_id: 301, statuss: 'paid', amount_cents: 12550, history: [], evidence: [] },
+    maksajumi: [{ maksajums_id: 301, rezervacija_id: 301, summa: '143.50', is_test: true, statuss: 'apstiprinats' }],
+    handover: { numurs: 'ER-301', versija: 1, statuss: 'completed', downloadable: false },
+  }
+  for (const [width, lang, theme] of [[1440, 'en', 'light'], [768, 'lv', 'dark'], [375, 'ru', 'light'], [320, 'ru', 'dark']]) {
+    await resize(width, 900)
+    await evaluate(`localStorage.setItem('token','qa');localStorage.setItem('theme-mode','${theme}');localStorage.setItem('easy-rent-locale','${lang}')`)
+    await send('Page.navigate', { url: base + '/admin' })
+    await waitFor('document.querySelectorAll(".chart-bar").length === 90 && !document.querySelector(".loading-screen")')
+    assert.equal(await evaluate('document.documentElement.dataset.theme'), theme)
+    assert.equal(await evaluate('document.documentElement.lang'), lang)
+    await noOverflow()
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.metric,.dashboard-panel,.attention-item,.admin-content')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`), [])
+    await screenshot('admin-dashboard-' + width)
+    await click('.admin-content__header .v-btn-toggle button')
+    await waitFor('document.querySelectorAll(".chart-bar").length === 21')
+    await click('.chart-modes button:nth-child(2)')
+    await waitFor('document.querySelector(".chart-modes button:nth-child(2)").ariaPressed === "true"')
+    await click('.admin-content__header .v-btn-toggle button:last-child')
+    await waitFor('document.querySelectorAll(".chart-bar").length === 270')
+    assert.ok(await evaluate('document.querySelector(".chart-modes button:nth-child(2)").ariaPressed === "true"'))
+    await noOverflow()
+    await click('.attention-item[href*="lifecycle=overdue"]')
+    await waitFor('!!document.querySelector(".records-table tbody button")')
+    assert.equal(adminQueries.at(-1).lifecycle, 'overdue')
+    await noOverflow()
+    assert.ok(await evaluate('document.querySelector(".records-table").innerText.includes("18/11/26 · 18:30")'))
+    await screenshot('admin-bookings-' + width)
+    await click('.records-table tbody button')
+    await waitFor('!!document.querySelector(".activity summary")')
+    assert.equal(await evaluate('document.querySelectorAll(".activity article button").length'), 0)
+    assert.ok(await evaluate('!!document.querySelector(".deposit-summary .deductible")'))
+    await click('.activity summary')
+    await waitFor('!!document.querySelector(".activity time")')
+    await noOverflow()
+    assert.ok(await evaluate('document.querySelector(".v-dialog .v-card-text").scrollWidth <= document.querySelector(".v-dialog .v-card-text").clientWidth + 1'))
+    await click('.record-links a[href*="/admin/deposits"]')
+    await waitFor('!!document.querySelector(".deposit-panel")')
+    await noOverflow()
+  }
+  console.log('PASS admin charts, period, linked filters, read-only details and history at 320–1440px in three locales and both themes')
 }
 
 async function checkIdentity () {
@@ -3188,14 +3251,14 @@ async function checkCatalog () {
     assert.equal(await evaluate('document.querySelector(".auth-form-card input[autocomplete=current-password]").value'), 'SampleAdmin42!')
     await click('.auth-form-card button[type=submit]')
   }
-  await waitFor('location.pathname === "/admin" && document.querySelectorAll(".metric").length === 9', 'Admin login opens real dashboard UI')
-  assert.ok(await evaluate('document.body.innerText.includes("Legacy payment volume") && document.body.innerText.includes("Test payment volume")'))
+  await waitFor('location.pathname === "/admin" && document.querySelectorAll(".metric").length === 4', 'Admin login opens real dashboard UI')
+  assert.ok(await evaluate('document.body.innerText.includes("Legacy payments") && document.body.innerText.includes("Test payments")'))
   await waitFor('document.querySelector(".admin-sidebar").getBoundingClientRect().left >= 0 && document.querySelector(".admin-content").getBoundingClientRect().left >= 252', 'The desktop sidebar remains open')
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".admin-navigation")).backgroundColor'), 'rgba(0, 0, 0, 0)')
   assert.equal(await evaluate('document.querySelector(".chart-value").getBoundingClientRect().width'), 1)
   await screenshot('admin-desktop')
   await click('.admin-content__header .v-btn-toggle button')
-  await waitFor('document.querySelectorAll(".chart-bar").length === 14', 'Seven-day charts rerender')
+  await waitFor('document.querySelectorAll(".chart-bar").length === 21', 'Seven-day charts rerender')
 
   await click('.admin-navigation a[href="/admin/users"]')
   await waitFor('document.querySelector(".records-table tbody").innerText.includes("QA User")')

@@ -37,7 +37,7 @@
           <p v-if="record.returned_at">{{ h.actual }} · {{ actTime(record.returned_at) }}</p>
           <p v-if="record.return_signed_at">{{ h.signedAt }} · {{ actTime(record.return_signed_at) }}</p>
           <p v-for="payment in record.maksajumi" :key="payment.maksajums_id">
-            {{ payment.rekins }} · {{ t('payment.testMode') }} · {{ formatPrice(payment.summa) }} · {{ payment.stripe_status }}
+            {{ payment.rekins }} · {{ t(payment.is_test == null ? 'payment.legacy' : payment.is_test ? 'payment.testMode' : 'admin.live') }} · {{ formatPrice(payment.summa) }} · {{ payment.stripe_status }}
             <template v-if="payment.refund_status"> · {{ refundLabel(payment.refund_status) }}</template>
           </p>
           <DepositSummary v-if="record.pricing_snapshot" :pricing="record.pricing_snapshot" total />

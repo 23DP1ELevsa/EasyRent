@@ -13,7 +13,10 @@ use App\Models\Pretenzija;
 use App\Models\Rezervacija;
 use App\Models\TransportliedzieklsVeids;
 use App\Models\Transportlidzeklis;
+use App\Support\AdminRentals;
+use App\Support\AdminTrends;
 use App\Support\DrivingLicence;
+use App\Support\RentalPricing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,32 +33,27 @@ class AdminDataController extends Controller
     {
         $data = $request->validate(['days' => ['integer', Rule::in([7, 30, 90])]]);
         $days = (int) ($data['days'] ?? 30);
-        $start = today()->subDays($days - 1);
-        $registrations = Persona::withTrashed()->where('created_at', '>=', $start)
-            ->selectRaw('DATE(created_at) as day, COUNT(*) as total')->groupByRaw('DATE(created_at)')->pluck('total', 'day');
-        $paid = Maksajums::where('statuss', 'apstiprinats')->whereNull('is_test');
-        $payments = (clone $paid)->where('created_at', '>=', $start)
-            ->selectRaw('DATE(created_at) as day, COUNT(DISTINCT rezervacija_id) as total')->groupByRaw('DATE(created_at)')->pluck('total', 'day');
-        $series = [];
-        for ($offset = 0; $offset < $days; $offset++) {
-            $day = $start->copy()->addDays($offset)->toDateString();
-            $series[] = ['date' => $day, 'registrations' => (int) ($registrations[$day] ?? 0), 'paid_bookings' => (int) ($payments[$day] ?? 0)];
-        }
+        $roles = Persona::selectRaw('loma, COUNT(*) as total')->groupBy('loma')->pluck('total', 'loma');
+        $states = AdminRentals::lifecycle(Rezervacija::query())->selectRaw('COUNT(*) AS total')
+            ->groupBy('lifecycle')->pluck('total', 'lifecycle');
+        $paid = Maksajums::where('statuss', 'apstiprinats');
 
         return response()->json([
-            'users' => Persona::count(),
-            'roles' => Persona::selectRaw('loma, COUNT(*) as total')->groupBy('loma')->pluck('total', 'loma'),
-            'new_registrations' => $registrations->sum(),
+            ...AdminTrends::period($days),
+            ...AdminRentals::attention(),
+            'lifecycle' => $states,
+            'awaiting_deposits' => DrosibasNauda::where('statuss', 'awaiting_return')->count(),
+            'users' => $roles->sum(),
+            'roles' => $roles,
             'vehicles' => Transportlidzeklis::count(),
             'active_vehicles' => Transportlidzeklis::listed()->where('statuss', '!=', 'neaktivs')->count(),
             'hidden_vehicles' => Transportlidzeklis::whereNotNull('moderation_hidden_at')->count(),
             'bookings' => Rezervacija::selectRaw('apmaksas_statuss, COUNT(*) as total')->groupBy('apmaksas_statuss')->pluck('total', 'apmaksas_statuss'),
-            'test_payment_volume' => Maksajums::where('is_test', true)->whereNotNull('rekins')->sum('summa'),
-            'confirmed_payment_volume' => $paid->sum('summa'),
+            'test_payment_volume' => (clone $paid)->where('is_test', true)->whereNotNull('rekins')->sum('summa'),
+            'confirmed_payment_volume' => $paid->whereNull('is_test')->sum('summa'),
             'active_restrictions' => Restriction::active()->count(),
             'open_reports' => Report::whereIn('statuss', Report::OPEN)->count(),
-            'series' => $series,
-            'recent_bookings' => $this->bookingsQuery()->latest('rezervacija_id')->limit(6)->get(),
+            'recent_bookings' => AdminRentals::lifecycle(Rezervacija::select('rezervacija_id', 'transporta_snapshot', 'transportlidzeklis_id', 'izveides_datums', 'apmaksas_statuss')->with('transportlidzeklis:'.self::VEHICLE))->latest('rezervacija_id')->limit(6)->get(),
             'recent_actions' => $this->auditQuery()->latest('darbiba_id')->limit(6)->get(),
         ]);
     }
@@ -66,7 +64,7 @@ class AdminDataController extends Controller
             'role' => [Rule::in(self::ROLES)],
             'verified' => ['boolean'],
             'identity' => [Rule::in(['unverified', 'pending', 'verified', 'failed'])],
-            'status' => [Rule::in(['active', 'blocked', 'deleted'])],
+            'status' => [Rule::in(['current', 'active', 'blocked', 'deleted', 'restricted'])],
             'restriction' => [Rule::in(Restriction::TYPES)],
             ...$this->dateRules(),
         ]);
@@ -86,6 +84,8 @@ class AdminDataController extends Controller
             default => null,
         };
         match ($filters['status'] ?? null) {
+            'current' => $query->whereNull('deleted_at'),
+            'restricted' => $query->whereHas('restrictions', fn ($query) => $query->active()),
             'active' => $query->whereNull('deleted_at')->whereDoesntHave('restrictions', fn ($query) => $query->blocking()),
             'blocked' => $query->whereNull('deleted_at')->whereHas('restrictions', fn ($query) => $query->blocking()),
             'deleted' => $query->onlyTrashed(),
@@ -105,9 +105,9 @@ class AdminDataController extends Controller
         $data = $request->validate(['restriction_page' => ['integer', 'between:1,100000']]);
         $user = $this->usersQuery()->findOrFail($id);
         // The activity predicate also drives the list filter and the write checks.
-        $activeIds = $user->restrictions()->active()->pluck('ierobezojums_id');
-        $restrictions = $user->restrictions()->latest('ierobezojums_id')->paginate(15, pageName: 'restriction_page', page: $data['restriction_page'] ?? 1)
-            ->through(fn ($row) => $row->toArray() + ['active' => $activeIds->contains($row->getKey())]);
+        $restrictions = $user->restrictions()->latest('ierobezojums_id')->paginate(15, pageName: 'restriction_page', page: $data['restriction_page'] ?? 1);
+        $activeIds = $user->restrictions()->active()->whereKey($restrictions->getCollection()->modelKeys())->pluck('ierobezojums_id');
+        $restrictions->through(fn ($row) => $row->toArray() + ['active' => $activeIds->contains($row->getKey())]);
 
         return response()->json([
             'user' => $user,
@@ -124,13 +124,13 @@ class AdminDataController extends Controller
     {
         $data = $request->validate([
             'status' => [Rule::in(['pieejams', 'aiznemts', 'neaktivs'])],
-            'visibility' => [Rule::in(['visible', 'hidden', 'archived'])],
+            'visibility' => [Rule::in(['visible', 'hidden', 'archived', 'listed'])],
             'category' => ['integer', 'min:1'],
             'persona_id' => ['integer', 'min:1'],
             'missing_photos' => ['boolean'],
             'missing_licence' => ['boolean'],
         ]);
-        $query = $this->vehiclesQuery();
+        $query = $this->vehiclesQuery()->without('discounts');
         if (isset($data['status'])) {
             $query->where('statuss', $data['status']);
         }
@@ -148,6 +148,7 @@ class AdminDataController extends Controller
         }
         match ($data['visibility'] ?? null) {
             'visible' => $query->listed(),
+            'listed' => $query->listed()->where('statuss', '!=', 'neaktivs'),
             'hidden' => $query->whereNotNull('moderation_hidden_at'),
             'archived' => $query->whereNotNull('archived_at'),
             default => null,
@@ -170,18 +171,25 @@ class AdminDataController extends Controller
             $query->whereNull('deactivated_at', not: ! $request->boolean('active'));
         }
 
-        return $this->page($request, $query, ['veids_id', 'nosaukums', 'tips'], ['veids_id', 'nosaukums', 'tips']);
+        return $this->page($request, $query, ['veids_id', 'nosaukums', 'tips', 'transportlidzekli_count'], ['veids_id', 'nosaukums', 'tips']);
     }
 
     public function bookings(Request $request): JsonResponse
     {
         $filters = $request->validate([
+            'lifecycle' => [Rule::in(AdminRentals::STATES)],
+            'issue' => [Rule::in(['finance', 'refund', 'conflict'])],
             'status' => [Rule::in(['apmaksata', 'neapmaksata'])],
             'persona_id' => ['integer', 'min:1'],
             'vehicle_id' => ['integer', 'min:1'],
             ...$this->dateRules(),
         ]);
-        $query = $this->bookingsQuery();
+        $query = $this->bookingsQuery($filters['lifecycle'] ?? null, summary: true);
+        match ($filters['issue'] ?? null) {
+            'conflict' => AdminRentals::conflicts($query),
+            'finance', 'refund' => AdminRentals::failures($query, $filters['issue'] === 'refund'),
+            default => null,
+        };
         if (isset($filters['status'])) {
             $query->where('apmaksas_statuss', $filters['status']);
         }
@@ -193,74 +201,136 @@ class AdminDataController extends Controller
         }
         $this->dateFilters($query, $filters, 'izveides_datums');
 
-        return $this->page($request, $query, ['rezervacija_id', 'sakuma_laiks', 'beigu_laiks', 'kopa_summa', 'apmaksas_statuss', 'izveides_datums'],
-            ['rezervacija_id', 'transportlidzeklis_id']);
+        return $this->page($request, $query, ['rezervacija_id', 'sakuma_laiks', 'beigu_laiks', 'kopa_summa', 'apmaksas_statuss', 'izveides_datums', 'lifecycle'],
+            ['rezervacija_id', 'transportlidzeklis_id', 'transportlidzeklis.marka', 'transportlidzeklis.modelis',
+                'klients.persona.vards', 'klients.persona.uzvards', 'maksajumi.rekins', 'ligums.numurs']);
+    }
+
+    public function booking(int $id): JsonResponse
+    {
+        $booking = $this->bookingsQuery()->with(['ligums', 'deposit', 'claim'])->findOrFail($id);
+        $booking->showDepositStatus();
+        $booking->append('reservation_status');
+        foreach (['handover' => \App\Models\NodosanasAkts::class, 'return' => \App\Models\AtdosanasAkts::class] as $key => $model) {
+            $act = $model::select('numurs', 'versija', 'statuss')->find($id);
+            if ($act) {
+                // Mirror ParakstsController. No access to drafts, photos or PDF bytes here.
+                $booking->setAttribute($key, $act->toArray() + [
+                    'downloadable' => $act->statuss === 'completed' && $booking->claim && $booking->apmaksas_statuss === 'apmaksata',
+                ]);
+            }
+        }
+
+        return response()->json($booking)->header('Cache-Control', 'private, no-store');
+    }
+
+    private function parties(): array
+    {
+        return [
+            'rezervacija.klients:klients_id,persona_id',
+            'rezervacija.klients.persona' => $this->person(),
+            'rezervacija.transportlidzeklis:'.self::VEHICLE,
+            'rezervacija.transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
+            'rezervacija.transportlidzeklis.sniedzejs.persona' => $this->person(),
+        ];
     }
 
     public function claims(Request $request): JsonResponse
     {
-        $filters = $request->validate(['status' => [Rule::in(Pretenzija::STATES)]]);
-        $query = Pretenzija::with([
-            'rezervacija.klients:klients_id,persona_id',
-            'rezervacija.klients.persona' => $this->person(),
-            'rezervacija.transportlidzeklis:'.self::VEHICLE,
-            'rezervacija.transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
-            'rezervacija.transportlidzeklis.sniedzejs.persona' => $this->person(),
+        $filters = $request->validate([
+            'status' => [Rule::in([...Pretenzija::STATES, 'open', 'disputes', 'urgent'])],
+            'kind' => [Rule::in(['request', 'legacy', 'no_show', 'cancellation'])],
+            ...$this->dateRules(),
         ]);
+        $query = Pretenzija::select('rezervacija_id', 'statuss', 'kind', 'priority_at', 'withdrawn_at', 'amount_cents', 'updated_at')
+            ->with(['rezervacija:rezervacija_id,klients_id,transportlidzeklis_id,cancelled_at', ...$this->parties()]);
         if (isset($filters['status'])) {
-            $query->where('statuss', $filters['status']);
+            match ($filters['status']) {
+                'open' => $query->where('statuss', '!=', 'completed'),
+                'disputes' => $query->whereIn('statuss', AdminRentals::DISPUTES),
+                'urgent' => AdminRentals::urgent($query),
+                default => $query->where('statuss', $filters['status']),
+            };
         }
+        if (isset($filters['kind'])) {
+            $query->where('kind', $filters['kind']);
+        }
+        if (! $request->filled('sort')) {
+            $query->orderByRaw('CASE WHEN priority_at IS NULL THEN 1 ELSE 0 END')->orderBy('priority_at');
+        }
+        $this->dateFilters($query, $filters, 'updated_at');
 
-        $query->orderByRaw('CASE WHEN priority_at IS NULL THEN 1 ELSE 0 END')->orderBy('priority_at');
-
-        return $this->page($request, $query, ['rezervacija_id', 'amount_cents', 'statuss', 'updated_at'], ['rezervacija_id']);
+        return $this->page($request, $query, ['rezervacija_id', 'kind', 'amount_cents', 'statuss', 'updated_at'],
+            ['rezervacija_id', 'rezervacija.klients.persona.uzvards', 'rezervacija.transportlidzeklis.marka']);
     }
 
     public function deposits(Request $request): JsonResponse
     {
-        $filters = $request->validate(['status' => [Rule::in(DrosibasNauda::STATES)]]);
-        $query = DrosibasNauda::with([
-            'history', 'evidence:id,rezervacija_id,mime_type',
-            'rezervacija.claim',
-            'rezervacija.klients:klients_id,persona_id',
-            'rezervacija.klients.persona' => $this->person(),
-            'rezervacija.transportlidzeklis:'.self::VEHICLE,
-            'rezervacija.transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
-            'rezervacija.transportlidzeklis.sniedzejs.persona' => $this->person(),
-            'rezervacija.maksajumi:maksajums_id,rezervacija_id,statuss,stripe_status,refund_status,is_test,summa',
-            'rezervacija.maksajumi.refunds',
-        ]);
+        $filters = $request->validate(['status' => [Rule::in(DrosibasNauda::STATES)], ...$this->dateRules()]);
+        $query = DrosibasNauda::select('rezervacija_id', 'statuss', 'amount_cents', 'requested_cents', 'error_code', 'updated_at')
+            ->with(['rezervacija:rezervacija_id,klients_id,transportlidzeklis_id', ...$this->parties()]);
         if (isset($filters['status'])) {
             $query->where('statuss', $filters['status']);
         }
+        $this->dateFilters($query, $filters, 'updated_at');
 
-        return $this->page($request, $query, ['rezervacija_id', 'amount_cents', 'statuss', 'updated_at'], ['rezervacija_id']);
+        return $this->page($request, $query, ['rezervacija_id', 'amount_cents', 'statuss', 'updated_at'],
+            ['rezervacija_id', 'stripe_refund_id', 'rezervacija.klients.persona.uzvards', 'rezervacija.transportlidzeklis.marka']);
+    }
+
+    public function deposit(int $id): JsonResponse
+    {
+        return response()->json(DrosibasNauda::with([
+            ...$this->parties(), 'history', 'evidence:id,rezervacija_id,mime_type', 'rezervacija.claim',
+            'rezervacija.maksajumi:maksajums_id,rezervacija_id,statuss,stripe_status,refund_status,is_test,summa',
+            'rezervacija.maksajumi.refunds',
+        ])->findOrFail($id))->header('Cache-Control', 'private, no-store');
+    }
+
+    public function payment(int $id): JsonResponse
+    {
+        return response()->json(Maksajums::with(['refunds', ...$this->parties()])->findOrFail($id))
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function payments(Request $request): JsonResponse
     {
         $filters = $request->validate([
             'status' => [Rule::in(['gaida', 'apstiprinats', 'atteikts'])],
+            'mode' => [Rule::in(['live', 'test', 'legacy'])],
+            'refund' => [Rule::in(['pending', 'failed', 'partial', 'succeeded'])],
             'booking_id' => ['integer', 'min:1'],
             ...$this->dateRules(),
         ]);
-        $query = Maksajums::with([
-            'refunds',
-            'rezervacija.klients:klients_id,persona_id',
-            'rezervacija.klients.persona' => $this->person(),
-            'rezervacija.transportlidzeklis:'.self::VEHICLE,
-            'rezervacija.transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
-            'rezervacija.transportlidzeklis.sniedzejs.persona' => $this->person(),
-        ]);
+        $query = Maksajums::query();
+        if (isset($filters['mode'])) {
+            $filters['mode'] === 'legacy' ? $query->whereNull('is_test') : $query->where('is_test', $filters['mode'] === 'test');
+        }
+        if (isset($filters['refund'])) {
+            $query->where('refund_status', $filters['refund']);
+        }
         if (isset($filters['status'])) {
             $query->where('statuss', $filters['status']);
         }
         if (isset($filters['booking_id'])) {
             $query->where('rezervacija_id', $filters['booking_id']);
         }
-        $this->dateFilters($query, $filters, 'created_at');
+        // Use the same settlement date as the confirmed-payment charts.
+        if (($filters['status'] ?? null) === 'apstiprinats') {
+            $query->where(function ($q) use ($filters) {
+                $q->where(function ($q) use ($filters) {
+                    $q->whereNotNull('paid_at');
+                    $this->dateFilters($q, $filters, 'paid_at');
+                })->orWhere(function ($q) use ($filters) {
+                    $q->whereNull('paid_at');
+                    $this->dateFilters($q, $filters, 'created_at');
+                });
+            });
+        } else {
+            $this->dateFilters($query, $filters, 'created_at');
+        }
 
-        return $this->page($request, $query, ['maksajums_id', 'rezervacija_id', 'summa', 'statuss', 'created_at'],
+        return $this->page($request, $query, ['maksajums_id', 'rezervacija_id', 'summa', 'statuss', 'created_at', 'paid_at', 'refund_status'],
             ['maksajums_id', 'rezervacija_id', 'rekins', 'tranzakcijas_numurs', 'stripe_intent_id']);
     }
 
@@ -286,7 +356,7 @@ class AdminDataController extends Controller
             $query->whereNull('moderation_hidden_at', not: $request->boolean('hidden'));
         }
 
-        return $this->page($request, $query, ['atsauksme_id', 'vertejums', 'datums'], ['atsauksme_id', 'komentars']);
+        return $this->page($request, $query, ['atsauksme_id', 'vertejums', 'datums'], ['atsauksme_id', 'komentars', 'klients.persona.uzvards', 'transportlidzeklis.marka']);
     }
 
     public function reports(Request $request): JsonResponse
@@ -311,7 +381,7 @@ class AdminDataController extends Controller
             $this->reportsForUser($query, $filters['persona_id']);
         }
 
-        return $this->page($request, $query, ['zinojums_id', 'statuss', 'created_at'], ['zinojums_id', 'objekta_id', 'apraksts']);
+        return $this->page($request, $query, ['zinojums_id', 'statuss', 'created_at'], ['zinojums_id', 'objekta_id', 'apraksts', 'reporter.uzvards']);
     }
 
     public function report(int $id): JsonResponse
@@ -329,11 +399,15 @@ class AdminDataController extends Controller
     public function audit(Request $request): JsonResponse
     {
         $filters = $request->validate([
+            'target' => [Rule::in(['user', 'vehicle', 'review', 'category', 'report', 'deposit', 'claim'])],
             'administrator_id' => ['integer', 'min:1'],
             'persona_id' => ['integer', 'min:1'],
             ...$this->dateRules(),
         ]);
         $query = $this->auditQuery();
+        if (isset($filters['target'])) {
+            $query->where('objekta_veids', $filters['target']);
+        }
         if (isset($filters['administrator_id'])) {
             $query->where('administrators_id', $filters['administrator_id']);
         }
@@ -342,18 +416,22 @@ class AdminDataController extends Controller
         }
         $this->dateFilters($query, $filters, 'created_at');
 
-        return $this->page($request, $query, ['darbiba_id', 'created_at', 'darbiba'], ['darbiba_id', 'objekta_id', 'iemesls']);
+        return $this->page($request, $query, ['darbiba_id', 'created_at', 'darbiba'], ['darbiba_id', 'objekta_id', 'iemesls', 'darbiba', 'objekta_veids', 'administrator.uzvards']);
     }
 
     private function page(Request $request, Builder $query, array $sort, array $search): JsonResponse
     {
         $data = $request->validate([
+            'record' => ['integer', 'min:1'],
             'q' => ['nullable', 'string', 'max:100'],
             'sort' => [Rule::in($sort)],
             'direction' => [Rule::in(['asc', 'desc'])],
             'per_page' => ['integer', 'between:1,100'],
             'page' => ['integer', 'between:1,100000'],
         ]);
+        if (isset($data['record'])) {
+            $query->whereKey($data['record']);
+        }
         if (filled($data['q'] ?? null)) {
             foreach (preg_split('/\s+/u', $data['q'], 8, PREG_SPLIT_NO_EMPTY) ?: [] as $term) {
                 $pattern = '%'.strtr($term, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
@@ -361,7 +439,10 @@ class AdminDataController extends Controller
                 $query->where(function (Builder $match) use ($search, $term, $pattern, $numeric) {
                     $match->whereRaw('1 = 0');
                     foreach ($search as $column) {
-                        if (str_ends_with($column, '_id') && $column !== 'stripe_intent_id') {
+                        if ($dot = strrpos($column, '.')) {
+                            $field = substr($column, $dot + 1);
+                            $match->orWhereHas(substr($column, 0, $dot), fn ($q) => $q->whereRaw($field." LIKE ? ESCAPE '!'", [$pattern]));
+                        } elseif (str_ends_with($column, '_id') && ! str_starts_with($column, 'stripe_')) {
                             if ($numeric) {
                                 $match->orWhere($column, $term);
                             }
@@ -385,7 +466,7 @@ class AdminDataController extends Controller
     private function usersQuery(): Builder
     {
         return Persona::withTrashed()
-            ->with('identity')
+            ->with('identity:identitates_verifikacija.persona_id,verifikacija_id,method,statuss,verified_at,is_demo,expires_at')
             ->select('persona_id', 'vards', 'uzvards', 'epasts', 'loma', 'created_at', 'deleted_at', 'email_verified_at', 'profile_completed')
             ->selectRaw('email_verified_at as verified_at, deleted_at as removed_at, profile_completed as completed')
             ->withCasts(['verified_at' => 'datetime', 'removed_at' => 'datetime', 'completed' => 'boolean'])
@@ -401,15 +482,17 @@ class AdminDataController extends Controller
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums');
     }
 
-    private function bookingsQuery(): Builder
+    private function bookingsQuery(?string $state = null, bool $summary = false): Builder
     {
-        return Rezervacija::with([
-            'ligums',
+        $columns = $summary ? ['rezervacija_id', 'transportlidzeklis_id', 'klients_id', 'transporta_snapshot',
+            'sakuma_laiks', 'beigu_laiks', 'kopa_summa', 'apmaksas_statuss', 'izveides_datums'] : ['rezervacija.*'];
+
+        return AdminRentals::lifecycle(Rezervacija::select($columns), $state)->with([
             'klients:klients_id,persona_id', 'klients.persona' => $this->person(),
             'transportlidzeklis:'.self::VEHICLE,
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
             'transportlidzeklis.sniedzejs.persona' => $this->person(),
-            'maksajumi:maksajums_id,rezervacija_id,rekins,statuss,summa,is_test',
+            'maksajumi:maksajums_id,rezervacija_id,rekins,statuss,summa,is_test,refund_status,paid_at',
         ]);
     }
 
@@ -463,10 +546,10 @@ class AdminDataController extends Controller
             throw ValidationException::withMessages(['to' => __('admin.invalid_date_range')]);
         }
         if (isset($filters['from'])) {
-            $query->where($column, '>=', $filters['from'].' 00:00:00');
+            $query->where($column, '>=', \Carbon\CarbonImmutable::parse($filters['from'], RentalPricing::ZONE)->utc());
         }
         if (isset($filters['to'])) {
-            $query->where($column, '<', \Carbon\CarbonImmutable::parse($filters['to'])->addDay()->startOfDay());
+            $query->where($column, '<', \Carbon\CarbonImmutable::parse($filters['to'], RentalPricing::ZONE)->addDay()->utc());
         }
     }
 }

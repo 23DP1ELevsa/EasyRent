@@ -134,6 +134,8 @@ final class RentalNoticesTest extends TestCase
         $start = $booking->sakuma_laiks->toImmutable();
         $booking->beigu_laiks = $start->addHour();
         $booking->save();
+        // Payment after the 24-hour deadline must not trigger catch-up.
+        $booking->maksajumi()->update(['paid_at' => $start->subHours(23)]);
         $this->travelTo($start->subHours(23));
         $this->tick();
         $this->travelTo($start->subHour());
@@ -153,6 +155,44 @@ final class RentalNoticesTest extends TestCase
         $this->tick();
         Mail::assertNotSent(RentalNoticeMail::class);
         $this->assertDatabaseCount('rental_notices', 4);
+    }
+
+    public function test_scheduler_recovers_only_the_latest_relevant_reminder_and_rechecks_before_delivery(): void
+    {
+        $booking = $this->paid();
+        $start = $booking->sakuma_laiks->toImmutable();
+        $end = $booking->beigu_laiks->toImmutable();
+        $this->travelTo($start->subHours(12));
+        RentalReminders::run();
+        $this->countEvent('start_24h');
+        $this->travelTo($start->subMinutes(37));
+        $this->tick();
+        $this->countEvent('start_1h');
+        Mail::assertNotSent(RentalNoticeMail::class, fn ($mail) => $mail->event === 'start_24h');
+        Mail::assertSent(RentalNoticeMail::class, 2);
+        $booking->faktiskais_sakums = $start;
+        $booking->save();
+        $this->travelTo($end->subMinutes(14));
+        $this->tick();
+        $this->countEvent('end_24h', 0);
+        $this->countEvent('end_1h');
+        $this->travelTo($end);
+        $this->assertFalse(RentalReminders::relevant($booking->getKey(), 'end_1h'));
+    }
+
+    public function test_no_catch_up_after_start_or_end(): void
+    {
+        $booking = $this->paid();
+        $this->travelTo($booking->sakuma_laiks);
+        $this->tick();
+        $this->countEvent('start_24h', 0);
+        $this->countEvent('start_1h', 0);
+        $booking->faktiskais_sakums = now();
+        $booking->save();
+        $this->travelTo($booking->beigu_laiks);
+        $this->tick();
+        $this->countEvent('end_24h', 0);
+        $this->countEvent('end_1h', 0);
     }
 
     public function test_document_windows_and_delay_between_queue_and_delivery(): void

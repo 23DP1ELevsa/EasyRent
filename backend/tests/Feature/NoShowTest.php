@@ -66,6 +66,10 @@ final class NoShowTest extends TestCase
         $this->postJson("$admin/review", ['revision' => 2])->assertOk();
         $this->postJson("$admin/resolve", ['revision' => 3, 'amount' => '0', 'reason' => 'Pickup unavailable'])
             ->assertOk()->assertJsonPath('claim.statuss', 'completed')->assertJsonPath('claim.refund_cents', 13500);
+        $this->postJson("$admin/review", ['revision' => 2])->assertConflict();
+        $this->getJson('/api/admin/audit?target=claim')->assertOk()->assertJsonPath('total', 2)
+            ->assertJsonPath('data.0.darbiba', 'rental_resolve')->assertJsonPath('data.0.objekta_id', $booking->getKey())
+            ->assertJsonPath('data.1.darbiba', 'rental_review');
         $this->assertSame(13500, $this->transport->refunds[0]['amount']);
         $this->assertDatabaseCount('drosibas_nauda', 0);
     }

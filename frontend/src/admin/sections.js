@@ -9,10 +9,12 @@ export const restrictionTypes = ['bridinajums', 'rezervaciju_aizliegums', 'publi
 export const durations = ['24h', '3d', '7d', '14d', '30d', '90d', 'custom', 'indefinite']
 
 const availability = ['pieejams', 'aiznemts', 'neaktivs']
-const accountStates = ['active', 'blocked', 'deleted']
-const visibleStates = ['visible', 'hidden', 'archived']
+const accountStates = ['current', 'active', 'blocked', 'deleted', 'restricted']
+const visibleStates = ['visible', 'hidden', 'archived', 'listed']
 const identities = ['unverified', 'pending', 'verified', 'failed'].map(value => ({ value, key: 'identity.' + value }))
 const yesNo = [{ value: '1', key: 'yes' }, { value: '0', key: 'no' }]
+const lifecycle = ['pending_payment', 'upcoming', 'pickup', 'inUse', 'overdue', 'received', 'completed', 'cancelled', 'expired', 'no_show_pending', 'no_show', 'uncollected']
+const named = values => values.map(value => ({ value, label: value }))
 const dates = [
   { key: 'from', label: 'from', type: 'date' },
   { key: 'to', label: 'to', type: 'date' },
@@ -75,24 +77,35 @@ export const sections = {
       { value: '1', key: 'active' }, { value: '0', key: 'inactive' },
     ])],
     columns: [id('veids_id'), column('nosaukums', 'categoryName', 'text', 'nosaukums'), column('tips', 'slug', 'text', 'tips'),
-      state('deactivated_at', 'status', null, row => row.deactivated_at ? 'inactive' : 'active'), column('transportlidzekli_count', 'vehicles', 'number')],
+      state('deactivated_at', 'status', null, row => row.deactivated_at ? 'inactive' : 'active'), column('transportlidzekli_count', 'vehicles', 'number', 'transportlidzekli_count')],
   },
   bookings: {
     icon: 'mdi-calendar-check-outline', id: 'rezervacija_id',
-    filters: [select('status', 'status', ['apmaksata', 'neapmaksata']), number('persona_id', 'userId'), number('vehicle_id', 'vehicleId'), ...dates],
+    filters: [select('lifecycle', 'lifecycle', lifecycle.map(value => ({ value, label: value === 'pickup' ? value : 'calendar.' + value }))),
+      select('issue', 'deposit.issue', named(['conflict', 'finance', 'refund'])),
+      select('status', 'paymentState', ['apmaksata', 'neapmaksata']), number('persona_id', 'userId'), number('vehicle_id', 'vehicleId'), ...dates],
     columns: [
-      id('rezervacija_id'), column('vehicle', 'vehicle', 'vehicle', null, row => row.transporta_snapshot ?? row.transportlidzeklis),
+      id('rezervacija_id'), column('lifecycle', 'lifecycle', 'lifecycle', 'lifecycle'),
+      state('apmaksas_statuss', 'paymentState', 'apmaksas_statuss'), column('vehicle', 'vehicle', 'vehicle', null, row => row.transporta_snapshot ?? row.transportlidzeklis),
       party('client', 'client', row => row.klients?.persona), party('provider', 'provider', row => row.transportlidzeklis?.sniedzejs?.persona),
-      date('sakuma_laiks', 'start'), date('beigu_laiks', 'end'), money('kopa_summa', 'amount'), column('pricing_snapshot', 'rental.rate', 'tariff'),
-      state('apmaksas_statuss', 'status', 'apmaksas_statuss'), column('invoice', 'invoice', 'text', null, row => row.maksajumi?.map(item => item.rekins).filter(Boolean).join(', ')),
+      date('sakuma_laiks', 'start'), date('beigu_laiks', 'end'), money('kopa_summa', 'amount'),
+    ],
+    details: [
+      column('pricing_snapshot', 'rental.rate', 'tariff'),
+      column('invoice', 'invoice', 'text', null, row => row.maksajumi?.map(item => item.rekins).filter(Boolean).join(', ')),
+      date('izveides_datums', 'created'), date('faktiskais_sakums', 'calendar.actualStart'), date('returned_at', 'calendar.actualEnd'),
+      column('deposit_status', 'deposit.title', 'deposit'),
     ],
   },
   claims: {
     icon: 'mdi-scale-balance', id: 'rezervacija_id',
-    filters: [select('status', 'status', claimStates.map(value => ({ value, key: 'claims.' + value })))],
+    filters: [select('status', 'status', [
+      { value: 'open', label: 'openClaims' }, ...named(['disputes', 'urgent']),
+      ...claimStates.map(value => ({ value, key: 'claims.' + value })),
+    ]), select('kind', 'claims.kind', ['request', 'legacy', 'no_show', 'cancellation'].map(value => ({ value, key: 'claims.' + value }))), ...dates],
     columns: [
       column('rezervacija_id', 'bookingId', 'id', 'rezervacija_id'),
-      column('kind', 'claims.kind', 'claim'),
+      column('kind', 'claims.kind', 'claim', 'kind'),
       column('statuss', 'status', 'claim', 'statuss', row => claimStatus(row.rezervacija, row)),
       column('amount_cents', 'claims.amount', 'money', 'amount_cents', row => row.amount_cents / 100),
       party('client', 'client', row => row.rezervacija?.klients?.persona),
@@ -102,7 +115,7 @@ export const sections = {
   },
   deposits: {
     icon: 'mdi-cash-refund', id: 'rezervacija_id',
-    filters: [select('status', 'status', depositStates.map(value => ({ value, key: 'deposit.' + value })))],
+    filters: [select('status', 'status', depositStates.map(value => ({ value, key: 'deposit.' + value }))), ...dates],
     columns: [
       column('rezervacija_id', 'bookingId', 'id', 'rezervacija_id'),
       column('amount_cents', 'deposit.title', 'money', 'amount_cents', row => row.amount_cents / 100),
@@ -119,18 +132,21 @@ export const sections = {
   },
   payments: {
     icon: 'mdi-credit-card-outline', id: 'maksajums_id',
-    filters: [select('status', 'status', ['gaida', 'apstiprinats', 'atteikts']), number('booking_id', 'bookingId'), ...dates],
+    filters: [select('status', 'status', ['gaida', 'apstiprinats', 'atteikts']), number('booking_id', 'bookingId'),
+      select('mode', 'payment.mode', named(['live', 'test', 'legacy'])),
+      select('refund', 'payment.refund', ['pending', 'failed', 'partial', 'succeeded'].map(value => ({
+        value, label: 'payment.' + ({ pending: 'pendingRefund', failed: 'refundFailed' }[value] || value),
+      }))), ...dates],
     columns: [
       id('maksajums_id'), column('rezervacija_id', 'bookingId', 'id', 'rezervacija_id'), money('summa', 'amount'),
       column('payment_method', 'payment.method', 'method'),
-      column('is_test', 'payment.mode', 'mode', null, row => !!row.is_test),
-      column('refund_status', 'payment.refund', 'refund'),
-      state('statuss', 'status', 'statuss'), column('rekins', 'invoice'), column('tranzakcijas_numurs', 'transaction'), date('created_at', 'created'),
+      column('is_test', 'payment.mode', 'mode', null, row => row.is_test == null ? 'legacy' : (row.is_test ? 'test' : 'live')),
+      column('refund_status', 'payment.refund', 'refund', 'refund_status'),
+      state('statuss', 'status', 'statuss'), column('rekins', 'invoice'), column('tranzakcijas_numurs', 'transaction'), date('created_at', 'created'), date('paid_at', 'paidAt'),
     ],
     details: [
       column('stripe_intent_id', 'stripeIntent'),
       column('stripe_status', 'stripeStatus'),
-      column('paid_at', 'paidAt', 'date'),
       column('vehicle', 'vehicle', 'vehicle', null, row => row.rezervacija?.transporta_snapshot ?? row.rezervacija?.transportlidzeklis),
       party('client', 'client', row => row.rezervacija?.klients?.persona),
       party('provider', 'provider', row => row.rezervacija?.transportlidzeklis?.sniedzejs?.persona),
@@ -160,7 +176,7 @@ export const sections = {
   },
   audit: {
     icon: 'mdi-history', id: 'darbiba_id',
-    filters: [number('administrator_id', 'administratorId'), number('persona_id', 'userId'), ...dates],
+    filters: [select('target', 'target', [...reportTargets, 'category', 'report', 'deposit', 'claim']), number('administrator_id', 'administratorId'), number('persona_id', 'userId'), ...dates],
     columns: [
       id('darbiba_id'), party('administrator', 'administrator', row => row.administrator), state('darbiba', 'action', 'darbiba'),
       column('target', 'target', 'target', null, row => row), column('iemesls', 'reason'), date('created_at', 'created'),
@@ -171,6 +187,10 @@ export const sections = {
 
 export function sectionPath (key) {
   return key === 'dashboard' ? '/admin' : `/admin/${key}`
+}
+
+export function recordLink (section, record) {
+  return { path: sectionPath(section), query: { record } }
 }
 
 export function personName (person) {

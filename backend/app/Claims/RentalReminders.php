@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\DB;
 
 final class RentalReminders
 {
-    private const GRACE_MINUTES = 5;
     private const TIMES = ['start_24h' => 24, 'start_1h' => 1, 'end_24h' => 24, 'end_1h' => 1];
     private const ACTS = ['handover_required', 'return_required'];
 
@@ -35,9 +34,17 @@ final class RentalReminders
         $now = now()->toImmutable();
         foreach (self::TIMES as $event => $hours) {
             $column = str_starts_with($event, 'start') ? 'sakuma_laiks' : 'beigu_laiks';
-            $until = $now->addHours($hours);
+            // A reminder expires at the next threshold or at the event itself.
+            $after = $hours === 24 ? $now->addHour() : $now;
             $query = self::active()->whereNull('returned_at')
-                ->whereBetween($column, [$until->subMinutes(self::GRACE_MINUTES), $until]);
+                ->where($column, '>', $after)->where($column, '<=', $now->addHours($hours));
+            // Don't repeatedly lock an ineligible rental during the entire catch-up window.
+            if ($column === 'sakuma_laiks') {
+                $query->whereNull('faktiskais_sakums');
+            } else {
+                $query->where('sakuma_laiks', '<', $now)
+                    ->where(fn ($q) => $q->where('return_required', false)->orWhereNotNull('faktiskais_sakums'));
+            }
             self::enqueue($query, $event);
         }
 
@@ -88,8 +95,10 @@ final class RentalReminders
                 && ! $booking->transportlidzeklis->rezervacijas()->whereNotNull('faktiskais_sakums')->whereNull('returned_at')->exists();
         }
         $start = str_starts_with($event, 'start');
-        $due = ($start ? $booking->sakuma_laiks : $booking->beigu_laiks)->toImmutable()->subHours(self::TIMES[$event]);
-        if ($due->isFuture() || $due->lt(now()->subMinutes(self::GRACE_MINUTES))) {
+        $at = ($start ? $booking->sakuma_laiks : $booking->beigu_laiks)->toImmutable();
+        $hours = self::TIMES[$event];
+        $due = $at->subHours($hours);
+        if ($due->isFuture() || $at->lte($hours === 24 ? now()->addHour() : now())) {
             return false;
         }
         if ($start) {

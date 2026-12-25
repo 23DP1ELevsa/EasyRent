@@ -14,6 +14,7 @@ use App\Models\Transportlidzeklis;
 use App\Payments\StripeGateway;
 use App\Payments\StripePayments;
 use App\Support\AccountRestrictions;
+use App\Support\AdminChanges;
 use App\Support\RentalPricing;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -128,6 +129,12 @@ final class ClaimWorkflow
                 $case = null;
             }
             abort_if($payment->sync_until?->isFuture(), 409, __('deposit.conflict'));
+            // Commit the admin audit with the domain history. Any rejected
+            // transition rolls back this entry before external reconciliation.
+            if ($actor->loma === self::ADMIN) {
+                AdminChanges::record($actor, 'rental_'.$action, $compat ? 'deposit' : 'claim', $id,
+                    $input['reason'] ?? null, null, null);
+            }
             if ($action === 'retry') {
                 abort_unless($case || $compat, 409);
                 if ($booking->return_signed_at) {

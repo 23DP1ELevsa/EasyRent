@@ -286,6 +286,12 @@ final class AtdosanasAktsTest extends TestCase
         $admin = '/api/admin/claims/'.Rezervacija::sole()->getKey();
         $this->postJson("$admin/review", ['revision' => 2])->assertForbidden();
         Sanctum::actingAs(Persona::forceCreate(['loma' => 'administrators', 'epasts' => 'admin@example.test', 'email_verified_at' => now()]));
+        $details = '/api/admin/bookings/'.Rezervacija::sole()->getKey();
+        $this->getJson($details)->assertOk()->assertJsonPath('return.downloadable', true)
+            ->assertJsonPath('handover.downloadable', true)->assertJsonMissingPath('return.apskate');
+        $this->getJson("$details/history")->assertOk()->assertJsonCount(15, 'data')
+            ->assertJsonMissingPath('data.0.details');
+        $this->getJson("$details/history?page=2")->assertOk()->assertJsonPath('current_page', 2);
         $this->getJson('/api/admin/claims?status=partial')->assertOk()->assertJsonPath('total', 1);
         $this->getJson($path)->assertOk()->assertJsonPath('signed', true)
             ->assertJsonPath('comparison.differences.delta.fuel', -75)->assertJsonMissingPath('claim.history.1.evidence.0.content');
@@ -447,6 +453,8 @@ final class AtdosanasAktsTest extends TestCase
         $this->assertTrue($snapshot['inspection']['client']['objection']);
         $this->assertTrue($booking->fresh()->returned_at->lt($booking->beigu_laiks));
         Sanctum::actingAs(Persona::forceCreate(['loma' => 'administrators', 'epasts' => 'admin@example.test', 'email_verified_at' => now()]));
+        $this->getJson('/api/admin/bookings/'.$booking->getKey())->assertOk()
+            ->assertJsonPath('handover.downloadable', false)->assertJsonPath('return.downloadable', false);
         foreach (['', '/foto/2', '/paraksti', '/paraksti/pdf', '/versions/1/pdf'] as $path) {
             $this->getJson($this->path.$path)->assertNotFound();
         }

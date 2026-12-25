@@ -19,6 +19,7 @@ use App\Http\Controllers\DepositController;
 use App\Http\Controllers\ClaimController;
 use App\Http\Controllers\RentalNoticeController;
 use App\Http\Controllers\AtsauksmeController;
+use App\Http\Controllers\AdminBookingHistoryController;
 use App\Http\Controllers\AdminDataController;
 use App\Http\Controllers\AdminModerationController;
 use App\Http\Controllers\ReportController;
@@ -163,6 +164,10 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministr
         foreach (['users', 'vehicles', 'categories', 'bookings', 'payments', 'reviews', 'reports', 'audit'] as $resource) {
             Route::get('/'.$resource, [AdminDataController::class, $resource]);
         }
+        Route::get('/bookings/{id}/history', AdminBookingHistoryController::class)->whereNumber('id');
+        Route::get('/bookings/{id}', [AdminDataController::class, 'booking'])->whereNumber('id');
+        Route::get('/payments/{id}/details', [AdminDataController::class, 'payment'])->whereNumber('id');
+        Route::get('/deposits/{id}', [AdminDataController::class, 'deposit'])->whereNumber('id');
         Route::get('/users/{id}', [AdminDataController::class, 'user'])->whereNumber('id');
         Route::get('/vehicles/{id}', [AdminDataController::class, 'vehicle'])->whereNumber('id');
         Route::get('/vehicles/{id}/photos', [VehiclePhotoController::class, 'index'])->whereNumber('id')->name('admin.vehicle.photos.index');
