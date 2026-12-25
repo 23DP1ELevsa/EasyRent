@@ -78,9 +78,8 @@ export function filterRentalPoints (points, filters, { isAvailable, position = n
         return []
       }
     }
-    const matchesPoint = [point.name, point.city, point.address].some(value => String(value || '').toLocaleLowerCase().includes(query))
+    const matchesPoint = !query || [point.name, point.city, point.address].some(value => String(value || '').toLocaleLowerCase().includes(query))
     const vehicles = point.vehicles.filter(vehicle => {
-      const price = Number(vehicle.dienas_nomas_cena)
       if (!matchesDrivingLicence(vehicle, filters.licenceCategories)) {
         return false
       }
@@ -93,27 +92,30 @@ export function filterRentalPoints (points, filters, { isAvailable, position = n
       if (filters.fuel && String(vehicle.degvielas_veids || '').trim() !== filters.fuel) {
         return false
       }
-      if ((min !== null || max !== null) && !Number.isFinite(price)) {
-        return false
-      }
-      if (min !== null && price < min) {
-        return false
-      }
-      if (max !== null && price > max) {
-        return false
+      if (min !== null || max !== null) {
+        const price = Number(vehicle.dienas_nomas_cena)
+        if (!Number.isFinite(price) || (min !== null && price < min) || (max !== null && price > max)) {
+          return false
+        }
       }
       if (filters.onlyAvailable && !isAvailable(vehicle)) {
         return false
       }
-      return !query || matchesPoint || [`${vehicle.marka || ''} ${vehicle.modelis || ''}`, vehicle.veids?.nosaukums, vehicle.registracijas_numurs]
+      return matchesPoint || [`${vehicle.marka || ''} ${vehicle.modelis || ''}`, vehicle.veids?.nosaukums, vehicle.registracijas_numurs]
         .some(value => String(value || '').toLocaleLowerCase().includes(query))
     })
-    return vehicles.length > 0 ? [{ ...point, vehicles, availableCount: vehicles.filter(vehicle => isAvailable(vehicle)).length }] : []
+    const availableCount = filters.onlyAvailable ? vehicles.length : vehicles.filter(isAvailable).length
+    return vehicles.length > 0 ? [{ ...point, vehicles, availableCount }] : []
   })
 }
 
 export function sortRentalVehicles (vehicles, order, isAvailable, locale) {
   const sorted = [...vehicles]
+  if (order === 'default') return sorted
+  const availability = order === 'availability_desc'
+    ? new Map(sorted.map(vehicle => [vehicle, Number(isAvailable(vehicle))]))
+    : null
+  const brands = order === 'brand_asc' ? new Intl.Collator(locale) : null
   // Keep support for browsers that do not yet implement Array.prototype.toSorted.
   // eslint-disable-next-line unicorn/no-array-sort
   return sorted.sort((a, b) => {
@@ -123,11 +125,11 @@ export function sortRentalVehicles (vehicles, order, isAvailable, locale) {
     if (order === 'price_desc') {
       return Number(b.dienas_nomas_cena) - Number(a.dienas_nomas_cena)
     }
-    if (order === 'availability_desc') {
-      return Number(isAvailable(b)) - Number(isAvailable(a))
+    if (availability) {
+      return availability.get(b) - availability.get(a)
     }
-    if (order === 'brand_asc') {
-      return `${a.marka} ${a.modelis}`.localeCompare(`${b.marka} ${b.modelis}`, locale)
+    if (brands) {
+      return brands.compare(`${a.marka} ${a.modelis}`, `${b.marka} ${b.modelis}`)
     }
     return 0
   })

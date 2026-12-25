@@ -121,10 +121,35 @@ class VehicleListingTest extends TestCase
         $this->api($this->account('pakalpojumu_sniedzejs'), 'PUT', $url, ['discounts' => []])->assertForbidden();
         $this->api($this->owner, 'PUT', $url, ['discounts_enabled' => false])->assertOk()->assertJsonCount(2, 'discounts');
         $this->api(null, 'GET', $url)->assertJsonMissingPath('discounts');
+        $this->api(null, 'GET', '/api/transport?view=map')->assertJsonMissingPath('vehicles.0.discounts');
         $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonMissingPath('data.0.discounts');
         $this->api($this->owner, 'GET', '/api/transport')->assertJsonCount(2, '0.discounts');
+        $this->api($this->owner, 'GET', '/api/transport?view=map')
+            ->assertJsonPath('vehicles.0.discounts.1', ['unit' => 'day', 'percent' => 5, 'minimum' => 3]);
         $this->api($this->owner, 'PUT', $url, ['discounts_enabled' => true])->assertOk()->assertJsonCount(2, 'discounts');
         $this->api($this->owner, 'PUT', $url, ['discounts' => []])->assertOk()->assertJsonCount(0, 'discounts');
+    }
+
+    public function test_map_catalog_groups_public_details_and_reads_live_availability(): void
+    {
+        $vehicle = $this->legacy();
+        $this->legacy();
+        $providerId = $vehicle->sniedzejs_id;
+        $path = '/api/transport?view=map';
+        $this->api(null, 'GET', $path)->assertOk()
+            ->assertJsonCount(2, 'vehicles')->assertJsonCount(1, 'providers')
+            ->assertJsonPath("providers.$providerId.pickup_location.address", 'Testa 1')
+            ->assertJsonPath("types.$this->categoryId.nosaukums", 'Auto')
+            ->assertJsonMissingPath("providers.$providerId.persona.epasts")
+            ->assertJsonMissingPath('vehicles.0.sniedzejs')
+            ->assertJsonPath('vehicles.0.blocked_until', null);
+
+        $vehicle->blocks()->create([
+            'sakuma_laiks' => now()->subHour(),
+            'beigu_laiks' => now()->addHour(),
+        ]);
+        $catalog = $this->api(null, 'GET', $path)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $this->assertNotNull($catalog->json('vehicles.0.blocked_until'));
     }
 
     public function test_create_requires_photos_and_a_supported_licence_category(): void

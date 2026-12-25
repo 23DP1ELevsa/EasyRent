@@ -14,30 +14,31 @@
   </button>
   <VehiclePhoto v-else />
   <VehiclePhotoGallery
-    v-if="cover"
+    v-if="cover && galleryMounted"
     v-model="open"
     v-model:index="index"
     :alt="name"
     :error="error"
     :loading="loading"
     :photos="photos"
-    @after-leave="trigger?.focus({ preventScroll: true })"
+    @after-leave="closeGallery"
   />
 </template>
 
 <script setup>
-  import { computed, ref, watch } from 'vue'
+  import { computed, defineAsyncComponent, ref, watch } from 'vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
-  import VehiclePhotoGallery from '@/components/VehiclePhotoGallery.vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
 
+  const VehiclePhotoGallery = defineAsyncComponent(() => import('@/components/VehiclePhotoGallery.vue'))
   const props = defineProps({ vehicle: { type: Object, required: true } })
   const { t } = useLocale()
   const cover = computed(() => getVehicleImage(props.vehicle))
   const name = computed(() => `${props.vehicle.marka} ${props.vehicle.modelis}`)
   const trigger = ref(null)
+  const galleryMounted = ref(false)
   const open = ref(false)
   const index = ref(0)
   const photos = ref([])
@@ -46,7 +47,14 @@
 
   function openGallery () {
     index.value = 0
+    galleryMounted.value = true
     open.value = true
+  }
+
+  function closeGallery () {
+    if (open.value) return
+    galleryMounted.value = false
+    trigger.value?.focus({ preventScroll: true })
   }
 
   watch([open, cover, () => props.vehicle.photos_count], async ([visible, url, count], _, onCleanup) => {

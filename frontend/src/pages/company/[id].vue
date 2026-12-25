@@ -428,7 +428,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AddressNavigation from '@/components/AddressNavigation.vue'
 import BookingFlow from '@/components/BookingFlow.vue'
@@ -441,7 +441,8 @@ import ReportButton from '@/components/ReportButton.vue'
 import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
 import VehiclePhotos from '@/components/VehiclePhotos.vue'
 import { AUTH_ROUTE, MAP_ROUTE } from '@/router/paths'
-import { apiFetch, syncCurrentUser } from '@/services/auth'
+import { apiFetch, getStoredUser } from '@/services/auth'
+import { fetchVehicleTypes } from '@/services/vehicleTypes'
 import { useLoadingState } from '@/stores/loading'
 import { useLocale } from '@/stores/locale'
 import { formatDate as formatReviewDate, localFields } from '@/utils/calendar'
@@ -460,7 +461,7 @@ const copy = computed(() => t('company'))
 const intlLocale = computed(() => getIntlLocale())
 
 // Lapas pamatstāvoklis: kompānija, transports un rezervācijas dialogi.
-const user = ref(null)
+const user = ref(getStoredUser())
 const loading = ref(false)
 const transportTypesLoading = ref(false)
 const errorText = ref('')
@@ -973,8 +974,12 @@ function resetVehicleSorting() {
   }
 }
 
+let transportRequest
+
 async function loadTransport({ quiet = false } = {}) {
+  transportRequest?.abort()
   if (!Number.isFinite(companyId.value) || companyId.value <= 0) {
+    loading.value = false
     errorText.value = copy.value.invalidId
     return
   }
@@ -985,9 +990,15 @@ async function loadTransport({ quiet = false } = {}) {
   }
 
   // Ielādē izvēlētās kompānijas transportu.
+  const controller = new AbortController()
+  transportRequest = controller
   try {
-    const response = await apiFetch(`/api/transport`)
+    const response = await apiFetch(`/api/transport?sniedzejs_id=${companyId.value}`, {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
     const data = await response.json()
+    if (controller.signal.aborted) return
 
     if (!response.ok) {
       if (!quiet) errorText.value = data?.message || t('map.messages.loadTransportFailed')
@@ -1000,24 +1011,16 @@ async function loadTransport({ quiet = false } = {}) {
       errorText.value = copy.value.notFound
     }
   } catch {
-    if (!quiet) errorText.value = t('map.messages.loadTransportError')
+    if (!controller.signal.aborted && !quiet) errorText.value = t('map.messages.loadTransportError')
   } finally {
-    if (!quiet) loading.value = false
+    if (transportRequest === controller) loading.value = false
   }
 }
 
 async function loadTransportTypes() {
   transportTypesLoading.value = true
   try {
-    const response = await apiFetch(`/api/transport/veidi`)
-    const data = await response.json()
-
-    if (!response.ok) {
-      transportTypes.value = []
-      return
-    }
-
-    transportTypes.value = Array.isArray(data) ? data : []
+    transportTypes.value = await fetchVehicleTypes()
   } catch {
     transportTypes.value = []
   } finally {
@@ -1025,14 +1028,20 @@ async function loadTransportTypes() {
   }
 }
 
-onMounted(loadTransport)
+watch(companyId, () => {
+  transportItems.value = []
+  void loadTransport()
+}, { immediate: true })
 onMounted(loadTransportTypes)
-// Sākotnējā ielāde un lietotāja sesijas nolasīšana.
 
-onMounted(() => {
-  syncCurrentUser().then(persona => {
-    user.value = persona
-  })
+function handleUserUpdated (event) {
+  user.value = event.detail
+}
+
+onMounted(() => window.addEventListener('user-updated', handleUserUpdated))
+onBeforeUnmount(() => {
+  transportRequest?.abort()
+  window.removeEventListener('user-updated', handleUserUpdated)
 })
 
 </script>

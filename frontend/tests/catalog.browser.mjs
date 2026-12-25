@@ -757,6 +757,20 @@ socket.addEventListener('message', async event => {
         result = types
       } else if (url.pathname === '/api/transport') {
         ({ responseCode, result } = catalogResponse(request.method))
+        if (request.method === 'GET' && responseCode === 200) {
+          if (url.searchParams.get('view') === 'map') {
+            const providers = {}
+            const types = {}
+            const vehicles = result.map(({ sniedzejs, pickup_location, veids, ...vehicle }) => {
+              providers[vehicle.sniedzejs_id] = { ...sniedzejs, pickup_location }
+              types[vehicle.veids_id] = veids
+              return vehicle
+            })
+            result = { vehicles, providers, types }
+          } else if (url.searchParams.has('sniedzejs_id')) {
+            result = result.filter(vehicle => String(vehicle.sniedzejs_id) === url.searchParams.get('sniedzejs_id'))
+          }
+        }
       } else if (url.pathname === publicPhotos) {
         photoReads.push(url.pathname)
         result = [21, 22].map(foto_id => ({ foto_id, url: `${publicPhotos}/${foto_id}` }))
@@ -779,11 +793,12 @@ socket.addEventListener('message', async event => {
         body: responseCode === 204 ? '' : (responseBody ?? Buffer.from(JSON.stringify(result)).toString('base64')),
       })
     } catch (error) {
-      // Changing months aborts stale calendar fetches. Chromium can retire
-      // the interception before the asynchronous fixture response arrives.
-      if (/\/(availability|preview)\?/.test(request.url) && error.message.includes('Invalid InterceptionId')) return
+      // Leaving a page or changing months can cancel a read before Chromium
+      // accepts its fixture response.
+      if (request.method === 'GET' && /\/api\/transport(?:\?|\/\d+\/(?:availability|preview|public-photos)\b)/.test(request.url)
+        && error.message.includes('Invalid InterceptionId')) return
       failures.push(String(error))
-      await send('Fetch.failRequest', { requestId, errorReason: 'Failed' })
+      await send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {})
     }
   }
 })
@@ -1776,7 +1791,9 @@ async function checkDashboard () {
     await mkdir(downloadPath, { recursive: true })
     await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath })
     await click('.reservation-card-history button:has(.mdi-download-outline)')
-    assert.match(await readFile(path.join(downloadPath, 'EasyRent-1.html'), 'utf8'), /EasyRent #1/)
+    const invoice = path.join(downloadPath, 'EasyRent-1.html')
+    for (let attempt = 0; attempt < 50 && !existsSync(invoice); attempt++) await delay(100)
+    assert.match(await readFile(invoice, 'utf8'), /EasyRent #1/)
     await click('[data-tab=active]')
     await click('[data-tab=pending]')
     await waitFor('!!document.querySelector(".reservation-card-unpaid [role=timer]")')

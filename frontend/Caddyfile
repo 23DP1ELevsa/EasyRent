@@ -33,11 +33,20 @@
 			header_up X-Forwarded-For {client_ip}
 		}
 
+		# Vite hashes these paths. Missing chunks should return 404 for the reload handler.
+		handle /assets/* {
+			header {
+				Cache-Control "public, max-age=31536000, immutable"
+				match status 2xx 304
+			}
+			file_server
+		}
+
 		# Serve existing assets directly and let Vue Router handle other paths.
 		try_files {path} /index.html
 
 		# Revalidate the entry point and PWA metadata after deployments.
-		@revalidate path /index.html /sw.js /registerSW.js /manifest.webmanifest
+		@revalidate path / /index.html /offline.html /sw.js /registerSW.js /manifest.webmanifest
 		header @revalidate Cache-Control "no-cache"
 		file_server
 	}

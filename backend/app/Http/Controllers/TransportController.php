@@ -29,7 +29,8 @@ class TransportController extends Controller
             'licence_categories.*' => ['required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
         ], DrivingLicence::messages('licence_categories.*'))['licence_categories'] ?? [];
 
-        $query = $this->catalog();
+        $map = $request->query('view') === 'map';
+        $query = $this->catalog($map);
         
         // Filtri
         if ($request->has('veids_id')) {
@@ -51,15 +52,62 @@ class TransportController extends Controller
             $query->whereIn(DrivingLicence::FIELD, $categories);
         }
 
-        return response()->json($query->get()->each($this->exposePublicVehicle(...)))
-            ->header('Cache-Control', 'no-store');
+        $viewer = $request->user('sanctum')?->getKey();
+        $vehicles = $query->get();
+
+        $result = $map
+            ? $this->mapCatalog($vehicles, $viewer)
+            : $vehicles->each(fn ($vehicle) => $this->exposePublicVehicle($vehicle, $viewer));
+
+        return response()->json($result)->header('Cache-Control', 'no-store');
     }
 
-    private function catalog()
+    private function catalog(bool $map = false)
     {
-        return Transportlidzeklis::listed()->withPhotoSummary()->withCurrentBlock()->with(['discounts', 'sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()])
+        $query = Transportlidzeklis::listed();
+        if ($map) {
+            $query->select([
+                'transportlidzeklis_id', 'sniedzejs_id', 'veids_id', 'marka', 'modelis', 'atrumkarba', 'degvielas_veids',
+                'dienas_nomas_cena', 'statuss', 'registracijas_numurs', 'vaditaja_apliecibas_kategorija',
+                'hourly_rental_enabled', 'hourly_price', 'max_hourly_duration', 'daily_pricing_type', 'daily_return_time',
+                'discounts_enabled', 'deposit_cents', 'deposit_terms', 'deductible_cents', 'papildu_tarifi', 'blocked_dates',
+            ])->with([
+                'discounts:transportlidzeklis_id,minimum_hours,unit,percent',
+                'sniedzejs:sniedzejs_id,persona_id,iela,majas_numurs,dzivokla_numurs,pilseta,pasta_indekss,latitude,longitude',
+                'sniedzejs.persona:persona_id,vards,uzvards',
+                'veids:veids_id,nosaukums,tips',
+            ]);
+        } else {
+            $query->with(['discounts', 'sniedzejs.persona', 'veids']);
+        }
+
+        return $query->withPhotoSummary()->withCurrentBlock()->with(['rezervacijas' => $this->availability()])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
             ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()]);
+    }
+
+    private function mapCatalog(\Illuminate\Database\Eloquent\Collection $vehicles, ?int $viewer): array
+    {
+        $providers = [];
+        $types = [];
+        foreach ($vehicles as $vehicle) {
+            $provider = $vehicle->sniedzejs;
+            if ($provider) {
+                $providers[$provider->getKey()] ??= [
+                    'sniedzejs_id' => $provider->getKey(),
+                    'persona' => $provider->persona,
+                    'pickup_location' => $provider->publicPickupLocation(),
+                ];
+            }
+            if ($vehicle->veids) {
+                $types[$vehicle->veids_id] ??= $vehicle->veids;
+            }
+
+            $this->exposePublicVehicle($vehicle, $viewer, includeLocation: false);
+            $vehicle->unsetRelation('sniedzejs')->unsetRelation('veids');
+        }
+
+        return ['vehicles' => $vehicles, 'providers' => (object) $providers, 'types' => (object) $types];
     }
 
     private function clientId(Request $request): int
@@ -81,7 +129,8 @@ class TransportController extends Controller
         } else {
             $result = $this->catalog()->whereIn('transportlidzeklis_id', $saved)
                 ->orderByDesc('transportlidzeklis_id')->paginate(12);
-            $result->getCollection()->each($this->exposePublicVehicle(...));
+            $viewer = $request->user()->getKey();
+            $result->getCollection()->each(fn ($vehicle) => $this->exposePublicVehicle($vehicle, $viewer));
         }
 
         return response()->json($result)->header('Cache-Control', 'private, no-store');
@@ -126,12 +175,12 @@ class TransportController extends Controller
             return response()->json(['error' => __('app.notFound')], 404)->header('Cache-Control', 'no-store');
         }
 
-        $this->exposePublicVehicle($transport);
+        $this->exposePublicVehicle($transport, request()->user('sanctum')?->getKey());
 
         return response()->json($transport)->header('Cache-Control', 'no-store');
     }
 
-    private function exposePublicVehicle(Transportlidzeklis $transport): void
+    private function exposePublicVehicle(Transportlidzeklis $transport, ?int $viewer, bool $includeLocation = true): void
     {
         // The catalogue needs time windows only, without reservation IDs or payment state.
         $transport->rezervacijas->each(function (Rezervacija $period) {
@@ -146,9 +195,13 @@ class TransportController extends Controller
         $transport->unsetRelation('primaryPhoto');
 
         $provider = $transport->sniedzejs;
-        if (! $transport->discounts_enabled && request()->user('sanctum')?->getKey() !== $provider?->persona_id) {
+        if (! $transport->discounts_enabled && $viewer !== $provider?->persona_id) {
             $transport->unsetRelation('discounts');
         }
+        if (! $includeLocation) {
+            return;
+        }
+
         if (!$provider) {
             $transport->makeHidden('adrese');
 
@@ -349,8 +402,7 @@ class TransportController extends Controller
     private function availability(): \Closure
     {
         return fn ($query) => $query->blocking()->occupiedAfter(now())
-            ->select('rezervacija_id', 'transportlidzeklis_id', 'sakuma_laiks', 'beigu_laiks', 'apmaksas_statuss', 'expires_at',
-                'faktiskais_sakums', 'returned_at');
+            ->select('transportlidzeklis_id', 'sakuma_laiks', 'beigu_laiks', 'faktiskais_sakums', 'returned_at');
     }
 
     private function buildProviderAddress(PakalpojumuSniedzejs $provider): string

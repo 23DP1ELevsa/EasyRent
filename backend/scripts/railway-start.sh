@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+php artisan config:cache
+php artisan route:cache
+
 # Keep the existing API and the Laravel scheduler in the same Railway replica.
 php artisan serve --host=0.0.0.0 --port="${PORT:-8080}" &
 api=$!

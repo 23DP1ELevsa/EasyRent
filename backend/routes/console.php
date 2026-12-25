@@ -14,7 +14,7 @@ Artisan::command('reservations:expire', function () {
     $this->info('Expired reservations: '.Rezervacija::expireDue());
 })->purpose('Mark unpaid reservations past their payment deadline');
 
-Schedule::command('reservations:expire')->everyMinute();
+Schedule::call(fn () => Rezervacija::expireDue())->name('reservations:expire')->everyMinute();
 
 Artisan::command('rentals:notify', function () {
     RentalReminders::run();

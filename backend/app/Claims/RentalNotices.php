@@ -104,9 +104,14 @@ final class RentalNotices
     public static function deliver(): void
     {
         $waiting = Pretenzija::where('kind', 'cancellation')->where('statuss', 'waiting')
-            ->whereNull('priority_at')->where('created_at', '<=', now()->subHours(12));
+            ->whereNull('priority_at')->where('created_at', '<=', now()->subHours(12))
+            ->select('rezervacija_id')
+            ->withMax(['history as last_cancel_request' => fn ($q) => $q->where('event', 'cancel_requested')], 'id')
+            ->with('rezervacija:rezervacija_id,transportlidzeklis_id',
+                'rezervacija.transportlidzeklis:transportlidzeklis_id,sniedzejs_id',
+                'rezervacija.transportlidzeklis.sniedzejs:sniedzejs_id,persona_id');
         foreach ($waiting->lazyById(100) as $case) {
-            $request = $case->history()->where('event', 'cancel_requested')->max('id');
+            $request = $case->last_cancel_request;
             if ($request) {
                 self::queue($case->getKey(), $case->rezervacija->transportlidzeklis->sniedzejs->persona_id,
                     'cancel_reminder', 'remind-'.$request);
@@ -114,11 +119,17 @@ final class RentalNotices
         }
 
         $unanswered = Pretenzija::where('statuss', 'waiting')->whereNull('priority_at')
-            ->where('created_at', '<=', now()->subHours(Pretenzija::RESPONSE_HOURS));
-        $admins = Persona::where('loma', 'administrators')->whereNotNull('email_verified_at')->pluck('persona_id');
+            ->where('created_at', '<=', now()->subHours(Pretenzija::RESPONSE_HOURS))
+            ->select('rezervacija_id')
+            ->with(['history' => fn ($q) => $q->whereIn('event', ['requested', 'cancel_requested', 'no_show'])
+                ->select('id', 'rezervacija_id', 'revision')]);
+        $admins = null;
         foreach ($unanswered->lazyById(100) as $case) {
-            $openings = $case->history()->whereIn('event', ['requested', 'cancel_requested', 'no_show'])->pluck('id');
-            $reference = $openings->count() > 1 ? 'unanswered-'.$openings->last() : 'unanswered';
+            $admins ??= Persona::where('loma', 'administrators')->whereNotNull('email_verified_at')->pluck('persona_id');
+            if ($admins->isEmpty()) {
+                break;
+            }
+            $reference = $case->history->count() > 1 ? 'unanswered-'.$case->history->last()->id : 'unanswered';
             foreach ($admins as $admin) {
                 self::queue($case->getKey(), $admin, 'unanswered', $reference);
             }

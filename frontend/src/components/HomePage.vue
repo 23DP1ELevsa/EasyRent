@@ -6,7 +6,9 @@
         class="home-hero__image"
         fetchpriority="high"
         height="1088"
-        src="@/assets/hero.jpg"
+        :src="heroImage"
+        :srcset="`${mobileHeroImage} 960w, ${heroImage} 1920w`"
+        sizes="(max-width: 600px) 600px, 100vw"
         width="1920"
       >
       <div class="home-hero__overlay" />
@@ -118,12 +120,14 @@
 <script setup>
   import { computed } from 'vue'
   import { useRouter } from 'vue-router'
-  import atvImage from '@/assets/cat-atv.jpg'
-  import bikeImage from '@/assets/cat-bike.jpg'
-  import carImage from '@/assets/cat-car.jpg'
-  import motoImage from '@/assets/cat-moto.jpg'
-  import suvImage from '@/assets/cat-suv.jpg'
-  import vanImage from '@/assets/cat-van.jpg'
+  import atvImage from '@/assets/cat-atv.webp'
+  import bikeImage from '@/assets/cat-bike.webp'
+  import carImage from '@/assets/cat-car.webp'
+  import motoImage from '@/assets/cat-moto.webp'
+  import suvImage from '@/assets/cat-suv.webp'
+  import vanImage from '@/assets/cat-van.webp'
+  import mobileHeroImage from '@/assets/hero-mobile.webp'
+  import heroImage from '@/assets/hero.webp'
   import { MAP_ROUTE } from '@/router/paths'
   import { useLocale } from '@/stores/locale'
 

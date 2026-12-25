@@ -71,7 +71,7 @@
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
   import VehicleManager from '@/components/VehicleManager.vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
-  import { apiFetch } from '@/services/auth'
+  import { fetchVehicleTypes } from '@/services/vehicleTypes'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { isVehicleAvailable } from '@/utils/rentalPricing'
@@ -122,9 +122,7 @@
     if (types.value.length === 0) {
       loading = true
       try {
-        const response = await apiFetch('/api/transport/veidi')
-        if (!response.ok) throw new Error('Failed to load vehicle types')
-        types.value = await response.json()
+        types.value = await fetchVehicleTypes()
       } catch {
         notifyError(t('map.messages.loadTransportError'))
         return

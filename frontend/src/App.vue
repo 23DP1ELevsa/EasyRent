@@ -142,12 +142,11 @@
 </template>
 
 <script setup>
-  import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+  import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import { useDisplay, useTheme, useLocale as useVuetifyLocale } from 'vuetify'
   import AppFooter from '@/components/AppFooter.vue'
   import AppPreferences from '@/components/AppPreferences.vue'
-  import NotificationCenter from '@/components/NotificationCenter.vue'
   import BrandLogo from '@/components/BrandLogo.vue'
   import LoadingScreen from '@/components/LoadingScreen.vue'
   import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
@@ -157,6 +156,7 @@
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
 
+  const NotificationCenter = defineAsyncComponent(() => import('@/components/NotificationCenter.vue'))
   const router = useRouter()
   const route = useRoute()
   const administration = computed(() => isAdminPath(route.path))

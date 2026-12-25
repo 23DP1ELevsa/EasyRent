@@ -12,11 +12,6 @@ import { registerPlugins } from '@/plugins'
 // Components
 import App from './App.vue'
 
-import { registerPwa } from './pwa/register'
-
-// MDI Icons
-import '@mdi/font/css/materialdesignicons.css'
-
 // Styles
 import './styles/design-system.css'
 
@@ -24,6 +19,10 @@ const app = createApp(App)
 
 registerPlugins(app)
 
-registerPwa()
-
 app.mount('#app')
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const register = () => import('./pwa/register').then(({ registerPwa }) => registerPwa()).catch(console.error)
+  if (document.readyState === 'complete') void register()
+  else window.addEventListener('load', register, { once: true })
+}

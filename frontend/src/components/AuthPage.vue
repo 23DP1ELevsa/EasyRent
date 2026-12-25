@@ -1,7 +1,7 @@
 <template>
   <div class="auth-page">
     <aside aria-hidden="true" class="auth-visual">
-      <img alt="" class="auth-visual__image" src="@/assets/cat-moto.jpg">
+      <img alt="" class="auth-visual__image" src="@/assets/cat-moto.webp">
       <div class="auth-visual__overlay" />
       <div class="auth-visual__copy">
         <span class="auth-visual__brand">EasyRent</span>

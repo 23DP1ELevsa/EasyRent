@@ -32,7 +32,7 @@ class VehiclePhotoController extends Controller
 
     public function publicIndex(int $id): JsonResponse
     {
-        $vehicle = $this->publicVehicle($id)->first();
+        $vehicle = $this->publicVehicle($id)->first(['transportlidzeklis_id']);
         abort_unless($vehicle, 404, '', ['Cache-Control' => 'no-store']);
 
         return response()->json($vehicle->photos()->galleryOrder()->get(['foto_id', 'transportlidzeklis_id', 'content_hash'])->map(fn ($photo) => [
@@ -43,12 +43,25 @@ class VehiclePhotoController extends Controller
 
     public function publicShow(Request $request, int $id, int $photo): Response
     {
-        $image = TransportlidzeklaFoto::whereIn('transportlidzeklis_id', $this->publicVehicle($id)->select('transportlidzeklis_id'))
-            ->find($photo);
+        $query = TransportlidzeklaFoto::whereIn('transportlidzeklis_id', $this->publicVehicle($id)->select('transportlidzeklis_id'));
+        $cacheControl = 'private, no-cache, must-revalidate';
+        if ($request->headers->has('If-None-Match')) {
+            $metadata = (clone $query)->find($photo, ['content_hash']);
+            abort_unless($metadata, 404, '', ['Cache-Control' => 'no-store']);
+            if ($metadata->content_hash) {
+                $validation = response('', 200, ['Cache-Control' => $cacheControl]);
+                $validation->setEtag($metadata->content_hash);
+                if ($validation->isNotModified($request)) {
+                    return $validation;
+                }
+            }
+        }
+
+        $image = $query->find($photo, ['attels', 'mime_type', 'content_hash']);
         abort_unless($image, 404, '', ['Cache-Control' => 'no-store']);
 
         $response = $this->imageResponse($image);
-        $response->headers->set('Cache-Control', 'private, no-cache, must-revalidate');
+        $response->headers->set('Cache-Control', $cacheControl);
         $response->setEtag($image->content_hash ?? hash('sha256', $response->getContent()));
         $response->isNotModified($request);
 

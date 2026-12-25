@@ -27,24 +27,25 @@
 </template>
 
 <script setup>
-  import { computed, ref } from 'vue'
+  import { computed, defineAsyncComponent, shallowRef, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import { AUTH_ROUTE, PROFILE_ROUTE } from '@/router/paths'
   import { instant } from '@/utils/calendar'
   import { paymentIdFromQuery } from '@/utils/paymentTime'
-  import BookingDialog from './BookingDialog.vue'
-  import PaymentDialog from './PaymentDialog.vue'
-  import VehicleCalendar from './VehicleCalendar.vue'
+
+  const BookingDialog = defineAsyncComponent(() => import('./BookingDialog.vue'))
+  const PaymentDialog = defineAsyncComponent(() => import('./PaymentDialog.vue'))
+  const VehicleCalendar = defineAsyncComponent(() => import('./VehicleCalendar.vue'))
 
   const props = defineProps({ guest: Boolean, owner: Boolean })
   const emit = defineEmits(['finished', 'changed'])
   const route = useRoute()
   const router = useRouter()
   const paymentId = computed(() => props.owner ? null : paymentIdFromQuery(route.query.payment))
-  const vehicle = ref(null)
+  const vehicle = shallowRef(null)
   const cancelFirst = ref(false)
 
-  const calendar = ref(null)
+  const calendar = shallowRef(null)
   const period = ref(null)
 
   function openCalendar (item, fleet = []) {

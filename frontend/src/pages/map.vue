@@ -360,7 +360,7 @@
       </template>
     </RentalDialog>
 
-    <BookingFlow ref="bookingFlow" :guest="!user" @changed="loadTransport({ quiet: true })" @finished="updateAvailability(transportItems, $event)" />
+    <BookingFlow ref="bookingFlow" :guest="!user" @changed="loadTransport({ quiet: true })" @finished="applyBookingAvailability" />
 
     <v-dialog max-width="760" :model-value="reviewDialog" @update:model-value="closeReview">
       <v-card class="rental-dialog__card">
@@ -469,8 +469,7 @@
 </template>
 
 <script setup>
-  import L from 'leaflet'
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
@@ -483,7 +482,8 @@
   import ReportButton from '@/components/ReportButton.vue'
   import VehicleManager from '@/components/VehicleManager.vue'
   import { AUTH_ROUTE, buildCompanyRoute } from '@/router/paths'
-  import { apiFetch, syncCurrentUser } from '@/services/auth'
+  import { apiFetch, getStoredUser } from '@/services/auth'
+  import { fetchVehicleTypes } from '@/services/vehicleTypes'
   import { useLoadingState } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
@@ -502,9 +502,9 @@
   const intlLocale = computed(() => getIntlLocale())
 
   // Lapas pamatstāvoklis: lietotājs, dati, ielāde un panelis.
-  const user = ref(null)
-  const transportItems = ref([])
-  const transportTypes = ref([])
+  const user = ref(getStoredUser())
+  const transportItems = shallowRef([])
+  const transportTypes = shallowRef([])
   const loading = ref(false)
   const initialLoading = ref(true)
   const isWorkspaceLoading = computed(() => initialLoading.value || loading.value)
@@ -549,7 +549,7 @@
   const locating = ref(false)
   const mapViewport = ref(null)
   const markerPopup = shallowRef(null)
-  const detailVehicle = ref(null)
+  const detailVehicle = shallowRef(null)
 
   const filters = ref(createRentalFilters())
   const filterChips = computed(() => activeRentalFilters(filters.value).flatMap(key => key === 'licenceCategories'
@@ -711,14 +711,17 @@
     return Array.from(map.values()).map(point => ({
       ...point,
       ...buildVehicleReviewStats(point.vehicles),
-      availableCount: point.vehicles.filter(v => isVehicleAvailable(v)).length,
     }))
   })
 
   const companyOptions = computed(() => points.value.map(point => ({ title: point.name, value: point.id })))
 
   function pointsForFilters (value) {
-    return filterRentalPoints(points.value, value, { isAvailable: isVehicleAvailable, position: userPosition.value, coordinates: pointCoordsOverride.value })
+    return filterRentalPoints(points.value, value, {
+      isAvailable: isVehicleAvailable,
+      position: value.nearby ? userPosition.value : null,
+      coordinates: value.nearby ? pointCoordsOverride.value : undefined,
+    })
   }
   const filteredPoints = computed(() => pointsForFilters(filters.value))
   const draftResultCount = computed(() => {
@@ -737,8 +740,13 @@
 
   const selectedPointId = ref(null)
   const selectedPoint = computed(() => filteredPoints.value.find(point => point.id === selectedPointId.value) || null)
-  const mapBounds = ref(null)
-  const visibleMapPoints = computed(() => pointsInMapBounds(mappablePoints.value, mapBounds.value))
+  const mapBounds = shallowRef(null)
+  const visibleMapPoints = computed(previous => {
+    const visible = pointsInMapBounds(mappablePoints.value, mapBounds.value)
+    return previous?.length === visible.length && visible.every((point, index) => point === previous[index])
+      ? previous
+      : visible
+  })
   const activePoint = computed(() => isMap.value
     ? visibleMapPoints.value.find(point => point.id === selectedPointId.value) || null
     : selectedPoint.value)
@@ -780,10 +788,9 @@
 
   // Missing coordinates are supplied only by a successful address lookup.
   function withResolvedCoordinates (point) {
+    if (point.hasCoords) return point
     const fallback = pointCoordsOverride.value[point.id]
-    const lat = point.hasCoords ? point.lat : fallback?.lat ?? null
-    const lng = point.hasCoords ? point.lng : fallback?.lng ?? null
-    return { ...point, lat, lng, hasCoords: Number.isFinite(lat) && Number.isFinite(lng) }
+    return fallback ? { ...point, ...fallback, hasCoords: true } : point
   }
 
   const mappablePoints = computed(() => filteredPoints.value.map(point => withResolvedCoordinates(point)))
@@ -808,11 +815,15 @@
     }
   })
 
+  let L
   let mapInstance = null
-  let markers = []
+  let mapStartup
+  let markerIcon
+  const markers = new Map()
   let mapResizeObserver = null
   let mapResizeFrame = null
   let disposed = false
+  let catalogRequest
   const geocodeController = new AbortController()
   const attemptedGeocodes = new Set()
 
@@ -959,8 +970,8 @@
 
   function focusSelectedMarker (animate = false) {
     if (!mapInstance || viewMode.value !== 'map') return
-    const marker = markers.find(item => item.options.pointId === selectedPointId.value)
-    if (!marker) return
+    const marker = markers.get(selectedPointId.value)
+    if (!marker || !mapInstance.hasLayer(marker)) return
     if (animate) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
       mapInstance.setView(marker.getLatLng(), Math.max(mapInstance.getZoom(), 13), { animate: !reduced, duration: 0.25 })
@@ -980,6 +991,7 @@
       }
     }
     await nextTick()
+    if (isMap.value && !mapInstance) await ensureMap()
     invalidateMapSize()
     focusSelectedMarker(true)
     await nextTick()
@@ -1128,32 +1140,49 @@
 
   // Datu ielāde no API.
   async function loadTransport ({ quiet = false } = {}) {
+    catalogRequest?.abort()
+    const controller = new AbortController()
+    catalogRequest = controller
     if (!quiet) {
       loading.value = true
       errorText.value = ''
     }
     try {
-      const response = await apiFetch(`/api/transport`)
+      const response = await apiFetch('/api/transport?view=map', { signal: controller.signal, cache: 'no-store' })
       const data = await response.json()
+      if (controller.signal.aborted) return
       if (!response.ok) {
         if (!quiet) errorText.value = data?.message || copy.value.messages.loadTransportFailed
         return
       }
-      transportItems.value = data
+      // Older API deployments return the existing flat catalogue.
+      transportItems.value = Array.isArray(data) ? data : data.vehicles.map(vehicle => {
+        vehicle.sniedzejs = data.providers[vehicle.sniedzejs_id]
+        vehicle.pickup_location = vehicle.sniedzejs?.pickup_location
+        vehicle.veids = data.types[vehicle.veids_id]
+        return vehicle
+      })
     } catch {
-      if (!quiet) errorText.value = copy.value.messages.loadTransportError
+      if (!controller.signal.aborted && !quiet) errorText.value = copy.value.messages.loadTransportError
     } finally {
-      if (!quiet) loading.value = false
+      if (catalogRequest === controller) {
+        catalogRequest = null
+        loading.value = false
+        initialLoading.value = false
+      }
     }
+  }
+
+  function applyBookingAvailability (booking) {
+    updateAvailability(transportItems.value, booking)
+    triggerRef(transportItems)
+    void loadTransport({ quiet: true })
   }
 
   async function loadTypes () {
     try {
-      const response = await apiFetch(`/api/transport/veidi`)
-      const data = await response.json()
-      if (response.ok) {
-        transportTypes.value = data
-      }
+      const data = await fetchVehicleTypes()
+      if (!disposed) transportTypes.value = data
     } catch {
       transportTypes.value = []
     }
@@ -1172,17 +1201,31 @@
     }
   }
 
-  function updateMarkerSelection () {
-    for (const marker of markers) {
-      const selected = marker.options.pointId === selectedPointId.value
-      marker.getElement()?.classList.toggle('is-selected', selected)
-      marker.setZIndexOffset(selected ? 1000 : 0)
-    }
+  function updateMarkerSelection (id, selected) {
+    const marker = markers.get(id)
+    if (!marker) return
+    marker.getElement()?.classList.toggle('is-selected', selected)
+    marker.setZIndexOffset(selected ? 1000 : 0)
+  }
+
+  function ensureMap () {
+    if (mapInstance || disposed) return
+    mapStartup ??= import('leaflet')
+      .then(leaflet => {
+        if (disposed || !isMap.value) return
+        L = leaflet.default
+        initMap()
+      })
+      .catch(() => {
+        if (!disposed) notifyError(copy.value.messages.loadTransportError)
+      })
+      .finally(() => { mapStartup = null })
+    return mapStartup
   }
 
   function initMap () {
-    if (mapInstance || disposed) return
-    mapInstance = L.map('map', { zoomControl: false }).setView([56.8796, 24.6032], 7)
+    mapInstance = L.map('map', { zoomControl: false, trackResize: false }).setView([56.8796, 24.6032], 7)
+    markerIcon = L.divIcon({ className: 'marker-point', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] })
     L.control.zoom({
       position: 'bottomright',
       zoomInTitle: t('mapControls.zoomIn'),
@@ -1204,44 +1247,59 @@
   function updateMapBounds () {
     if (!mapInstance || disposed || viewMode.value !== 'map' || !mapViewport.value?.clientWidth) return
     const bounds = mapInstance.getBounds()
-    mapBounds.value = { north: bounds.getNorth(), south: bounds.getSouth(), west: bounds.getWest(), east: bounds.getEast() }
+    const next = { north: bounds.getNorth(), south: bounds.getSouth(), west: bounds.getWest(), east: bounds.getEast() }
+    if (Object.keys(next).some(key => next[key] !== mapBounds.value?.[key])) mapBounds.value = next
+    renderMarkers()
   }
 
   // Pārzīmē marķierus pēc aktīvajiem filtriem un punktiem.
   function renderMarkers () {
-    if (!mapInstance || disposed) return
-    const previous = new Map(markers.map(marker => [marker.options.pointId, marker]))
-    markers = mappablePoints.value.filter(point => point.hasCoords).map(point => {
-      const existing = previous.get(point.id)
-      if (existing && existing.options.title === point.name && existing.getLatLng().equals([point.lat, point.lng])) {
-        previous.delete(point.id)
-        if (markerPopup.value?.point.id === point.id) markerPopup.value = { ...markerPopup.value, point }
-        return existing
+    if (!mapInstance || disposed || !isMap.value) return
+    const points = mappablePoints.value
+    // Keep small sets available for keyboard navigation across the whole map.
+    const bounds = points.length > 100 ? mapInstance.getBounds().pad(0.3) : null
+    const visible = new Set()
+    for (const point of points) {
+      const { id, lat, lng, name } = point
+      if (!point.hasCoords || (bounds && id !== selectedPointId.value && !bounds.contains([lat, lng]))) continue
+      visible.add(id)
+      let marker = markers.get(id)
+      if (!marker) {
+        marker = L.marker([lat, lng], { pointId: id, icon: markerIcon, title: name, alt: name })
+        marker.on('click', () => selectPoint(id))
+        marker.on('keydown', event => {
+          if (event.originalEvent.key === 'Enter' || event.originalEvent.key === ' ') {
+            L.DomEvent.preventDefault(event.originalEvent)
+            void selectPoint(id, { focusResults: true })
+          }
+        })
+        markers.set(id, marker)
       }
-      const marker = L.marker([point.lat, point.lng], {
-        pointId: point.id,
-        icon: L.divIcon({ className: 'marker-point', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] }),
-        title: point.name,
-        alt: point.name,
-      }).addTo(mapInstance)
-      marker.on('click', () => selectPoint(point.id))
-      marker.on('keydown', event => {
-        if (event.originalEvent.key === 'Enter' || event.originalEvent.key === ' ') {
-          L.DomEvent.preventDefault(event.originalEvent)
-          void selectPoint(point.id, { focusResults: true })
-        }
-      })
-      return marker
-    })
-    for (const marker of previous.values()) {
-      marker.remove()
-      marker.off()
+      if (!marker.getLatLng().equals([lat, lng])) marker.setLatLng([lat, lng])
+      if (marker.options.title !== name) {
+        marker.options.title = name
+        marker.options.alt = name
+        if (marker.getElement()) marker.getElement().title = name
+      }
+      if (!mapInstance.hasLayer(marker)) {
+        marker.addTo(mapInstance)
+        if (id === selectedPointId.value) updateMarkerSelection(id, true)
+      }
     }
-    updateMarkerSelection()
+    for (const [id, marker] of markers) {
+      if (!visible.has(id) && mapInstance.hasLayer(marker)) marker.remove()
+    }
+    const popup = markerPopup.value
+    if (!popup) return
+    const point = points.find(item => item.id === popup.point.id)
+    if (!point) mapInstance.closePopup()
+    else if (point !== popup.point) markerPopup.value = { ...popup, point }
   }
 
   function showPointPopup (marker) {
-    const point = mappablePoints.value.find(item => item.id === marker.options.pointId)
+    const id = marker.options.pointId
+    if (markerPopup.value?.point.id === id) return
+    const point = mappablePoints.value.find(item => item.id === id)
     if (!point) return
     const content = document.createElement('div')
     content.className = 'map-popup-content'
@@ -1293,11 +1351,15 @@
   }
 
   function locateUser () {
-    requestLocation(position => mapInstance?.setView([position.lat, position.lng], 12))
+    requestLocation(async position => {
+      if (!mapInstance) await ensureMap()
+      if (isMap.value) mapInstance?.setView([position.lat, position.lng], 12)
+    })
   }
 
-  function resetMap () {
-    if (!mapInstance) return
+  async function resetMap () {
+    if (!mapInstance) await ensureMap()
+    if (!mapInstance || !isMap.value) return
     const coordinates = mappablePoints.value.filter(point => point.hasCoords).map(point => [point.lat, point.lng])
     if (coordinates.length > 0) {
       mapInstance.fitBounds(coordinates, {
@@ -1335,14 +1397,9 @@
     visualViewport?.addEventListener('scroll', updateVisualViewport)
     updateVisualViewport()
     window.addEventListener('user-updated', handleUserUpdated)
-    initMap()
-    renderMarkers()
-    void syncCurrentUser().then(value => {
-      if (!disposed) user.value = value
-    })
-    void Promise.all([loadTypes(), loadTransport()]).finally(() => {
-      if (!disposed) initialLoading.value = false
-    })
+    void ensureMap()
+    void loadTransport()
+    void loadTypes()
   })
 
   onBeforeUnmount(() => {
@@ -1351,17 +1408,26 @@
     visualViewport?.removeEventListener('resize', updateVisualViewport)
     visualViewport?.removeEventListener('scroll', updateVisualViewport)
     window.removeEventListener('user-updated', handleUserUpdated)
+    catalogRequest?.abort()
     geocodeController.abort()
     mapResizeObserver?.disconnect()
     cancelAnimationFrame(mapResizeFrame)
-    for (const marker of markers) marker.off()
-    markers = []
+    for (const marker of markers.values()) marker.off()
+    markers.clear()
     mapInstance?.off('moveend', updateMapBounds)
     mapInstance?.remove()
     mapInstance = null
   })
 
-  watch(points, resolveMissingPointCoords)
+  watch(points, points => {
+    const ids = new Set(points.map(point => point.id))
+    for (const [id, marker] of markers) {
+      if (ids.has(id)) continue
+      marker.remove().off()
+      markers.delete(id)
+    }
+    if (isMap.value) void resolveMissingPointCoords()
+  })
   watch(mappablePoints, renderMarkers)
   watch(copy, () => {
     for (const [selector, key] of [['.leaflet-control-zoom-in', 'zoomIn'], ['.leaflet-control-zoom-out', 'zoomOut']]) {
@@ -1384,9 +1450,12 @@
     if (id && filteredPoints.value.some(point => point.id === id)) void selectPoint(id)
     else if (!id) selectedPointId.value = null
   })
-  watch(selectedPointId, () => {
+  watch(selectedPointId, (id, previous) => {
     selectedPointVehiclePage.value = 1
-    updateMarkerSelection()
+    updateMarkerSelection(previous, false)
+    const marker = markers.get(id)
+    if (isMap.value && id !== null && (!marker || !mapInstance?.hasLayer(marker))) renderMarkers()
+    updateMarkerSelection(id, true)
     if (!selectedPoint.value) mapInstance?.closePopup()
   })
   watch(viewMode, async mode => {
@@ -1398,7 +1467,11 @@
     await nextTick()
     if (resultsScroll.value) resultsScroll.value.scrollTop = 0
     if (mode === 'map') {
+      await ensureMap()
+      if (!mapInstance || !isMap.value) return
+      void resolveMissingPointCoords()
       invalidateMapSize()
+      renderMarkers()
       const point = mappablePoints.value.find(item => item.id === selectedPointId.value)
       if (!point?.hasCoords) return
       if (isMobile.value && sheetPosition.value === 'collapsed') sheetPosition.value = 'half'

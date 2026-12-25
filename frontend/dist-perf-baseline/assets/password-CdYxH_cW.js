@@ -1,0 +1,1 @@
+function r(e){return e?[...e].length<8?"auth.messages.passwordMin":new RegExp("(\\p{Ll}+.*\\p{Lu})|(\\p{Lu}+.*\\p{Ll})","u").test(e)?/[\p{Z}\p{S}\p{P}]/u.test(e)?new TextEncoder().encode(e).length>72||e.includes("\0")?"passwordRecovery.passwordLength":"":"auth.messages.passwordSpecial":"passwordRecovery.mixed":"auth.messages.passwordRequired"}export{r as p};
