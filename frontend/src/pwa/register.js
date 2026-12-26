@@ -1,11 +1,24 @@
-import { registerSW } from 'virtual:pwa-register'
+import { waitingWorker } from './state'
 
-export function registerPwa() {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-    return
+export async function registerPwa () {
+  const { BASE_URL } = import.meta.env
+  const registration = await navigator.serviceWorker.register(`${BASE_URL}sw.js`, { scope: BASE_URL })
+
+  function showUpdate () {
+    waitingWorker.value = registration.waiting
   }
 
-  registerSW({
-    immediate: true,
+  function observeInstallation () {
+    registration.installing?.addEventListener('statechange', showUpdate)
+  }
+
+  registration.addEventListener('updatefound', observeInstallation)
+  observeInstallation()
+  showUpdate()
+  navigator.serviceWorker.addEventListener('controllerchange', showUpdate)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && navigator.onLine) {
+      void registration.update().catch(console.error)
+    }
   })
 }

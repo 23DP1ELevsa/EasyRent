@@ -1,4 +1,5 @@
-import { writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { appendFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import Vue from '@vitejs/plugin-vue'
@@ -11,26 +12,16 @@ import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import Vuetify, { transformAssetUrls } from 'vite-plugin-vuetify'
 
-const shellAssets = new Set()
-const offlineShell = {
-  name: 'easyrent-offline-shell',
+const offlineRevision = {
+  name: 'easyrent-offline-revision',
   apply: 'build',
   async writeBundle ({ dir }, bundle) {
-    const manifest = JSON.parse(bundle['.vite/manifest.json'].source)
-    shellAssets.clear()
-    const visited = new Set()
-    function include (key) {
-      if (visited.has(key)) return
-      visited.add(key)
-      const chunk = manifest[key]
-      if (!chunk) throw new Error(`Missing Vite manifest entry: ${key}`)
-      shellAssets.add(chunk.file)
-      for (const css of chunk.css ?? []) shellAssets.add(css)
-      for (const dependency of chunk.imports ?? []) include(dependency)
-    }
-    include('index.html')
-    include('src/pages/index.vue')
-    await writeFile(resolve(dir, 'offline.html'), bundle['index.html'].source)
+    // Workbox must detect releases that change only application chunks.
+    const release = createHash('sha256')
+      .update(Object.keys(bundle).toSorted().join('\n'))
+      .update(bundle['index.html'].source)
+      .digest('hex')
+    await appendFile(resolve(dir, 'offline.html'), `\n<!-- EasyRent release ${release} -->\n`)
   },
 }
 
@@ -49,10 +40,11 @@ const config = {
       },
     }),
     Components(),
-    offlineShell,
+    offlineRevision,
     VitePWA({
       // Let the current worker finish serving open tabs, including payment and document forms.
       registerType: 'prompt',
+      injectRegister: null,
       includeAssets: ['favicon.ico', 'masked-icon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
         name: 'EasyRent',
@@ -85,22 +77,18 @@ const config = {
       },
       workbox: {
         navigateFallback: null,
-        globPatterns: ['offline.html', 'assets/*.{js,css}'],
-        manifestTransforms: [entries => ({
-          manifest: entries.filter(({ url }) => url === 'offline.html' || shellAssets.has(url)),
-          warnings: [],
-        })],
+        globPatterns: ['offline.html', 'offline.js'],
         runtimeCaching: [
           {
             urlPattern: ({ request, url, sameOrigin }) => sameOrigin && request.mode === 'navigate'
-              && !/^\/(?:api|oauth|sanctum|auth|verify-email|forgot-password|reset-password)(?:\/|$)/.test(url.pathname),
+              && !/^\/(?:api|oauth|sanctum)(?:\/|$)/.test(url.pathname),
             handler: 'NetworkOnly',
             options: { precacheFallback: { fallbackURL: '/offline.html' } },
           },
           {
             urlPattern: ({ request, url, sameOrigin }) => sameOrigin
               && ['script', 'style', 'font', 'image'].includes(request.destination)
-              && /^\/assets\/.+-[\w-]{8}\.[\w]+$/.test(url.pathname),
+              && !url.search && /^\/assets\/[^/]+-[\w-]{8}\.[\w]+$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'easyrent-static-assets',

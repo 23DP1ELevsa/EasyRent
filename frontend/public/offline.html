@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="lv">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>EasyRent</title>
+    <style>
+      :root { color-scheme: light; }
+      :root[data-theme="dark"] { color-scheme: dark; }
+      body { background: Canvas; color: CanvasText; display: grid; font: 1rem/1.5 system-ui, sans-serif; margin: 0; min-height: 100dvh; place-items: center; }
+      main { box-sizing: border-box; max-width: 34rem; padding: 1.5rem; }
+      h1 { line-height: 1.2; }
+      button { background: #00a768; border: 0; border-radius: 999px; color: #071d14; cursor: pointer; font: inherit; font-weight: 600; min-height: 44px; padding: 0.5rem 1.25rem; }
+    </style>
+    <script defer src="/offline.js"></script>
+  </head>
+  <body>
+    <main>
+      <p>EasyRent</p>
+      <h1 id="offline-title">Nav interneta savienojuma</h1>
+      <p id="offline-detail">Pārbaudiet savienojumu un mēģiniet vēlreiz.</p>
+      <button id="offline-retry" type="button" hidden>Mēģināt vēlreiz</button>
+    </main>
+  </body>
+</html>

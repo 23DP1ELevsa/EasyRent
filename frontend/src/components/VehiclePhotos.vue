@@ -87,8 +87,8 @@
 <script setup>
   import { computed, onMounted, onUnmounted, ref } from 'vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
-  import VehiclePhotoGallery from '@/components/VehiclePhotoGallery.vue'
   import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
+  import { loadComponent } from '@/pwa/state'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { MAX_VEHICLE_PHOTOS } from '@/utils/vehiclePhotoUpload'
@@ -108,6 +108,9 @@
   const pendingDelete = ref(null)
   const galleryOpen = ref(false)
   const galleryIndex = ref(0)
+  const VehiclePhotoGallery = loadComponent(() => import('@/components/VehiclePhotoGallery.vue'), () => {
+    galleryOpen.value = false
+  })
   const busy = computed(() => loading.value || saving.value || processingFiles.value || processingReplacement.value)
   const endpoint = props.admin ? `/api/admin/vehicles/${props.vehicleId}/photos` : `/api/transport/${props.vehicleId}/photos`
   const controller = new AbortController()

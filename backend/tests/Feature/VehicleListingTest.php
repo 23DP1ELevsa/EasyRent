@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\LietotajaIerobezojums;
 use App\Models\Persona;
+use App\Models\Rezervacija;
 use App\Models\TransportliedzieklsVeids;
 use App\Models\TransportlidzeklaFoto;
 use App\Models\Transportlidzeklis;
@@ -132,8 +133,9 @@ class VehicleListingTest extends TestCase
 
     public function test_map_catalog_groups_public_details_and_reads_live_availability(): void
     {
-        $vehicle = $this->legacy();
-        $this->legacy();
+        $this->owner->pakalpojumuSniedzejs->update(['iela' => 'Testa 1-27', 'dzivokla_numurs' => '27']);
+        $vehicle = $this->legacy(['dienas_nomas_cena' => 35.5, 'hourly_rental_enabled' => true, 'hourly_price' => 9]);
+        $this->legacy(['dienas_nomas_cena' => 55]);
         $providerId = $vehicle->sniedzejs_id;
         $path = '/api/transport?view=map';
         $this->api(null, 'GET', $path)->assertOk()
@@ -141,15 +143,59 @@ class VehicleListingTest extends TestCase
             ->assertJsonPath("providers.$providerId.pickup_location.address", 'Testa 1')
             ->assertJsonPath("types.$this->categoryId.nosaukums", 'Auto')
             ->assertJsonMissingPath("providers.$providerId.persona.epasts")
+            ->assertJsonMissingPath("providers.$providerId.persona.persona_id")
+            ->assertJsonMissingPath("providers.$providerId.dzivokla_numurs")
             ->assertJsonMissingPath('vehicles.0.sniedzejs')
+            ->assertJsonMissingPath('vehicles.0.registracijas_numurs')
             ->assertJsonPath('vehicles.0.blocked_until', null);
+        $this->api($this->owner, 'GET', $path)->assertOk()
+            ->assertJsonPath('vehicles.0.registracijas_numurs', $vehicle->registracijas_numurs);
 
         $vehicle->blocks()->create([
             'sakuma_laiks' => now()->subHour(),
             'beigu_laiks' => now()->addHour(),
         ]);
-        $catalog = $this->api(null, 'GET', $path)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $start = now()->addDay()->startOfHour();
+        $end = $start->copy()->addHours(2);
+        Rezervacija::create([
+            'transportlidzeklis_id' => $vehicle->getKey(),
+            'klients_id' => $this->account('klients')->klients->getKey(),
+            'rezervacijas_datums' => today(),
+            'sakuma_laiks' => $start,
+            'beigu_laiks' => $end,
+            'apmaksas_statuss' => 'apmaksata',
+            'kopa_summa' => '35.50',
+        ]);
+        $catalog = $this->api(null, 'GET', "$path&min_cena=35.50&max_cena=35.50&statuss=pieejams&sniedzejs_id=$providerId&veids_id=$this->categoryId")
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonCount(1, 'vehicles')->assertJsonPath('vehicles.0.transportlidzeklis_id', $vehicle->getKey());
+        $this->assertEquals(35.5, $catalog->json('vehicles.0.dienas_nomas_cena'));
+        $this->assertEquals(9, $catalog->json('vehicles.0.hourly_price'));
         $this->assertNotNull($catalog->json('vehicles.0.blocked_until'));
+        $this->assertSame([
+            ['sakuma_laiks' => $start->toISOString(), 'beigu_laiks' => $end->toISOString()],
+        ], $catalog->json('vehicles.0.rezervacijas'));
+        $this->api(null, 'GET', "$path&max_cena=0")->assertOk()
+            ->assertExactJson(['vehicles' => [], 'providers' => [], 'types' => []]);
+    }
+
+    public function test_catalog_rejects_malformed_filters_before_querying(): void
+    {
+        foreach ([
+            'view[]=map' => 'view',
+            'view=unknown' => 'view',
+            'veids_id[]=1' => 'veids_id',
+            'sniedzejs_id=0' => 'sniedzejs_id',
+            'statuss=unknown' => 'statuss',
+            'min_cena=-1' => 'min_cena',
+            'min_cena=&max_cena=35' => 'min_cena',
+            'max_cena[]=35' => 'max_cena',
+            'min_cena=35.01&max_cena=35' => 'max_cena',
+            'licence_categories[foo]=B' => 'licence_categories',
+        ] as $query => $field) {
+            $this->api(null, 'GET', "/api/transport?$query")->assertUnprocessable()
+                ->assertJsonValidationErrors($field);
+        }
     }
 
     public function test_create_requires_photos_and_a_supported_licence_category(): void

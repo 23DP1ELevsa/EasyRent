@@ -24,32 +24,35 @@ class TransportController extends Controller
 {
     public function index(Request $request)
     {
-        $categories = $request->validate([
+        $params = $request->query();
+        $filters = validator($params, [
+            'view' => ['sometimes', 'string', Rule::in(['list', 'map'])],
+            'veids_id' => ['sometimes', 'integer', 'min:1'],
+            'sniedzejs_id' => ['sometimes', 'integer', 'min:1'],
+            'statuss' => ['sometimes', 'string', Rule::in(['pieejams', 'aiznemts', 'neaktivs'])],
+            'min_cena' => ['sometimes', 'numeric', 'min:0', 'max:99999999.99'],
+            'max_cena' => ['sometimes', 'numeric', 'min:0', 'max:99999999.99',
+                Rule::when(array_key_exists('min_cena', $params), 'gte:min_cena')],
             'licence_categories' => ['sometimes', 'array', 'list', 'max:'.count(DrivingLicence::CATEGORIES)],
             'licence_categories.*' => ['required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
-        ], DrivingLicence::messages('licence_categories.*'))['licence_categories'] ?? [];
+        ], DrivingLicence::messages('licence_categories.*'))->validate();
 
-        $map = $request->query('view') === 'map';
+        $map = ($filters['view'] ?? null) === 'map';
         $query = $this->catalog($map);
-        
-        // Filtri
-        if ($request->has('veids_id')) {
-            $query->where('veids_id', $request->veids_id);
+
+        foreach (['veids_id', 'statuss', 'sniedzejs_id'] as $field) {
+            if (isset($filters[$field])) {
+                $query->where($field, $filters[$field]);
+            }
         }
-        if ($request->has('statuss')) {
-            $query->where('statuss', $request->statuss);
+        if (isset($filters['min_cena'])) {
+            $query->where('dienas_nomas_cena', '>=', $filters['min_cena']);
         }
-        if ($request->has('min_cena')) {
-            $query->where('dienas_nomas_cena', '>=', $request->min_cena);
+        if (isset($filters['max_cena'])) {
+            $query->where('dienas_nomas_cena', '<=', $filters['max_cena']);
         }
-        if ($request->has('max_cena')) {
-            $query->where('dienas_nomas_cena', '<=', $request->max_cena);
-        }
-        if ($request->has('sniedzejs_id')) {
-            $query->where('sniedzejs_id', $request->sniedzejs_id);
-        }
-        if ($categories !== []) {
-            $query->whereIn(DrivingLicence::FIELD, $categories);
+        if (!empty($filters['licence_categories'])) {
+            $query->whereIn(DrivingLicence::FIELD, $filters['licence_categories']);
         }
 
         $viewer = $request->user('sanctum')?->getKey();
@@ -59,7 +62,7 @@ class TransportController extends Controller
             ? $this->mapCatalog($vehicles, $viewer)
             : $vehicles->each(fn ($vehicle) => $this->exposePublicVehicle($vehicle, $viewer));
 
-        return response()->json($result)->header('Cache-Control', 'no-store');
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
     private function catalog(bool $map = false)
@@ -95,7 +98,7 @@ class TransportController extends Controller
             if ($provider) {
                 $providers[$provider->getKey()] ??= [
                     'sniedzejs_id' => $provider->getKey(),
-                    'persona' => $provider->persona,
+                    'persona' => $provider->persona?->only(['vards', 'uzvards']),
                     'pickup_location' => $provider->publicPickupLocation(),
                 ];
             }
@@ -103,6 +106,9 @@ class TransportController extends Controller
                 $types[$vehicle->veids_id] ??= $vehicle->veids;
             }
 
+            if ($viewer === null || $viewer !== $provider?->persona_id) {
+                $vehicle->makeHidden('registracijas_numurs');
+            }
             $this->exposePublicVehicle($vehicle, $viewer, includeLocation: false);
             $vehicle->unsetRelation('sniedzejs')->unsetRelation('veids');
         }

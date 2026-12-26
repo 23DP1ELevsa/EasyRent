@@ -15,6 +15,7 @@ declare module 'vue' {
     AddressNavigation: typeof import('./src/components/AddressNavigation.vue')['default']
     AppFooter: typeof import('./src/components/AppFooter.vue')['default']
     AppPreferences: typeof import('./src/components/AppPreferences.vue')['default']
+    AppReloadNotice: typeof import('./src/components/AppReloadNotice.vue')['default']
     AuthPage: typeof import('./src/components/AuthPage.vue')['default']
     BookingDialog: typeof import('./src/components/BookingDialog.vue')['default']
     BookingFlow: typeof import('./src/components/BookingFlow.vue')['default']

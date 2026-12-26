@@ -136,8 +136,9 @@
 </template>
 
 <script setup>
-  import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useDisplay } from 'vuetify'
+  import { loadComponent } from '@/pwa/state'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
@@ -145,7 +146,7 @@
   import DocumentSigning from './DocumentSigning.vue'
   import { actTime } from './handover/return'
 
-  const HandoverPanel = defineAsyncComponent(() => import('./handover/HandoverPanel.vue'))
+  const HandoverPanel = loadComponent(() => import('./handover/HandoverPanel.vue'))
 
   const props = defineProps({ booking: { type: Object, required: true }, provider: Boolean, target: String })
   const { t, supportedLanguages } = useLocale()

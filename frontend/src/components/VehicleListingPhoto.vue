@@ -26,13 +26,17 @@
 </template>
 
 <script setup>
-  import { computed, defineAsyncComponent, ref, watch } from 'vue'
+  import { computed, ref, watch } from 'vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
+  import { loadComponent } from '@/pwa/state'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
 
-  const VehiclePhotoGallery = defineAsyncComponent(() => import('@/components/VehiclePhotoGallery.vue'))
+  const VehiclePhotoGallery = loadComponent(() => import('@/components/VehiclePhotoGallery.vue'), () => {
+    open.value = false
+    closeGallery()
+  })
   const props = defineProps({ vehicle: { type: Object, required: true } })
   const { t } = useLocale()
   const cover = computed(() => getVehicleImage(props.vehicle))

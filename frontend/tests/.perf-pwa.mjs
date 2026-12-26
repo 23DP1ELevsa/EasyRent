@@ -23,16 +23,22 @@ const outputs = new URL('../dist/', import.meta.url)
 const shell = await readFile(new URL('index.html', outputs), 'utf8')
 const initialWorker = await readFile(new URL('sw.js', outputs), 'utf8')
 let release = 1
+let offline = false
+let missingChunk = ''
 const mime = { '.js':'text/javascript', '.css':'text/css', '.woff2':'font/woff2', '.webp':'image/webp', '.webmanifest':'application/manifest+json' }
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://127.0.0.1')
+  if (offline) {
+    res.destroy()
+    return
+  }
   res.setHeader('Cache-Control', 'no-store')
   if (pathname.startsWith('/api/')) {
     res.writeHead(pathname.endsWith('/me') ? 401 : 200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ release }))
     return
   }
-  if (['/', '/offline.html', '/auth'].includes(pathname)) {
+  if (['/', '/auth', '/profile', '/map', '/company/1'].includes(pathname)) {
     res.writeHead(200, { 'Content-Type': 'text/html' })
     res.end(shell.replace('<html ', '<html data-release="' + release + '" '))
     return
@@ -40,6 +46,15 @@ const server = createServer(async (req, res) => {
   if (pathname === '/sw.js') {
     res.writeHead(200, { 'Content-Type': 'text/javascript' })
     res.end(initialWorker.replace(/offline\.html",revision:"[a-f0-9]+"/, 'offline.html",revision:"test' + release + '"') + '\n//' + release)
+    return
+  }
+  if (pathname === '/offline.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html' })
+    res.end(await readFile(new URL('offline.html', outputs)))
+    return
+  }
+  if (missingChunk && pathname.startsWith(`/assets/${missingChunk}-`) && pathname.endsWith('.js')) {
+    res.writeHead(404).end()
     return
   }
   try {
@@ -1047,23 +1062,63 @@ try {
   await evaluate('navigator.serviceWorker.ready.then(() => true)')
   await send('Page.navigate', { url: base + '/?controlled=1' })
   await waitFor('document.documentElement.dataset.release === "1" && !!navigator.serviceWorker.controller')
-  await evaluate('document.body.dataset.unsaved = "true"')
+  await evaluate(`(() => {
+    const form = document.createElement('textarea')
+    form.id = 'unsaved-form'
+    form.value = 'unsaved work'
+    document.body.append(form)
+  })()`)
   release = 2
   await evaluate('navigator.serviceWorker.getRegistration().then(registration => registration.update()).then(() => true)')
   await evaluate('navigator.serviceWorker.getRegistration().then(registration => new Promise(resolve => { const timer = setInterval(() => { if (registration.waiting) { clearInterval(timer); resolve(true) } }, 100); setTimeout(() => { clearInterval(timer); resolve(false) }, 10000) }))').then(waiting => assert.equal(waiting, true))
-  assert.equal(await evaluate('document.body.dataset.unsaved'), 'true')
+  await waitFor('Array.from(document.querySelectorAll("[role=status]")).some(el => el.textContent.includes("jauna EasyRent versija"))')
+  assert.equal(await evaluate('document.querySelector("#unsaved-form").value'), 'unsaved work')
   assert.equal(await evaluate('document.documentElement.dataset.release'), '1')
   assert.equal(await evaluate('fetch("/api/perf").then(response => response.json()).then(data => data.release)'), 2)
-  await send('Page.navigate', { url: base + '/?updated=2' })
+  const update = `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Atjaunināt').click()`
+  await evaluate(`window.confirm = () => false; ${update}`)
+  assert.equal(await evaluate('document.querySelector("#unsaved-form").value'), 'unsaved work')
+  await evaluate(`window.confirm = () => true; ${update}`)
   await waitFor('document.documentElement.dataset.release === "2" && !!document.querySelector("#home-title")')
+  await waitFor('navigator.serviceWorker.getRegistration().then(registration => !!navigator.serviceWorker.controller && !registration.waiting)')
   const requests = await evaluate('caches.keys().then(keys => Promise.all(keys.map(key => caches.open(key).then(cache => cache.keys())))).then(groups => groups.flat().map(request => request.url))')
   assert.ok(requests.some(url => url.includes('/offline.html')))
-  assert.ok(requests.every(url => !url.includes('/api/')))
+  assert.ok(requests.every(url => !url.includes('/api/') && !url.includes('/profile')))
+  await evaluate('localStorage.setItem("easy-rent-locale", "ru"); localStorage.setItem("theme-mode", "dark")')
+  offline = true
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-  await send('Page.navigate', { url: base + '/?offline=1' })
-  await waitFor('!!document.querySelector("#home-title")')
+  await send('Page.navigate', { url: base + '/profile?offline=1' })
+  await waitFor('document.querySelector("#offline-title")?.textContent === "Нет подключения к интернету"')
+  assert.equal(await evaluate('document.documentElement.dataset.theme'), 'dark')
+  assert.equal(await evaluate('location.pathname'), '/profile')
   assert.equal(await evaluate('fetch("/api/perf").then(() => false, () => true)'), true)
-  console.log('PASS: new worker waits, online navigation receives current HTML, API requests remain network-only, and offline navigation loads the app shell.')
+  offline = false
+  await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await evaluate('document.querySelector("#offline-retry").click()')
+  await waitFor('document.documentElement.dataset.release === "2" && !document.querySelector("#offline-title")')
+  console.log('PASS: update prompt preserves unsaved input, manual update loads the new version, and offline navigation shows a localized retry page without cached API or profile data.')
+
+  await send('Fetch.enable', { patterns: [{ urlPattern: `${base}/api/*` }] })
+  await evaluate('localStorage.setItem("easy-rent-locale", "en")')
+  const failureNotice = `[...document.querySelectorAll('[role=status]')].some(element => element.textContent.includes('Part of the app could not load'))`
+  for (const [chunk, path, selector] of [
+    ['map', '/', '.desktop-nav a[href="/map"]'],
+    ['VehicleCalendar', '/company/1', '.calendar-link'],
+    ['VehiclePhotoGallery', '/company/1', '.listing-photo'],
+    ['PaymentDialog', '/company/1?payment=301', null],
+  ]) {
+    missingChunk = chunk
+    signIn.persona = selector ? null : signedInPersona('klients', true)
+    await send('Page.navigate', { url: base + path })
+    if (selector) {
+      await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`)
+      await evaluate(`document.body.dataset.documentKept = 'true'; document.querySelector(${JSON.stringify(selector)}).click()`)
+    }
+    await waitFor(failureNotice, `${chunk} displays a recovery notice`)
+    assert.equal(await evaluate('location.pathname + location.search'), path)
+    if (selector) assert.equal(await evaluate('document.body.dataset.documentKept'), 'true')
+  }
+  console.log('PASS: missing route, calendar, gallery and payment chunks display a recovery notice and preserve the current page.')
 } finally {
   socket.close()
   await fetch(`${endpoint}/json/close/${target.id}`).catch(() => {})

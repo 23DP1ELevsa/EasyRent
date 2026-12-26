@@ -7,14 +7,17 @@
 // Composables
 import { createRouter, createWebHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
+import { loadFailure, reportLoadFailure } from '@/pwa/state'
 import { googlePending, syncCurrentUser } from '@/services/auth'
 import { startLoading } from '@/stores/loading'
-import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, PROFILE_ROUTE, RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE, SUPPORT_ROUTE, isAdminPath } from './paths'
+import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, isAdminPath, PROFILE_ROUTE, RESET_PASSWORD_ROUTE, SUPPORT_ROUTE, VERIFY_EMAIL_ROUTE } from './paths'
 
 // The return URL is navigation only. Drop Stripe redirect parameters before any API call.
 const returned = new URL(window.location.href)
 if (returned.searchParams.has('payment_intent_client_secret')) {
-  for (const key of ['payment_intent_client_secret', 'payment_intent', 'redirect_status']) returned.searchParams.delete(key)
+  for (const key of ['payment_intent_client_secret', 'payment_intent', 'redirect_status']) {
+    returned.searchParams.delete(key)
+  }
   window.history.replaceState(window.history.state, '', returned)
 }
 
@@ -55,30 +58,22 @@ router.beforeEach(async to => {
 router.beforeEach(to => {
   navigationTasks.set(to, startLoading())
 })
-router.afterEach(to => {
+router.afterEach((to, _from, failure) => {
   navigationTasks.get(to)?.()
   navigationTasks.delete(to)
-})
-
-// Workaround for https://github.com/vitejs/vite/issues/11804
-router.onError((err, to) => {
-  navigationTasks.get(to)?.()
-  navigationTasks.delete(to)
-  if (err?.message?.includes?.('Failed to fetch dynamically imported module')) {
-    if (localStorage.getItem('vuetify:dynamic-reload')) {
-      console.error('Dynamic import error, reloading page did not fix it', err)
-    } else {
-      console.log('Reloading page to fix dynamic import error')
-      localStorage.setItem('vuetify:dynamic-reload', 'true')
-      location.assign(to.fullPath)
-    }
-  } else {
-    console.error(err)
+  if (!failure && loadFailure.value?.path) {
+    loadFailure.value = null
   }
 })
 
-router.isReady().then(() => {
-  localStorage.removeItem('vuetify:dynamic-reload')
+router.onError((err, to) => {
+  navigationTasks.get(to)?.()
+  navigationTasks.delete(to)
+  if (/dynamically imported|dynamic import|module script|preload CSS/i.test(err?.message)) {
+    reportLoadFailure(err, router.resolve(to.fullPath).href)
+  } else {
+    console.error(err)
+  }
 })
 
 export default router
