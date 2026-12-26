@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Atsauksme;
 use App\Models\PakalpojumuSniedzejs;
 use App\Models\ParkapumaZinojums;
 use App\Models\LietotajaIerobezojums as Restriction;
@@ -22,6 +23,13 @@ use Illuminate\Validation\ValidationException;
 
 class TransportController extends Controller
 {
+    private const PUBLIC_PROVIDER = [
+        'sniedzejs_id', 'persona_id', 'iela', 'majas_numurs', 'dzivokla_numurs',
+        'pilseta', 'pasta_indekss', 'latitude', 'longitude',
+    ];
+
+    private const PUBLIC_CONTACT = ['persona_id', 'vards', 'uzvards', 'kontakttalrunis'];
+
     public function index(Request $request)
     {
         $params = $request->query();
@@ -76,15 +84,15 @@ class TransportController extends Controller
                 'discounts_enabled', 'deposit_cents', 'deposit_terms', 'deductible_cents', 'papildu_tarifi', 'blocked_dates',
             ])->with([
                 'discounts:transportlidzeklis_id,minimum_hours,unit,percent',
-                'sniedzejs:sniedzejs_id,persona_id,iela,majas_numurs,dzivokla_numurs,pilseta,pasta_indekss,latitude,longitude',
-                'sniedzejs.persona:persona_id,vards,uzvards',
                 'veids:veids_id,nosaukums,tips',
             ]);
         } else {
-            $query->with(['discounts', 'sniedzejs.persona', 'veids']);
+            $query->with(['discounts', 'veids']);
         }
 
-        return $query->withPhotoSummary()->withCurrentBlock()->with(['rezervacijas' => $this->availability()])
+        return $query->withPhotoSummary()->withCurrentBlock()->with([
+            ...$this->publicProviderRelations(), 'rezervacijas' => $this->availability(),
+        ])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
             ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()]);
     }
@@ -94,11 +102,12 @@ class TransportController extends Controller
         $providers = [];
         $types = [];
         foreach ($vehicles as $vehicle) {
+            $this->exposePublicVehicle($vehicle, $viewer, includeLocation: false);
             $provider = $vehicle->sniedzejs;
             if ($provider) {
                 $providers[$provider->getKey()] ??= [
                     'sniedzejs_id' => $provider->getKey(),
-                    'persona' => $provider->persona?->only(['vards', 'uzvards']),
+                    'persona' => $provider->persona,
                     'pickup_location' => $provider->publicPickupLocation(),
                 ];
             }
@@ -106,10 +115,6 @@ class TransportController extends Controller
                 $types[$vehicle->veids_id] ??= $vehicle->veids;
             }
 
-            if ($viewer === null || $viewer !== $provider?->persona_id) {
-                $vehicle->makeHidden('registracijas_numurs');
-            }
-            $this->exposePublicVehicle($vehicle, $viewer, includeLocation: false);
             $vehicle->unsetRelation('sniedzejs')->unsetRelation('veids');
         }
 
@@ -164,14 +169,14 @@ class TransportController extends Controller
         return response()->noContent();
     }
 
-    public function show($id)
+    public function show(Request $request, int $id)
     {
         $transport = Transportlidzeklis::listed()->withPhotoSummary()->withCurrentBlock()->with([
             'discounts',
-            'sniedzejs.persona',
+            ...$this->publicProviderRelations(),
             'veids',
             'rezervacijas' => $this->availability(),
-            'atsauksmes' => fn ($query) => $query->visible()->with('klients.persona'),
+            'atsauksmes' => fn ($query) => $query->visible()->with(Atsauksme::PUBLIC_AUTHOR_RELATIONS),
         ])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
             ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()])
@@ -181,7 +186,7 @@ class TransportController extends Controller
             return response()->json(['error' => __('app.notFound')], 404)->header('Cache-Control', 'no-store');
         }
 
-        $this->exposePublicVehicle($transport, request()->user('sanctum')?->getKey());
+        $this->exposePublicVehicle($transport, $request->user('sanctum')?->getKey());
 
         return response()->json($transport)->header('Cache-Control', 'no-store');
     }
@@ -201,8 +206,11 @@ class TransportController extends Controller
         $transport->unsetRelation('primaryPhoto');
 
         $provider = $transport->sniedzejs;
-        if (! $transport->discounts_enabled && $viewer !== $provider?->persona_id) {
-            $transport->unsetRelation('discounts');
+        if ($viewer === null || $viewer !== $provider?->persona_id) {
+            $transport->makeHidden('registracijas_numurs');
+            if (! $transport->discounts_enabled) {
+                $transport->unsetRelation('discounts');
+            }
         }
         if (! $includeLocation) {
             return;
@@ -219,6 +227,14 @@ class TransportController extends Controller
         $transport->setAttribute('adrese', implode(', ', array_filter([$location['address'], $location['city']])));
         $provider->setAttribute('iela', $provider->publicStreet());
         $provider->makeHidden('dzivokla_numurs');
+    }
+
+    private function publicProviderRelations(): array
+    {
+        return [
+            'sniedzejs:'.implode(',', self::PUBLIC_PROVIDER),
+            'sniedzejs.persona:'.implode(',', self::PUBLIC_CONTACT),
+        ];
     }
 
     public function store(Request $request)

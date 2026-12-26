@@ -12,7 +12,7 @@ final class IdentityVerification
 {
     public static function demoEnabled(): bool
     {
-        return config('identity.mode') === 'demo';
+        return app()->environment('local', 'testing', 'staging') && config('identity.mode') === 'demo';
     }
 
     public static function available(Persona $user): bool

@@ -20,7 +20,7 @@ class AtsauksmeController extends Controller
         ]);
 
         $baseStatsQuery = Atsauksme::visible()->whereHas('transportlidzeklis', fn ($query) => $query->listed());
-        $query = (clone $baseStatsQuery)->with(['klients.persona'])
+        $query = (clone $baseStatsQuery)->with(Atsauksme::PUBLIC_AUTHOR_RELATIONS)
             ->orderByDesc('datums')
             ->orderByDesc('created_at');
 
@@ -91,7 +91,7 @@ class AtsauksmeController extends Controller
 
         return response()->json([
             'message' => $review->wasRecentlyCreated ? __('app.reviewAdded') : __('app.reviewUpdated'),
-            'atsauksme' => $review->load(['klients.persona', 'transportlidzeklis']),
+            'atsauksme' => $review->load(Atsauksme::PUBLIC_AUTHOR_RELATIONS),
         ], $statusCode);
     }
 
@@ -129,7 +129,7 @@ class AtsauksmeController extends Controller
 
         return response()->json([
             'message' => __('app.reviewUpdated'),
-            'atsauksme' => $review->refresh()->load(['klients.persona', 'transportlidzeklis']),
+            'atsauksme' => $review->refresh()->load(Atsauksme::PUBLIC_AUTHOR_RELATIONS),
         ]);
     }
 

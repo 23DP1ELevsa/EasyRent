@@ -5,6 +5,7 @@ namespace App\Payments;
 use App\Models\Maksajums;
 use App\Support\RentalPricing;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Stripe\Refund;
 
 class PaymentRefunds
@@ -51,12 +52,21 @@ class PaymentRefunds
                 }
             }
         } elseif ($available > 0 && ! $pending && ! $failed) {
+            DB::transaction(function () use ($payment) {
+                $leased = Maksajums::whereKey($payment->getKey())->where('sync_token', $payment->sync_token)
+                    ->lockForUpdate()->first();
+                if (! $leased) {
+                    throw new PaymentInProgress;
+                }
+                $leased->sync_until = now()->addSeconds(90);
+                $leased->save();
+            }, 3);
             $refund = $this->gateway->refund($payment->stripe_intent_id, $available,
                 'release-'.$payment->tranzakcijas_numurs.'-'.$available);
-            $this->record($payment, $refund);
             if ($refund->amount !== $available) {
                 throw new \UnexpectedValueException('Invalid refund amount');
             }
+            $this->record($payment, $refund);
             $failed = in_array($refund->status, ['failed', 'canceled'], true);
             $pending = ! $failed && $refund->status !== 'succeeded';
             if (! $failed) {
@@ -83,6 +93,7 @@ class PaymentRefunds
         // Refund does not always have livemode. Verify its parent and charge too.
         if (! $refund->id || ($refund->livemode ?? false) !== false || $refund->currency !== 'eur'
             || $refund->payment_intent !== $payment->stripe_intent_id || $refund->charge !== $payment->stripe_charge_id
+            || ! in_array($refund->status, ['pending', 'requires_action', 'succeeded', 'failed', 'canceled'], true)
             || ! is_int($refund->amount) || $refund->amount < 1 || $refund->amount > RentalPricing::cents($payment->summa)) {
             throw new \UnexpectedValueException('Refund mismatch');
         }

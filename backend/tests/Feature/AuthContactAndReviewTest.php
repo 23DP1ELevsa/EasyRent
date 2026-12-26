@@ -12,8 +12,10 @@ use App\Models\Transportlidzeklis;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
 
 class AuthContactAndReviewTest extends TestCase
@@ -111,6 +113,16 @@ class AuthContactAndReviewTest extends TestCase
             ->assertJsonValidationErrors(['password']);
     }
 
+    public function test_registration_validates_name_parts_before_persistence(): void
+    {
+        $this->postJson('/api/auth/register', [
+            'name' => 'First '.str_repeat('a', 51),
+            'email' => 'long-name@example.test', 'password' => 'Secret123!', 'password_confirmation' => 'Secret123!',
+            'loma' => 'klients', 'kontakttalrunis' => '+37120000000', 'lietotajvards' => 'long-name',
+        ])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertDatabaseEmpty('persona');
+    }
+
     public function test_authenticated_user_can_logout_and_current_token_is_deleted(): void
     {
         $persona = $this->createClientPersona();
@@ -122,6 +134,17 @@ class AuthContactAndReviewTest extends TestCase
             ->assertExactJson(['message' => 'OK']);
 
         $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_contact_mail_failure_keeps_message_contents_out_of_the_response_and_log(): void
+    {
+        $comment = 'Private support request text.';
+        Mail::shouldReceive('to')->once()->andThrow(new TransportException($comment));
+        Log::spy();
+
+        $this->postJson('/api/contact', ['name' => 'Client', 'email' => 'client@example.test', 'comment' => $comment])
+            ->assertStatus(503)->assertExactJson([]);
+        Log::shouldHaveReceived('warning')->once()->with('Contact mail delivery failed.', ['exception_type' => TransportException::class]);
     }
 
     public function test_contact_endpoint_sends_email(): void

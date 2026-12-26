@@ -19,7 +19,7 @@ final class Signing
 {
     public static function enabled(): bool
     {
-        return config('signing.mode') === 'demo';
+        return app()->environment('local', 'testing', 'staging') && config('signing.mode') === 'demo';
     }
 
     public static function hasSignerName(Persona $user): bool

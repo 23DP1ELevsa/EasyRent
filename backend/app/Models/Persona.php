@@ -167,6 +167,7 @@ class Persona extends Authenticatable implements MustVerifyEmail
         }
 
         return $profile + [
+            'has_password' => $this->parole !== null,
             'profile_completed' => $this->profile_completed,
             'profile_missing_fields' => $this->profile_completed ? [] : $this->missingProfileFields($relation),
         ];

@@ -135,6 +135,7 @@ class PasswordResetTest extends TestCase
         $this->assertSame(0, $account->tokens()->count());
         $this->assertSame(1, $other->tokens()->count());
         $this->assertSame('linked-google', $account->fresh()->google_id);
+        $this->assertSame(1, (int) $account->fresh()->session_generation);
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $account->fresh()->parole));
         Event::assertDispatched(PasswordReset::class, fn (PasswordReset $event) => $event->user->is($account));
 

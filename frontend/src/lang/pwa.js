@@ -1,5 +1,6 @@
 export default {
   lv: {
+    updateFailed: 'Atjauninājumu neizdevās aktivizēt. Mēģiniet vēlreiz.',
     updateAvailable: 'Pieejama jauna EasyRent versija.',
     update: 'Atjaunināt',
     reload: 'Pārlādēt lapu',
@@ -9,6 +10,7 @@ export default {
     confirmReload: 'Lapa tiks pārlādēta. Pirms turpināt, pabeidziet maksājumu vai parakstīšanu un saglabājiet ievadītos datus.',
   },
   ru: {
+    updateFailed: 'Не удалось активировать обновление. Попробуйте ещё раз.',
     updateAvailable: 'Доступна новая версия EasyRent.',
     update: 'Обновить',
     reload: 'Перезагрузить страницу',
@@ -18,6 +20,7 @@ export default {
     confirmReload: 'Страница перезагрузится. Перед продолжением завершите оплату или подписание и сохраните введённые данные.',
   },
   en: {
+    updateFailed: 'The update could not be activated. Try again.',
     updateAvailable: 'A new version of EasyRent is available.',
     update: 'Update',
     reload: 'Reload page',

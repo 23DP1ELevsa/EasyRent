@@ -8,6 +8,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Atsauksme extends Model
 {
+    public const PUBLIC_AUTHOR_RELATIONS = [
+        'klients:klients_id,persona_id',
+        'klients.persona:persona_id,vards,uzvards',
+    ];
+
     protected $table = 'atsauksme';
     protected $primaryKey = 'atsauksme_id';
 

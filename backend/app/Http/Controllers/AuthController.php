@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Persona;
 use App\Models\Klients;
+use App\Rules\PasswordBytes;
 use App\Http\Middleware\RequireVerifiedEmail;
 use App\Support\EmailVerification;
 use App\Support\AccountRestrictions;
@@ -30,9 +31,9 @@ class AuthController extends Controller
     {
         // Vispirms validēt — ja neiziet, Laravel automātiski atgriež 422
         $data = $request->validate([
-            'name' => ['required','string','min:2','max:255'],
+            'name' => ['required', 'string', 'min:2', 'max:101'],
             'email' => ['required','email','max:255','unique:persona,epasts'],
-            'password' => ['required', 'confirmed', Password::defaults()],
+            'password' => ['bail', 'required', 'string', new PasswordBytes, 'confirmed', Password::defaults()],
             'loma' => ['required','in:klients,pakalpojumu_sniedzejs'],
             'kontakttalrunis' => ['required', 'string', 'max:20'],
             'lietotajvards' => ['required_if:loma,klients', 'string', 'max:30', 'unique:klients,lietotajvards'],
@@ -61,6 +62,13 @@ class AuthController extends Controller
         }
 
         $nameParts = explode(' ', trim($data['name']), 2);
+        foreach ($nameParts as $index => $part) {
+            if (mb_strlen($part) > 50) {
+                throw ValidationException::withMessages(['name' => __('validation.max.string', [
+                    'attribute' => __('validation.attributes.'.($index === 0 ? 'vards' : 'uzvards')), 'max' => 50,
+                ])]);
+            }
+        }
         $roleFields = ['lietotajvards' => $data['lietotajvards'] ?? null];
 
         if ($data['loma'] === 'pakalpojumu_sniedzejs') {
@@ -136,9 +144,10 @@ class AuthController extends Controller
     public function login(Request $request, EmailVerification $verification, TurnstileService $turnstile)
     {
         $data = $request->validate([
-            'email' => ['required','email'],
-            'password' => ['required', 'string'],
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', 'max:1024'],
         ]);
+        $data['email'] = Persona::normalizeEmail($data['email']);
 
         if (! $turnstile->enabled()) {
             return $this->attemptLogin($request, $data, $verification, $turnstile);

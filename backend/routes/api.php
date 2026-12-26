@@ -46,7 +46,7 @@ Route::get('/transport/{id}/public-photos', [VehiclePhotoController::class, 'pub
 Route::get('/transport/{id}/public-photos/{photo}', [VehiclePhotoController::class, 'publicShow'])
     ->whereNumber(['id', 'photo'])->name('transport.public-photos.show');
 
-Route::middleware(RequireCompletedProfile::class)->group(function () {
+Route::middleware([RequireCompletedProfile::class, 'throttle:120,1,public-catalog'])->group(function () {
 
     Route::prefix('transport')->group(function () {
         Route::get('/', [TransportController::class, 'index']);
@@ -83,8 +83,8 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
         Route::post('/{id}/blocks', [VehicleCalendarController::class, 'changeBlock'])->whereNumber('id')->middleware('throttle:30,1,blocks');
         Route::match(['put', 'delete'], '/{id}/blocks/{block}', [VehicleCalendarController::class, 'changeBlock'])
             ->whereNumber('id')->where('block', '[0-9]+|[0-9]{4}-[0-9]{2}-[0-9]{2}')->middleware('throttle:30,1,blocks');
-        Route::put('/{id}', [TransportController::class, 'update']);
-        Route::delete('/{id}', [TransportController::class, 'destroy']);
+        Route::put('/{id}', [TransportController::class, 'update'])->whereNumber('id');
+        Route::delete('/{id}', [TransportController::class, 'destroy'])->whereNumber('id');
         Route::get('/{id}/photos', [VehiclePhotoController::class, 'index'])->whereNumber('id');
         Route::get('/{id}/photos/{photo}', [VehiclePhotoController::class, 'show'])->whereNumber(['id', 'photo']);
         Route::post('/{id}/photos', [VehiclePhotoController::class, 'store'])->middleware('throttle:10,1')->whereNumber('id');
@@ -137,7 +137,7 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
 
     Route::prefix('atsauksmes')->group(function () {
         Route::post('/', [AtsauksmeController::class, 'store']);
-        Route::put('/{id}', [AtsauksmeController::class, 'update']);
+        Route::put('/{id}', [AtsauksmeController::class, 'update'])->whereNumber('id');
     });
 });
 
@@ -145,7 +145,8 @@ Route::prefix('profile')->middleware(['auth:sanctum', RequireActiveAccount::clas
     Route::get('/deletion-check', [AccountDeletionController::class, 'check'])->middleware(RequireVerifiedEmail::class);
     Route::delete('/me', [AccountDeletionController::class, 'destroy'])->middleware([RequireVerifiedEmail::class, 'throttle:5,1']);
     Route::get('/{personaId}', [ProfileController::class, 'show'])->whereNumber('personaId')->middleware(RequireVerifiedEmail::class.':onboarding');
-    Route::put('/{personaId}', [ProfileController::class, 'update'])->whereNumber('personaId')->middleware(RequireVerifiedEmail::class.':onboarding');
+    Route::put('/{personaId}', [ProfileController::class, 'update'])->whereNumber('personaId')
+        ->middleware([RequireVerifiedEmail::class.':onboarding', 'throttle:10,1,profile-update']);
 });
 
 Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministrator::class, RequireActiveAccount::class])->group(function () {
@@ -186,7 +187,7 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministr
 
 Route::prefix('auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register'])->middleware(['throttle:10,1', VerifyTurnstile::class.':register']);
-    Route::post('/login', [AuthController::class, 'login'])->middleware(['throttle:10,1', 'throttle:password-login-ip']);
+    Route::post('/login', [AuthController::class, 'login'])->middleware(['throttle:10,1', 'throttle:password-login']);
     Route::post('/forgot-password', [PasswordResetController::class, 'requestLink'])->middleware(['throttle:password-reset-request', VerifyTurnstile::class.':forgot_password']);
     Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset-submit');
     Route::post('/verification/confirm', [EmailVerificationController::class, 'confirm'])->middleware('throttle:email-verification-confirm');

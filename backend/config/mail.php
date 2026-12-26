@@ -1,5 +1,7 @@
 <?php
 
+$allowMailLog = in_array(env('APP_ENV', 'production'), ['local', 'testing'], true);
+
 return [
 
     /*
@@ -14,7 +16,7 @@ return [
     |
     */
 
-    'default' => env('MAIL_MAILER', 'log'),
+    'default' => env('MAIL_MAILER', $allowMailLog ? 'log' : 'resend'),
 
     /*
     |--------------------------------------------------------------------------
@@ -73,10 +75,10 @@ return [
             'path' => env('MAIL_SENDMAIL_PATH', '/usr/sbin/sendmail -bs -i'),
         ],
 
-        'log' => [
+        'log' => $allowMailLog ? [
             'transport' => 'log',
             'channel' => env('MAIL_LOG_CHANNEL'),
-        ],
+        ] : null,
 
         'array' => [
             'transport' => 'array',
@@ -84,10 +86,7 @@ return [
 
         'failover' => [
             'transport' => 'failover',
-            'mailers' => [
-                'smtp',
-                'log',
-            ],
+            'mailers' => $allowMailLog ? ['smtp', 'log'] : ['smtp'],
             'retry_after' => 60,
         ],
 

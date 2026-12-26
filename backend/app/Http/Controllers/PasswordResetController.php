@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Persona;
+use App\Rules\PasswordBytes;
 use App\Support\AccountMail;
 use App\Support\AccountRestrictions;
 use Illuminate\Auth\Events\PasswordReset;
@@ -79,14 +80,7 @@ class PasswordResetController extends Controller
         $data = $request->validate([
             'email' => ['required', 'string', 'email', 'max:255'],
             'token' => ['required', 'string', 'max:64'],
-            'password' => [
-                'bail', 'required', 'string', 'confirmed', PasswordRule::defaults(),
-                function (string $attribute, string $value, \Closure $fail): void {
-                    if (str_contains($value, "\0") || (config('hashing.driver') === 'bcrypt' && strlen($value) > 72)) {
-                        $fail(__('password-reset.passwordLength'));
-                    }
-                },
-            ],
+            'password' => ['bail', 'required', 'string', new PasswordBytes, 'confirmed', PasswordRule::defaults()],
         ], [
             'password.mixed' => __('password-reset.passwordMixed'),
         ]);
@@ -106,6 +100,7 @@ class PasswordResetController extends Controller
                 'password' => $data['password'],
             ], function (Persona $account, #[\SensitiveParameter] string $password) {
                 $account->parole = Hash::make($password);
+                $account->session_generation++;
                 if (! $account->hasVerifiedEmail()) {
                     $account->email_verification_password_reset_at = now();
                 }

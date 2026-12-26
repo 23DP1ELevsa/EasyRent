@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Klients;
 use App\Models\Persona;
+use App\Rules\PasswordBytes;
 use App\Support\EmailVerification;
 use App\Support\AccountRestrictions;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -17,6 +18,8 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\TransientToken;
 
 class ProfileController extends Controller
 {
@@ -42,11 +45,19 @@ class ProfileController extends Controller
                 if ($request->exists('email') || ($request->exists('epasts') && $persona->epasts !== null)) {
                     throw ValidationException::withMessages(['epasts' => __('app.profileEmailFixed')]);
                 }
+                if ($request->filled('password') && $persona->parole === null) {
+                    abort_unless($request->user()->currentAccessToken() instanceof TransientToken
+                        && $request->hasSession() && $request->user('web')?->is($persona), 403, __('app.authenticationRequired'));
+                }
 
                 $persona = $this->saveProfile($request->all(), $persona);
                 if (! $persona->hasVerifiedEmail()) {
                     $persona->tokens()->delete();
                     $persona->purgeDatabaseSessions();
+                } elseif ($persona->wasChanged('parole')) {
+                    $token = $request->user()->currentAccessToken();
+                    $persona->tokens()->when($token instanceof PersonalAccessToken,
+                        fn ($tokens) => $tokens->whereKeyNot($token->getKey()))->delete();
                 }
 
                 return $persona;
@@ -63,6 +74,9 @@ class ProfileController extends Controller
 
         // Keep Sanctum's authenticated session user in sync when the password changes.
         $request->user()->setRawAttributes($persona->getAttributes(), true);
+        if ($persona->wasChanged('parole') && $request->hasSession() && $request->user('web')?->is($persona)) {
+            $request->session()->put('account_session_generation', (int) $persona->session_generation);
+        }
 
         if (! $persona->hasVerifiedEmail()) {
             $verification->clearWebSessionFor($request, $persona->getKey());
@@ -93,7 +107,7 @@ class ProfileController extends Controller
             'vards' => $google ? ['string', 'max:50'] : ['string', 'min:2', 'max:50'],
             'uzvards' => ['nullable', 'string', 'max:50'],
             'kontakttalrunis' => ['string', 'min:6', 'max:20'],
-            'password' => ['string', Password::defaults()],
+            'password' => ['string', new PasswordBytes, Password::defaults()],
         ];
 
         if ($google) {
@@ -149,18 +163,30 @@ class ProfileController extends Controller
         }
         unset($fieldRules);
 
+        if (array_key_exists('password', $input) && $persona->parole !== null) {
+            $rules['current_password'] = ['bail', 'required', 'string', 'max:1024', function (string $field, #[\SensitiveParameter] string $value, \Closure $fail) use ($persona) {
+                if (! Hash::check($value, $persona->parole)) {
+                    $fail(__('validation.current_password'));
+                }
+            }];
+        }
+
         $data = Validator::make($input, $rules, [
             'lietotajvards.unique' => __('app.usernameTaken'),
             'kontakttalrunis.regex' => __('app.invalidPhone'),
+            'current_password.required' => __('app.passwordRequired'),
+            'current_password.string' => __('app.passwordInvalid'),
+            'current_password.max' => __('app.passwordInvalid'),
         ])->validate();
 
-        $personalFields = ['vards', 'uzvards', 'epasts', 'kontakttalrunis', 'password'];
+        $personalFields = ['vards', 'uzvards', 'epasts', 'kontakttalrunis', 'password', 'current_password'];
         $persona->fill(array_filter(Arr::only($data, $personalFields), fn ($value) => $value !== null));
         if ($persona->isDirty('epasts')) {
             $persona->email_verified_at = null;
         }
         if (isset($data['password'])) {
             $persona->parole = Hash::make($data['password']);
+            $persona->session_generation++;
         }
 
         $roleFields = Arr::except($data, $personalFields);

@@ -120,6 +120,25 @@ class GoogleOAuthTest extends TestCase
         $this->assertDatabaseCount('persona', 1);
     }
 
+    public function test_google_account_can_set_its_first_password_from_its_web_session(): void
+    {
+        $this->fakeGoogle();
+        $this->finishGoogle('current', $this->start('current', 'klients'))->assertRedirect('/profile?google=ok');
+        $person = Persona::where('google_id', '123456')->sole();
+        $url = '/api/profile/'.$person->getKey();
+        $this->browser('current', 'PUT', $url, self::CONTACTS + ['lietotajvards' => 'annaozola'])->assertOk();
+        $this->finishGoogle('other', $this->start('other'))->assertRedirect('/profile?google=ok');
+
+        $password = ['password' => 'NewPassword!'];
+        $token = $person->createToken('test')->plainTextToken;
+        $this->resetBrowserRequest();
+        $this->putJson($url, $password, ['Authorization' => 'Bearer '.$token])->assertForbidden();
+        $this->browser('current', 'PUT', $url, $password)->assertOk()->assertJsonPath('persona.has_password', true);
+        $this->browser('current', 'GET', '/api/auth/me')->assertOk()->assertJsonPath('persona.has_password', true);
+        $this->browser('other', 'GET', '/api/auth/me')->assertUnauthorized();
+        $this->assertSame(0, $person->tokens()->count());
+    }
+
     public function test_provider_keeps_the_same_incomplete_profile_after_logout_and_can_finish_without_coordinates(): void
     {
         $this->fakeGoogle();

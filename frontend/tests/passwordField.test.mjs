@@ -15,12 +15,13 @@ test('all password fields share the accessible component and preserve autocomple
     assert.doesNotMatch(template, /\btype=["']password["']/)
     for (const [field] of template.matchAll(/<PasswordField\b[^>]+/g)) {
       const model = field.match(/v-model="([^"]+)"/)[1]
-      assert.match(field, /\bname="password(_confirmation)?"/)
+      assert.match(field, /\bname="(?:current_password|password(?:_confirmation)?)"/)
       found[model] = field.match(/autocomplete="([^"]+)"/)[1]
     }
   }
   assert.deepEqual(found, {
     'login.password': 'current-password', 'linkPassword': 'current-password', 'deletionPassword': 'current-password',
+    'form.currentPassword': 'current-password',
     'reg.password': 'new-password', 'reg.password_confirmation': 'new-password', 'form.password': 'new-password',
     'password': 'new-password', 'confirmation': 'new-password',
   })

@@ -81,7 +81,7 @@ const config = {
         runtimeCaching: [
           {
             urlPattern: ({ request, url, sameOrigin }) => sameOrigin && request.mode === 'navigate'
-              && !/^\/(?:api|oauth|sanctum)(?:\/|$)/.test(url.pathname),
+              && !/^\/(?:api|oauth|sanctum|auth|verify-email|forgot-password|reset-password)(?:\/|$)/.test(url.pathname),
             handler: 'NetworkOnly',
             options: { precacheFallback: { fallbackURL: '/offline.html' } },
           },

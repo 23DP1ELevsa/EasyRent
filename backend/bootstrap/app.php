@@ -1,15 +1,18 @@
 <?php
 
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetRequestLocale;
 use App\Http\Middleware\StatefulFrontendRequests;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Http\Exceptions\PostTooLargeException;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
@@ -22,13 +25,23 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(SecurityHeaders::class);
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/auth');
         $middleware->api(prepend: [SetRequestLocale::class, StatefulFrontendRequests::class]);
         $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
         $middleware->trimStrings(except: ['turnstile_token']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['turnstile_token']);
+        $exceptions->dontFlash(['turnstile_token', 'token', 'quote_token', 'consent', 'review']);
+        $exceptions->report(function (QueryException $exception): ?bool {
+            if (app()->environment('local', 'testing')) {
+                return null;
+            }
+
+            Log::error('Database operation failed.', ['exception_type' => $exception::class, 'sqlstate' => $exception->getCode()]);
+
+            return false;
+        });
         $exceptions->render(function (\Illuminate\Contracts\Encryption\DecryptException $exception, Request $request) {
             if ($request->routeIs('handover.*', 'return.*') || $request->is('api/rezervacijas/*/deposit/*', 'api/admin/deposits/*',
                 'api/rezervacijas/*/claim', 'api/rezervacijas/*/claim/*', 'api/admin/claims/*')) {

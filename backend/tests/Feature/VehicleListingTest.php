@@ -143,7 +143,7 @@ class VehicleListingTest extends TestCase
             ->assertJsonPath("providers.$providerId.pickup_location.address", 'Testa 1')
             ->assertJsonPath("types.$this->categoryId.nosaukums", 'Auto')
             ->assertJsonMissingPath("providers.$providerId.persona.epasts")
-            ->assertJsonMissingPath("providers.$providerId.persona.persona_id")
+            ->assertJsonPath("providers.$providerId.persona.persona_id", $this->owner->getKey())
             ->assertJsonMissingPath("providers.$providerId.dzivokla_numurs")
             ->assertJsonMissingPath('vehicles.0.sniedzejs')
             ->assertJsonMissingPath('vehicles.0.registracijas_numurs')
@@ -177,6 +177,45 @@ class VehicleListingTest extends TestCase
         ], $catalog->json('vehicles.0.rezervacijas'));
         $this->api(null, 'GET', "$path&max_cena=0")->assertOk()
             ->assertExactJson(['vehicles' => [], 'providers' => [], 'types' => []]);
+    }
+
+    public function test_catalog_views_use_the_same_public_contact_and_keep_private_fields_out(): void
+    {
+        $this->owner->update(['kontakttalrunis' => '+37120000001']);
+        $this->owner->pakalpojumuSniedzejs->update([
+            'registracijas_numurs' => 'PRIVATE-ID', 'iela' => 'Testa 1-27', 'dzivokla_numurs' => '27',
+        ]);
+        $vehicle = $this->legacy(['adrese' => 'Testa 1-27']);
+        $client = $this->account('klients');
+        $id = $vehicle->getKey();
+        $providerId = $vehicle->sniedzejs_id;
+        $this->api($client, 'PUT', "/api/favorites/$id")->assertNoContent();
+
+        $contact = $this->owner->only(['persona_id', 'vards', 'uzvards', 'kontakttalrunis']);
+        foreach ([['/api/transport', '0.'], ["/api/transport/$id", ''], ['/api/favorites?page=1', 'data.0.']] as [$url, $prefix]) {
+            $response = $this->api($client, 'GET', $url)->assertOk();
+            $this->assertEquals($contact, $response->json($prefix.'sniedzejs.persona'));
+            $response->assertJsonPath($prefix.'pickup_location.address', 'Testa 1')
+                ->assertJsonMissingPath($prefix.'registracijas_numurs')
+                ->assertJsonMissingPath($prefix.'sniedzejs.registracijas_numurs')
+                ->assertJsonMissingPath($prefix.'sniedzejs.dzivokla_numurs');
+        }
+        $map = $this->api(null, 'GET', '/api/transport?view=map')->assertOk();
+        $this->assertEquals($contact, $map->json("providers.$providerId.persona"));
+        $map->assertJsonPath("providers.$providerId.pickup_location.address", 'Testa 1')
+            ->assertJsonMissingPath('vehicles.0.registracijas_numurs');
+        $this->api($this->owner, 'GET', "/api/transport/$id")
+            ->assertJsonPath('registracijas_numurs', $vehicle->registracijas_numurs);
+
+        $client->klients->atsauksmes()->create([
+            'transportlidzeklis_id' => $id, 'vertejums' => 5, 'komentars' => 'Good', 'datums' => today(),
+        ]);
+        foreach (["/api/transport/$id", "/api/atsauksmes?transportlidzeklis_id=$id"] as $url) {
+            $this->api(null, 'GET', $url)->assertOk()
+                ->assertJsonPath('atsauksmes.0.klients.persona.persona_id', $client->getKey())
+                ->assertJsonMissingPath('atsauksmes.0.klients.persona.epasts')
+                ->assertJsonMissingPath('atsauksmes.0.klients.persona.kontakttalrunis');
+        }
     }
 
     public function test_catalog_rejects_malformed_filters_before_querying(): void

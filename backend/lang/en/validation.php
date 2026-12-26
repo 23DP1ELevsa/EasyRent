@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'current_password' => 'The current password is incorrect.',
     'required' => 'The :attribute field is required.',
     'required_if' => 'The :attribute field is required.',
     'string' => 'The :attribute field must be text.',

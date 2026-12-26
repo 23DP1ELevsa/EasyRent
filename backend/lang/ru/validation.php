@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'current_password' => 'Текущий пароль указан неверно.',
     'required' => 'Поле «:attribute» обязательно.',
     'required_if' => 'Поле «:attribute» обязательно.',
     'string' => 'В поле «:attribute» нужно ввести текст.',

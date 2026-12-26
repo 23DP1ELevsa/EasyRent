@@ -926,6 +926,25 @@ class RentalBookingTest extends TestCase
             ->assertJsonMissingPath('0.maksajumi.0.payment_method');
     }
 
+    public function test_unrecognized_stripe_refund_status_is_not_recorded(): void
+    {
+        $stripe = $this->stripe();
+        $path = $this->hold();
+        $this->postJson("$path/payment-intent")->assertOk();
+        $charge = $stripe->intent['latest_charge'];
+        $refund = [
+            'id' => 're_fixture', 'object' => 'refund', 'currency' => 'eur', 'amount' => 100,
+            'payment_intent' => $stripe->intent['id'], 'charge' => $charge['id'],
+            'status' => 'unrecognized', 'created' => time(),
+        ];
+        $stripe->refunds = [$refund];
+
+        $this->event($refund, 'refund.updated')->assertBadRequest();
+        $this->assertSame(0, Maksajums::sole()->refunds()->count());
+        $this->assertNull(Maksajums::sole()->refund_status);
+        $this->getJson($path)->assertJsonPath('reservation_status', 'confirmed');
+    }
+
     public function test_expired_authorization_cannot_take_a_rebooked_vehicle(): void
     {
         $stripe = $this->stripe(false);

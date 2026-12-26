@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'current_password' => 'Pašreizējā parole nav pareiza.',
     'required' => 'Lauks “:attribute” ir obligāts.',
     'required_if' => 'Lauks “:attribute” ir obligāts.',
     'string' => 'Laukā “:attribute” jāievada teksts.',

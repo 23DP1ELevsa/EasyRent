@@ -46,9 +46,10 @@ class StripeWebhookController extends Controller
             return response()->noContent();
         }
         $payment = Maksajums::where('stripe_intent_id', $id)->where('is_test', true)->first();
-        if (! $payment && $intentEvent && isset($object->metadata->transaction)) {
+        $transaction = $intentEvent ? ($object->metadata->transaction ?? null) : null;
+        if (! $payment && is_string($transaction) && strlen($transaction) <= 64) {
             // A signed event can arrive before the create response, or be its only surviving copy.
-            $payment = Maksajums::where('tranzakcijas_numurs', $object->metadata->transaction)->where('is_test', true)->first();
+            $payment = Maksajums::where('tranzakcijas_numurs', $transaction)->where('is_test', true)->first();
         }
         if (! $payment) {
             return response()->noContent();

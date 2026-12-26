@@ -13,6 +13,9 @@
     "test:catalog:browser": "node tests/catalog.browser.mjs",
     "lint": "eslint . --fix"
   },
+  "overrides": {
+    "brace-expansion@1": "^1.1.21"
+  },
   "dependencies": {
     "@fontsource/roboto": "5.2.7",
     "@mdi/font": "^7.4.47",

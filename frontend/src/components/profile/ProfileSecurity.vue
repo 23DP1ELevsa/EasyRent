@@ -4,6 +4,16 @@
     <p class="my-3">{{ t('dashboard.requirements') }}</p>
     <v-form ref="passwordForm" @submit.prevent="changePassword">
       <PasswordField
+        v-if="persona.has_password"
+        v-model="form.currentPassword"
+        autocomplete="current-password"
+        :disabled="loading"
+        :error-messages="fieldErrors.current_password"
+        :label="copy.deletion.password"
+        name="current_password"
+        @update:model-value="delete fieldErrors.current_password"
+      />
+      <PasswordField
         v-model="form.password"
         autocomplete="new-password"
         :disabled="loading"
@@ -16,7 +26,7 @@
       <v-btn
         class="mt-2"
         color="primary"
-        :disabled="!form.password"
+        :disabled="!form.password || (persona.has_password && !form.currentPassword)"
         :loading="loading"
         rounded="pill"
         type="submit"
@@ -125,7 +135,7 @@
   const router = useRouter()
   const route = useRoute()
   const copy = computed(() => t('profile'))
-  const form = ref({ password: '' })
+  const form = ref({ password: '', currentPassword: '' })
   const passwordForm = ref(null)
   function validatePassword (value) {
     if (!value) return true
@@ -133,8 +143,10 @@
     return error ? t(error) : true
   }
   async function changePassword () {
-    if (form.value.password && (await passwordForm.value.validate()).valid && await save({ password: form.value.password })) {
-      form.value.password = ''
+    if (!form.value.password || (persona.value.has_password && !form.value.currentPassword)) return
+    const data = { password: form.value.password, current_password: form.value.currentPassword || undefined }
+    if ((await passwordForm.value.validate()).valid && await save(data)) {
+      form.value = { password: '', currentPassword: '' }
       passwordForm.value?.resetValidation()
     }
   }
