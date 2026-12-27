@@ -90,10 +90,13 @@ class RezervacijaController extends Controller
                 ->with('refunds:maksajums_id,amount_cents,status,requested_at,refunded_at')
             : $q->select('rezervacija_id', 'is_test', 'statuss', 'summa', 'refund_status')]);
 
-        $reservations = $query->get()->each(function (Rezervacija $reservation) {
+        $reservations = $query->get()->each(function (Rezervacija $reservation) use ($persona) {
             $reservation->append('reservation_status');
             $reservation->showDepositStatus();
             $reservation->setAttribute('can_cancel_paid', $reservation->canCancelPaid());
+            if ($persona->loma === 'klients') {
+                $reservation->setAttribute('calendar_available', $reservation->canExportCalendar());
+            }
             if ($reservation->apmaksas_statuss === 'neapmaksata') {
                 $reservation->setAttribute('server_time', now()->toISOString());
             }
@@ -179,6 +182,36 @@ class RezervacijaController extends Controller
         }, 3);
     }
 
+    public function calendar(Request $request, int $id)
+    {
+        $client = $this->resolveAuthorizedClient($request);
+        if (! $client instanceof Klients) {
+            return $client;
+        }
+
+        $reservation = $client->rezervacijas()->findOrFail($id);
+        if (! $reservation->canExportCalendar()) {
+            return response()->json(['calendar_available' => false], 409)->header('Cache-Control', 'private, no-store');
+        }
+
+        $vehicle = $reservation->transportlidzeklis;
+        $provider = $vehicle?->sniedzejs;
+        $person = $provider?->persona;
+        $snapshot = $reservation->transporta_snapshot ?? $vehicle?->only(['marka', 'modelis']) ?? [];
+        $location = $provider?->publicPickupLocation() ?? [];
+
+        return response()->json([
+            'id' => $reservation->getKey(),
+            'vehicle' => trim(($snapshot['marka'] ?? '').' '.($snapshot['modelis'] ?? '')),
+            'provider' => trim(($person?->vards ?? '').' '.($person?->uzvards ?? '')),
+            'pickup_address' => implode(', ', array_filter([
+                $location['address'] ?? '', $location['city'] ?? '', $location['postalCode'] ?? '',
+            ], 'strlen')),
+            'start' => $reservation->sakuma_laiks->toISOString(),
+            'end' => $reservation->beigu_laiks->toISOString(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     private function checkout(Rezervacija $reservation, int $status = 200)
     {
         $reservation->load([
@@ -194,6 +227,10 @@ class RezervacijaController extends Controller
         $vehicle->setAttribute('photos_count', $publicVehicle?->photos_count ?? 0);
         $vehicle->makeHidden(['adrese', 'deposit_cents', 'deposit_terms', 'deductible_cents']);
         $reservation->setAttribute('server_time', now()->toISOString());
+        $reservation->setAttribute('calendar_available', $reservation->canExportCalendar());
+        if ($reservation->expires_at && $reservation->izveides_datums) {
+            $reservation->setAttribute('hold_minutes', (int) $reservation->izveides_datums->diffInMinutes($reservation->expires_at));
+        }
         $reservation->showDepositStatus();
 
         return response()->json($reservation->append('reservation_status'), $status)->header('Cache-Control', 'no-store');

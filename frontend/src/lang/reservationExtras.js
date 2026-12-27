@@ -1,0 +1,62 @@
+export default {
+  lv: {
+    reservationExport: {
+      google: 'Pievienot Google kalendāram',
+      ics: 'Lejupielādēt .ics',
+      number: 'Rezervācija Nr. {id}',
+      location: 'Saņemšanas adrese',
+      missingLocation: 'Nav norādīta',
+      missingProvider: 'Nav norādīts',
+      unavailable: 'Šo rezervāciju vairs nevar eksportēt uz kalendāru.',
+      error: 'Neizdevās eksportēt rezervāciju. Mēģiniet vēlreiz.',
+    },
+    cancellationTerms: {
+      title: 'Atcelšana un atmaksa',
+      hold: 'Transportlīdzeklis tiek rezervēts uz {minutes} min., lai jūs varētu samaksāt. Līdz apmaksai rezervāciju var atcelt. Ja apmaksas termiņš beidzas, neapmaksātā rezervācija zaudē spēku.',
+      legacyHold: 'Transportlīdzeklis tiek īslaicīgi rezervēts. Līdz apmaksai rezervāciju var atcelt, un atlikušais apmaksas laiks ir redzams taimerī.',
+      paid: 'Pirms transportlīdzekļa nodošanas varat profilā pieprasīt apmaksātas rezervācijas atcelšanu. Ja pakalpojumu sniedzējs atceļ rezervāciju vai atcelšanu apstiprina pakalpojumu sniedzējs vai administrators, atmaksai tiek iesniegta visa samaksātā summa, ieskaitot drošības naudu. Kamēr pieprasījums tiek izskatīts, rezervācija paliek spēkā.',
+      deposit: 'Pēc transportlīdzekļa atgriešanas un atgriešanas akta parakstīšanas pakalpojumu sniedzējs var ierosināt drošības naudas atmaksu. Par līgumā paredzētiem gadījumiem, piemēram, bojājumiem vai novēlotu atgriešanu, pakalpojumu sniedzējs var pieprasīt ieturējumu. Pieprasījumu var apstrīdēt.',
+      test: 'Maksājumi un atmaksas pakalpojumā Stripe ir pieejami testa režīmā. Reāla nauda netiek iekasēta vai atmaksāta.',
+    },
+  },
+  ru: {
+    reservationExport: {
+      google: 'Добавить в Google Calendar',
+      ics: 'Скачать .ics',
+      number: 'Резервация № {id}',
+      location: 'Адрес получения',
+      missingLocation: 'Не указан',
+      missingProvider: 'Не указан',
+      unavailable: 'Эту резервацию больше нельзя экспортировать в календарь.',
+      error: 'Не удалось экспортировать резервацию. Попробуйте ещё раз.',
+    },
+    cancellationTerms: {
+      title: 'Отмена и возврат средств',
+      hold: 'Транспорт удерживается за вами на {minutes} мин. для оплаты. До оплаты резервацию можно отменить. Если срок оплаты истечёт, неоплаченная резервация потеряет силу.',
+      legacyHold: 'Транспорт временно удерживается за вами. До оплаты резервацию можно отменить. Оставшееся время для оплаты показано на таймере.',
+      paid: 'До передачи транспорта можно запросить отмену оплаченной резервации в профиле. Если поставщик отменит резервацию или отмену одобрит поставщик либо администратор, к возврату направят всю уплаченную сумму, включая залог. Пока запрос рассматривается, резервация остаётся в силе.',
+      deposit: 'После возврата транспорта и подписания акта возврата поставщик может инициировать возврат залога. В предусмотренных договором случаях, например при повреждении или опоздании с возвратом, поставщик может запросить удержание. Запрос можно оспорить.',
+      test: 'Платежи и возвраты через Stripe доступны в тестовом режиме. Реальные деньги не списываются и не возвращаются.',
+    },
+  },
+  en: {
+    reservationExport: {
+      google: 'Add to Google Calendar',
+      ics: 'Download .ics',
+      number: 'Reservation #{id}',
+      location: 'Pickup address',
+      missingLocation: 'Unavailable',
+      missingProvider: 'Unavailable',
+      unavailable: 'This reservation can no longer be exported to a calendar.',
+      error: 'Could not export the reservation. Please try again.',
+    },
+    cancellationTerms: {
+      title: 'Cancellation and refunds',
+      hold: 'The vehicle is held for {minutes} min while you pay. You can cancel before paying. An unpaid reservation expires when the payment window closes.',
+      legacyHold: 'The vehicle is temporarily held for you. You can cancel before paying. The timer shows how long you have left to pay.',
+      paid: 'Before handover, you can request cancellation of a paid reservation in your profile. If the provider cancels, or the provider or an administrator approves cancellation, a refund is submitted for the full amount paid, including any deposit. The reservation stays active while your request is reviewed.',
+      deposit: 'After the vehicle is returned and the return report is signed, the provider can initiate a deposit refund. The provider may request a deduction under the rental agreement, for example for damage or late return. You can dispute the request.',
+      test: 'Stripe payments and refunds are available in test mode. No real money is charged or refunded.',
+    },
+  },
+}

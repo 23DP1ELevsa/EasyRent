@@ -51,16 +51,18 @@
             </div>
           </dl>
           <DiscountBreakdown :pricing="pricing" />
-          <DepositSummary :pricing="pricing || {}" />
+          <DepositSummary :hide-no-show="pending" :pricing="pricing || {}" />
           <dl class="amount">
             <div><dt>{{ t('payment.total') }}</dt><dd>{{ formatPrice(booking.kopa_summa) }}</dd></div>
           </dl>
+          <ReservationCalendarActions :booking="booking" />
           <ReservationDocuments :booking="booking" />
           <div v-if="pending || booking.maksajumi?.[0]?.is_test" class="sandbox">
             <v-icon icon="mdi-flask-outline" size="18" />{{ t('payment.test') }}
           </div>
         </div>
         <div v-if="pending" class="methods">
+          <BookingCancellationTerms :hold-minutes="booking.hold_minutes" :pricing="pricing" />
           <div v-if="processing || paying" class="processing" role="status">
             <v-progress-circular color="primary" indeterminate size="22" width="2" />
             {{ t('payment.processing') }}
@@ -138,11 +140,13 @@
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
+  import { formatDateTime as date } from '@/utils/calendar'
   import { paymentDeadline } from '@/utils/paymentTime'
+  import BookingCancellationTerms from './BookingCancellationTerms.vue'
   import DepositSummary from './DepositSummary.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
-  import { actTime as date } from './handover/return'
   import PaymentTimer from './PaymentTimer.vue'
+  import ReservationCalendarActions from './ReservationCalendarActions.vue'
   import ReservationDocuments from './ReservationDocuments.vue'
   import StripePaymentForm from './StripePaymentForm.vue'
   import VehicleListingPhoto from './VehicleListingPhoto.vue'

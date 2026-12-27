@@ -21,7 +21,7 @@
     </div>
     <p v-if="!compact && pricing.deductible_terms">{{ pricing.deductible_terms[locale] }}</p>
     <p v-else-if="pricing.deductible_cents != null">{{ t('deposit.deductibleInfo') }}</p>
-    <p v-if="!compact && pricing.no_show">
+    <p v-if="!compact && !hideNoShow && pricing.no_show">
       {{ t('claims.terms', { ...pricing.no_show, deadline: actTime(pricing.no_show.deadline), fee: formatPrice(pricing.no_show.fee_cents / 100) }) }}
     </p>
   </section>
@@ -29,7 +29,7 @@
 <script setup>
   import { useLocale } from '@/stores/locale'
   import { actTime } from './handover/return'
-  defineProps({ pricing: { type: Object, required: true }, compact: Boolean, total: Boolean })
+  defineProps({ pricing: { type: Object, required: true }, compact: Boolean, total: Boolean, hideNoShow: Boolean })
   const { t, formatPrice, locale } = useLocale()
 </script>
 <style scoped>

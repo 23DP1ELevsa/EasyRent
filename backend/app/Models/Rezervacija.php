@@ -71,6 +71,12 @@ class Rezervacija extends Model
         return $this->return_required || $this->faktiskais_sakums !== null;
     }
 
+    public function canExportCalendar(): bool
+    {
+        return $this->reservation_status === 'confirmed' && ! $this->expired_at
+            && ! $this->returned_at && ! $this->return_signed_at && $this->beigu_laiks->isFuture();
+    }
+
     public function beforeHandover(): bool
     {
         // Legacy bookings without handover tracking cannot prove possession after pickup.

@@ -22,9 +22,9 @@
       {{ t('calendar.returnConflict') }}
     </v-alert>
     <dl>
-      <div><dt>{{ t('payment.pickup') }}</dt><dd>{{ formatDateTime(item.sakuma_laiks) }}</dd></div>
+      <div><dt>{{ t('payment.pickup') }}</dt><dd>{{ rigaDateTime(item.sakuma_laiks) }}</dd></div>
       <v-icon icon="mdi-arrow-right" size="18" />
-      <div><dt>{{ t('payment.return') }}</dt><dd>{{ formatDateTime(item.beigu_laiks) }}</dd></div>
+      <div><dt>{{ t('payment.return') }}</dt><dd>{{ rigaDateTime(item.beigu_laiks) }}</dd></div>
     </dl>
     <template v-if="!compact">
       <div class="details">
@@ -42,6 +42,7 @@
       />
       <p v-else-if="!item.pricing_snapshot" class="details">{{ t('deposit.title') }} · {{ t('deposit.not_required') }}</p>
       <AddressNavigation v-if="!provider && paid && item.pickup_location && !item.no_show_closed_at && !item.cancelled_at" v-bind="item.pickup_location" />
+      <ReservationCalendarActions v-if="!provider" :booking="item" />
       <p v-if="paid && item.cancelled_at" class="details">
         {{ t('claims.booking_cancelled') }} · {{ formatDateTime(item.cancelled_at) }}
       </p>
@@ -90,11 +91,13 @@
   import { actTime as formatDateTime } from '@/components/handover/return'
   import PaymentTimer from '@/components/PaymentTimer.vue'
   import ReportButton from '@/components/ReportButton.vue'
+  import ReservationCalendarActions from '@/components/ReservationCalendarActions.vue'
   import ReservationDocuments from '@/components/ReservationDocuments.vue'
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
+  import { formatDateTime as rigaDateTime } from '@/utils/calendar'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
   import { rentalState } from './bookings'
