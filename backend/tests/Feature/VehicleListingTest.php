@@ -406,7 +406,14 @@ class VehicleListingTest extends TestCase
         ];
         $period['quote_token'] = $this->api($client, 'POST', '/api/rezervacijas/quote', $period)->assertOk()->json('quote_token');
         $reservationId = $this->api($client, 'POST', '/api/rezervacijas', $period)->assertCreated()->json('rezervacija_id');
+        $this->api($this->owner, 'PUT', $path, ['statuss' => 'aiznemts'])->assertUnprocessable();
         $this->api($this->owner, 'PUT', $path, ['statuss' => 'neaktivs'])->assertOk();
+        $this->api(null, 'GET', "$path/next-availability")->assertNotFound();
+        $this->api(null, 'GET', $path)->assertNotFound();
+        $company = '/api/transport?sniedzejs_id='.$this->owner->pakalpojumuSniedzejs->getKey();
+        $this->api(null, 'GET', $company)->assertOk()->assertJsonMissing(['transportlidzeklis_id' => $id]);
+        $this->api($this->owner, 'GET', $company)->assertOk()
+            ->assertJsonFragment(['transportlidzeklis_id' => $id, 'statuss' => 'neaktivs']);
         $this->api($this->owner, 'PUT', $path, ['statuss' => 'pieejams'])->assertUnprocessable()
             ->assertJsonValidationErrors([DrivingLicence::FIELD, 'photos']);
         $this->api($client, 'POST', "/api/rezervacijas/$reservationId/payment-intent")
@@ -455,6 +462,8 @@ class VehicleListingTest extends TestCase
         $this->api($client, 'GET', '/api/favorites')->assertExactJson([]);
         $this->api($client, 'PUT', $url)->assertNotFound();
         $vehicle->forceFill(['moderation_hidden_at' => null, 'statuss' => 'neaktivs', 'dienas_nomas_cena' => 42])->save();
+        $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonPath('total', 0);
+        $vehicle->update(['statuss' => 'pieejams']);
         $this->api($client, 'GET', '/api/favorites?page=1')->assertJsonPath('data.0.dienas_nomas_cena', '42.00');
         $this->api($this->account('administrators'), 'POST', '/api/admin/users/'.$this->owner->getKey().'/restrictions', [
             'veids' => LietotajaIerobezojums::BLOCK, 'duration' => 'indefinite', 'iemesls' => 'Restriction',

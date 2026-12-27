@@ -58,6 +58,9 @@
           <span v-if="activeFilterCount" class="toolbar-count">{{ activeFilterCount }}</span>
         </v-btn>
 
+        <div v-show="showBrowseControls" class="toolbar-dates">
+          <RentalSearchPeriod v-model="searchPeriod" :compact="isMobile" />
+        </div>
         <Teleport defer :disabled="!isMobile" to="#results-sort">
           <div v-show="showBrowseControls" class="workspace-sort" :class="{ 'has-sort': sortOrder !== 'default' }">
             <v-icon aria-hidden="true" icon="mdi-sort-variant" size="19" />
@@ -145,6 +148,20 @@
           :inert="isMap && isMobile && visibleSheet === 'collapsed'"
         >
           <div class="results-content">
+            <div v-if="searchPeriod" class="active-filters">
+              <button :aria-label="t('availability.clear')" class="filter-chip" type="button" @click="searchPeriod = null">
+                <span>{{ searchPeriod.map(formatDateTime).join(' – ') }}</span><v-icon icon="mdi-close" size="16" />
+              </button>
+              <v-btn
+                v-if="alternativeVehicles.length > 0"
+                color="primary"
+                rounded="pill"
+                variant="text"
+                @click="nextVehicles = alternativeVehicles"
+              >
+                {{ t('availability.otherPeriods') }}
+              </v-btn>
+            </div>
             <div v-if="filterChips.length > 0" :aria-label="copy.activeFilters" class="active-filters" role="group">
               <button
                 v-for="chip in filterChips"
@@ -214,11 +231,14 @@
             </div>
 
             <div v-if="isMap && isMobile && visibleSheet === 'collapsed'" hidden />
-            <div v-else-if="isWorkspaceLoading" class="dialog-state" role="status">
+            <div v-else-if="isWorkspaceLoading || periodBusy" class="dialog-state" role="status">
               <v-progress-circular color="primary" indeterminate size="22" />{{ copy.loading }}
             </div>
             <div v-else-if="errorText" class="dialog-state" role="alert">
               {{ errorText }}<v-btn variant="text" @click="loadTransport">{{ copy.retry }}</v-btn>
+            </div>
+            <div v-else-if="periodFailed" class="dialog-state" role="alert">
+              {{ t('availability.error') }}<v-btn variant="text" @click="refreshPeriod()">{{ copy.retry }}</v-btn>
             </div>
             <div v-else-if="filteredPoints.length === 0" class="dialog-state">
               <v-icon icon="mdi-magnify-close" />{{ copy.noResults }}<v-btn variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn>
@@ -245,13 +265,16 @@
                   :can-edit="isProvider && isOwnVehicle(vehicle)"
                   :can-reserve="isClient || !user"
                   :compact="isMap"
+                  :dated="!!searchPeriod"
                   :details="buildVehicleDetails(vehicle)"
                   :provider="vehicleProviders.get(vehicle.transportlidzeklis_id)"
                   :show-location="!activePoint"
+                  :show-next="!searchPeriod"
                   :vehicle="vehicle"
                   @calendar="openCalendar(vehicle)"
                   @details="detailVehicle = vehicle"
                   @edit="manager.openEditVehicle(vehicle)"
+                  @next="nextVehicles = [vehicle]"
                   @reserve="openReservation(vehicle)"
                   @reviews="openReviews(vehicle)"
                   @select-provider="selectPoint(vehicleProviders.get(vehicle.transportlidzeklis_id)?.id, { focusResults: true })"
@@ -331,13 +354,16 @@
           :available="isVehicleAvailable(detailVehicle)"
           :can-edit="isProvider && isOwnVehicle(detailVehicle)"
           :can-reserve="isClient || !user"
+          :dated="!!searchPeriod"
           :details="buildVehicleDetails(detailVehicle)"
           :provider="vehicleProviders.get(detailVehicle.transportlidzeklis_id)"
           :show-details="false"
+          :show-next="!searchPeriod"
           :vehicle="detailVehicle"
           @calendar="openCalendar(detailVehicle)"
           @details="detailVehicle = null"
           @edit="manager.openEditVehicle(detailVehicle); detailVehicle = null"
+          @next="nextVehicles = [detailVehicle]; detailVehicle = null"
           @reserve="openReservation(detailVehicle); detailVehicle = null"
           @reviews="openReviews(detailVehicle); detailVehicle = null"
           @select-provider="selectPoint(vehicleProviders.get(detailVehicle.transportlidzeklis_id)?.id); detailVehicle = null"
@@ -360,7 +386,15 @@
       </template>
     </RentalDialog>
 
-    <BookingFlow ref="bookingFlow" :guest="!user" @changed="loadTransport({ quiet: true })" @finished="applyBookingAvailability" />
+    <BookingFlow ref="bookingFlow" :guest="!user" @changed="reloadAvailability" @finished="reloadAvailability" />
+    <NextRentalPeriod
+      v-if="nextVehicles.length > 0"
+      :can-select="!user || isClient"
+      :period="searchPeriod"
+      :vehicles="nextVehicles"
+      @close="nextVehicles = []"
+      @select="useNextPeriod"
+    />
 
     <v-dialog max-width="760" :model-value="reviewDialog" @update:model-value="closeReview">
       <v-card class="rental-dialog__card">
@@ -469,17 +503,20 @@
 </template>
 
 <script setup>
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
   import DiscardChanges from '@/components/DiscardChanges.vue'
   import MapViewSwitch from '@/components/MapViewSwitch.vue'
+  import NextRentalPeriod from '@/components/NextRentalPeriod.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
   import RentalFilterGroups from '@/components/RentalFilterGroups.vue'
   import RentalPointList from '@/components/RentalPointList.vue'
+  import RentalSearchPeriod from '@/components/RentalSearchPeriod.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
   import ReportButton from '@/components/ReportButton.vue'
+  import { useAvailabilitySearch } from '@/components/useAvailabilitySearch'
   import VehicleManager from '@/components/VehicleManager.vue'
   import { AUTH_ROUTE, buildCompanyRoute } from '@/router/paths'
   import { apiFetch, getStoredUser } from '@/services/auth'
@@ -488,9 +525,8 @@
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { formatPublicAddress, toValidCoordinate } from '@/utils/addressNavigation'
-  import { formatDate as formatReviewDate } from '@/utils/calendar'
+  import { formatDateTime, formatDate as formatReviewDate } from '@/utils/calendar'
   import { activeRentalFilters, countActiveRentalFilters, createRentalFilters, filterRentalPoints, hasValidPriceRange, pointsInMapBounds, sortRentalVehicles } from '@/utils/rentalFilters'
-  import { isVehicleAvailable, updateAvailability } from '@/utils/rentalPricing'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import 'leaflet/dist/leaflet.css'
 
@@ -550,6 +586,11 @@
   const mapViewport = ref(null)
   const markerPopup = shallowRef(null)
   const detailVehicle = shallowRef(null)
+  const nextVehicles = shallowRef([])
+  const {
+    period: searchPeriod, eligible, busy: periodBusy, failed: periodFailed, refresh: refreshPeriod,
+    contains, isAvailable: isVehicleAvailable, fields: searchFields, reload: reloadAvailability,
+  } = useAvailabilitySearch(loadTransport)
 
   const filters = ref(createRentalFilters())
   const filterChips = computed(() => activeRentalFilters(filters.value).flatMap(key => key === 'licenceCategories'
@@ -716,16 +757,25 @@
 
   const companyOptions = computed(() => points.value.map(point => ({ title: point.name, value: point.id })))
 
-  function pointsForFilters (value) {
-    return filterRentalPoints(points.value, value, {
+  function pointsForFilters (value, source = points.value) {
+    return filterRentalPoints(source, value, {
       isAvailable: isVehicleAvailable,
       position: value.nearby ? userPosition.value : null,
       coordinates: value.nearby ? pointCoordsOverride.value : undefined,
     })
   }
-  const filteredPoints = computed(() => pointsForFilters(filters.value))
+  const periodPoints = computed(() => searchPeriod.value
+    ? points.value.map(point => ({ ...point, vehicles: point.vehicles.filter(vehicle => contains(vehicle)) }))
+    : points.value)
+  const filteredPoints = computed(() => pointsForFilters(filters.value, periodPoints.value))
+  const alternativeVehicles = computed(() => {
+    if (!searchPeriod.value || !eligible.value || periodBusy.value) return []
+    return pointsForFilters({ ...filters.value, onlyAvailable: false })
+      .filter(point => !selectedPointId.value || point.id === selectedPointId.value)
+      .flatMap(point => point.vehicles.filter(vehicle => !contains(vehicle)))
+  })
   const draftResultCount = computed(() => {
-    const draftPoints = pointsForFilters(draftFilters.value)
+    const draftPoints = pointsForFilters(draftFilters.value, periodPoints.value)
     const providerChanged = draftFilters.value.companyId !== filters.value.companyId
     const mappedPoints = isMap.value ? draftPoints.map(point => withResolvedCoordinates(point)) : draftPoints
     // Applying a provider filter brings that provider's marker into view.
@@ -943,6 +993,7 @@
   function resetFilters () {
     filters.value = createRentalFilters()
     draftFilters.value = createRentalFilters()
+    searchPeriod.value = null
     clearPointSelection()
     focusFiltersButton()
   }
@@ -1122,10 +1173,14 @@
 
   function openCalendar (vehicle) {
     const fleet = isProvider.value && isOwnVehicle(vehicle) ? transportItems.value.filter(item => isOwnVehicle(item)) : []
-    bookingFlow.value.openCalendar(vehicle, fleet)
+    bookingFlow.value.openCalendar(vehicle, fleet, fleet.length > 0 ? null : searchFields())
   }
 
   function openReservation (vehicle) {
+    if (!user.value && searchPeriod.value) {
+      bookingFlow.value.open(vehicle, searchFields())
+      return
+    }
     if (!user.value) {
       snackbar.value = { show: true, text: copy.value.loginToReserve, color: 'error' }
       router.push(AUTH_ROUTE)
@@ -1135,7 +1190,12 @@
       snackbar.value = { show: true, text: copy.value.messages.reservationClientOnly, color: 'error' }
       return
     }
-    bookingFlow.value.open(vehicle)
+    bookingFlow.value.open(vehicle, searchFields())
+  }
+
+  function useNextPeriod (vehicle, fields) {
+    nextVehicles.value = []
+    bookingFlow.value.openCalendar(vehicle, [], fields)
   }
 
   // Datu ielāde no API.
@@ -1148,7 +1208,7 @@
       errorText.value = ''
     }
     try {
-      const response = await apiFetch('/api/transport?view=map', { signal: controller.signal, cache: 'no-store' })
+      const response = await apiFetch('/api/transport?view=map&include_periods=0', { signal: controller.signal, cache: 'no-store' })
       const data = await response.json()
       if (controller.signal.aborted) return
       if (!response.ok) {
@@ -1162,6 +1222,10 @@
         vehicle.veids = data.types[vehicle.veids_id]
         return vehicle
       })
+      if (detailVehicle.value) {
+        const id = detailVehicle.value.transportlidzeklis_id
+        detailVehicle.value = transportItems.value.find(vehicle => vehicle.transportlidzeklis_id === id) || null
+      }
     } catch {
       if (!controller.signal.aborted && !quiet) errorText.value = copy.value.messages.loadTransportError
     } finally {
@@ -1171,12 +1235,6 @@
         initialLoading.value = false
       }
     }
-  }
-
-  function applyBookingAvailability (booking) {
-    updateAvailability(transportItems.value, booking)
-    triggerRef(transportItems)
-    void loadTransport({ quiet: true })
   }
 
   async function loadTypes () {
@@ -1440,12 +1498,15 @@
   })
 
   watch(filteredPoints, () => {
-    if (selectedPointId.value !== null && !selectedPoint.value) selectedPointId.value = null
+    if (!periodBusy.value && !periodFailed.value && selectedPointId.value !== null && !selectedPoint.value) selectedPointId.value = null
   })
-  watch([filters, sortOrder], () => {
+  watch([filters, sortOrder, searchPeriod], () => {
     selectedPointVehiclePage.value = 1
     if (resultsScroll.value) resultsScroll.value.scrollTop = 0
   }, { deep: true })
+  watch(searchPeriod, period => {
+    if (period && isMap.value && isMobile.value && sheetPosition.value === 'collapsed') sheetPosition.value = 'half'
+  })
   watch(() => filters.value.companyId, id => {
     if (id && filteredPoints.value.some(point => point.id === id)) void selectPoint(id)
     else if (!id) selectedPointId.value = null
@@ -1511,7 +1572,7 @@
   grid-area: 1 / 1;
   z-index: 2;
   display: grid;
-  grid-template: 'view view' auto 'search search' auto 'filters sort' auto / max-content minmax(0, 1fr);
+  grid-template: 'view view view' auto 'search search search' auto 'filters dates sort' auto / max-content max-content minmax(0, 1fr);
   gap: 10px;
   align-items: center;
   min-width: 0;
@@ -1522,6 +1583,8 @@
 }
 .browse-view { grid-area: view; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .browse-view .map-view-switch { flex: 1; }
+.toolbar-dates { grid-area: dates; }
+.toolbar-dates :deep(.v-btn) { min-height: 44px; }
 .sidebar-toggle, .browse-search button, .sheet-step {
   display: inline-flex;
   flex: none;
@@ -1732,7 +1795,7 @@
 
 .is-list { grid-template-columns: minmax(0, 1fr); background: var(--er-bg); }
 .is-list .browse-controls {
-  grid-template: 'view search filters sort' auto / auto minmax(0, 1fr) max-content minmax(165px, 220px);
+  grid-template: 'view search dates filters sort' auto / auto minmax(0, 1fr) auto max-content minmax(145px, 220px);
   width: 100%;
   max-width: var(--catalog-width);
   margin-inline: auto;
@@ -1754,7 +1817,7 @@
 
 .browse-layout.is-mobile { grid-template-columns: minmax(0, 1fr); }
 .is-mobile .browse-controls {
-  grid-template: 'search filters view' auto / minmax(0, 1fr) 46px auto;
+  grid-template: 'search dates filters view' auto / minmax(0, 1fr) 44px 46px auto;
   gap: 8px;
   padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
   border-inline-end: 0;
@@ -1762,6 +1825,7 @@
 .is-mobile .browse-search { padding-inline-start: 10px; gap: 6px; }
 .is-mobile .browse-search input, .is-mobile .workspace-sort select { font-size: 1rem; }
 .is-mobile .toolbar-filter { width: 46px; min-width: 0; padding: 0; }
+.is-mobile .toolbar-dates :deep(.v-btn) { width: 44px; }
 .is-mobile .toolbar-filter:focus-visible { outline-offset: -4px; outline-color: currentColor; }
 .is-mobile .toolbar-count { position: absolute; z-index: 1; top: -5px; right: -5px; color: var(--er-on-primary); background: var(--er-primary-strong); border: 2px solid var(--er-surface); }
 .is-mobile .map-workspace { border-inline-end: 0; padding-block-end: env(safe-area-inset-bottom); }

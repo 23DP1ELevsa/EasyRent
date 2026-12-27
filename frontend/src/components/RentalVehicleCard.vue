@@ -3,7 +3,7 @@
     <div class="rental-vehicle__visual">
       <VehicleListingPhoto :vehicle="vehicle" />
       <FavoriteButton class="rental-vehicle__favorite" :id="vehicle.transportlidzeklis_id" />
-      <span class="rental-vehicle__status" :class="{ 'is-available': available }"><span aria-hidden="true" />{{ available ? t('map.available') : vehicle.statuss === 'neaktivs' ? t('map.inactive') : t('map.busy') }}</span>
+      <span class="rental-vehicle__status" :class="{ 'is-available': available }"><span aria-hidden="true" />{{ available ? t(dated ? 'availability.availableForPeriod' : 'map.available') : vehicle.statuss === 'neaktivs' ? t('availability.unpublished') : t('map.busy') }}</span>
       <button
         v-if="showReviews && Number(vehicle.atsauksmju_skaits) > 0"
         :aria-label="t('map.reviews')"
@@ -43,13 +43,22 @@
         variant="tonal"
         @click="$emit('calendar')"
       >{{ t(canEdit ? 'calendar.owner' : 'calendar.public') }}</v-btn>
+      <v-btn
+        v-if="showNext && !available && vehicle.statuss !== 'neaktivs'"
+        class="calendar-link"
+        rounded="pill"
+        variant="text"
+        @click="$emit('next')"
+      >
+        {{ t('availability.next') }}
+      </v-btn>
       <p v-if="notice" class="rental-vehicle__notice">{{ notice }}</p>
       <div class="rental-vehicle__actions">
         <v-btn v-if="showDetails" rounded="pill" variant="outlined" @click="$emit('details')">{{ t('map.vehicleDetails') }}</v-btn>
         <v-btn
           v-if="canReserve"
           color="primary"
-          :disabled="vehicle.statuss !== 'pieejams'"
+          :disabled="vehicle.statuss === 'neaktivs'"
           rounded="pill"
           @click="$emit('reserve')"
         >{{ t('map.reserve') }}</v-btn>
@@ -80,6 +89,8 @@
     provider: { type: Object, default: null },
     details: { type: Array, default: () => [] },
     available: Boolean,
+    dated: Boolean,
+    showNext: Boolean,
     canReserve: Boolean,
     canEdit: Boolean,
     compact: Boolean,
@@ -87,7 +98,7 @@
     showReviews: { type: Boolean, default: true },
     showLocation: { type: Boolean, default: true },
   })
-  defineEmits(['calendar', 'details', 'reviews', 'reserve', 'edit', 'select-provider'])
+  defineEmits(['calendar', 'details', 'reviews', 'reserve', 'edit', 'select-provider', 'next'])
   const { t, formatRating } = useLocale()
   const { typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
   const notice = computed(() => props.canEdit ? listingNotice(props.vehicle) : '')

@@ -25,7 +25,7 @@
                 <span>{{ copy.stats.totalVehicles }}</span>
               </div>
               <div class="metric-pill">
-                <strong>{{ vehicles.filter(vehicle => isVehicleAvailable(vehicle)).length }}</strong>
+                <strong>{{ vehicles.filter(vehicle => vehicle.available_now).length }}</strong>
                 <span>{{ copy.stats.availableNow }}</span>
               </div>
               <div class="metric-pill">
@@ -48,6 +48,7 @@
       <div v-else-if="company" class="company-catalog">
         <aside :aria-label="copy.filters" class="company-controls">
           <div class="company-toolbar d-flex justify-end flex-wrap ga-2 mb-3">
+            <RentalSearchPeriod v-model="searchPeriod" />
             <v-btn color="primary" variant="tonal" @click="showFilters = !showFilters">
               <v-icon start>{{ showFilters ? 'mdi-filter-minus' : 'mdi-filter-plus' }}</v-icon>
               {{ showFilters ? copy.closeFilters : copy.filters }}
@@ -178,7 +179,25 @@
             <h2>{{ copy.vehiclesTitle }}</h2>
             <v-chip color="primary" variant="tonal">{{ filteredSortedVehicles.length }}/{{ vehicles.length }}</v-chip>
           </div>
-          <v-alert v-if="vehicles.length === 0" type="info" variant="tonal">{{ copy.noVehicles }}</v-alert>
+          <div v-if="searchPeriod" class="d-flex flex-wrap ga-2 align-center mb-3">
+            <v-btn :aria-label="t('availability.clear')" class="calendar-link" prepend-icon="mdi-close" variant="tonal" @click="searchPeriod = null">
+              {{ searchPeriod.map(formatDateTime).join(' – ') }}
+            </v-btn>
+            <v-btn
+              v-if="alternativeVehicles.length > 0"
+              class="calendar-link"
+              color="primary"
+              variant="text"
+              @click="nextVehicles = alternativeVehicles"
+            >
+              {{ t('availability.otherPeriods') }}
+            </v-btn>
+          </div>
+          <v-progress-linear v-if="periodBusy" color="primary" indeterminate />
+          <v-alert v-else-if="periodFailed" type="error" variant="tonal">
+            {{ t('availability.error') }} <v-btn variant="text" @click="refreshPeriod()">{{ t('map.retry') }}</v-btn>
+          </v-alert>
+          <v-alert v-else-if="vehicles.length === 0" type="info" variant="tonal">{{ copy.noVehicles }}</v-alert>
           <v-alert v-else-if="filteredSortedVehicles.length === 0" type="info" variant="tonal">{{ copy.noVehiclesByFilter }}</v-alert>
           <div v-if="filteredSortedVehicles.length > 0" class="vehicles-grid">
             <v-card
@@ -189,7 +208,7 @@
             >
               <div class="vehicle-card__visual">
                 <VehicleListingPhoto :vehicle="vehicle" />
-                <v-chip class="vehicle-card__status" :color="isVehicleAvailable(vehicle) ? 'primary' : undefined" size="small" variant="flat">{{ isVehicleAvailable(vehicle) ? copy.available : copy.notAvailable }}</v-chip>
+                <v-chip class="vehicle-card__status" :color="isVehicleAvailable(vehicle) ? 'primary' : undefined" size="small" variant="flat">{{ availabilityLabel(vehicle) }}</v-chip>
               </div>
               <v-card-text>
                 <div class="vehicle-card__name">
@@ -237,22 +256,22 @@
                     prepend-icon="mdi-calendar-month-outline"
                     size="small"
                     variant="tonal"
-                    @click="bookingFlow.openCalendar(vehicle, isOwnVehicle(vehicle) ? vehicles : [])"
+                    @click="bookingFlow.openCalendar(vehicle, isOwnVehicle(vehicle) ? vehicles : [], isOwnVehicle(vehicle) ? null : searchFields())"
                   >{{ t(isOwnVehicle(vehicle) ? 'calendar.owner' : 'calendar.public') }}</v-btn>
-                  <v-chip
-                    :color="isVehicleAvailable(vehicle) ? 'success' : 'error'"
+                  <v-btn
+                    v-if="!searchPeriod && !isVehicleAvailable(vehicle) && vehicle.statuss !== 'neaktivs'"
+                    class="calendar-link"
                     size="small"
-                    variant="tonal"
-                  >
-                    {{ isVehicleAvailable(vehicle) ? copy.available : copy.notAvailable }}
-                  </v-chip>
+                    variant="text"
+                    @click="nextVehicles = [vehicle]"
+                  >{{ t('availability.next') }}</v-btn>
                   <v-btn size="small" variant="tonal" @click="openReviews(vehicle)">
                     {{ copy.reviews }}
                   </v-btn>
                   <v-btn
                     v-if="isClient"
                     color="primary"
-                    :disabled="vehicle.statuss !== 'pieejams'"
+                    :disabled="vehicle.statuss === 'neaktivs'"
                     size="small"
                     @click="openReservation(vehicle)"
                   >
@@ -274,7 +293,15 @@
         </section>
       </div>
 
-      <BookingFlow ref="bookingFlow" :guest="!user" @changed="loadTransport({ quiet: true })" @finished="updateAvailability(transportItems, $event)" />
+      <BookingFlow ref="bookingFlow" :guest="!user" @changed="reloadAvailability" @finished="reloadAvailability" />
+      <NextRentalPeriod
+        v-if="nextVehicles.length > 0"
+        :can-select="!user || isClient"
+        :period="searchPeriod"
+        :vehicles="nextVehicles"
+        @close="nextVehicles = []"
+        @select="useNextPeriod"
+      />
 
       <v-dialog v-model="editDialog" max-width="520">
         <v-card class="rental-dialog__card">
@@ -434,6 +461,9 @@ import AddressNavigation from '@/components/AddressNavigation.vue'
 import BookingFlow from '@/components/BookingFlow.vue'
 import DepositSummary from '@/components/DepositSummary.vue'
 import DrivingLicenceFilters from '@/components/DrivingLicenceFilters.vue'
+import NextRentalPeriod from '@/components/NextRentalPeriod.vue'
+import RentalSearchPeriod from '@/components/RentalSearchPeriod.vue'
+import { useAvailabilitySearch } from '@/components/useAvailabilitySearch'
 import VehicleFields from '@/components/VehicleFields.vue'
 import RentalRates from '@/components/RentalRates.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
@@ -445,11 +475,11 @@ import { apiFetch, getStoredUser } from '@/services/auth'
 import { fetchVehicleTypes } from '@/services/vehicleTypes'
 import { useLoadingState } from '@/stores/loading'
 import { useLocale } from '@/stores/locale'
-import { formatDate as formatReviewDate, localFields } from '@/utils/calendar'
+import { formatDate as formatReviewDate, formatDateTime, localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
 import { depositError, depositFields, depositPayload } from '@/utils/deposit'
-import { isVehicleAvailable, pricingError, pricingFields, pricingPayload, updateAvailability } from '@/utils/rentalPricing'
+import { pricingError, pricingFields, pricingPayload } from '@/utils/rentalPricing'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
 
 const route = useRoute()
@@ -526,6 +556,9 @@ watch(
 )
 
 const companyId = computed(() => Number(route.params.id))
+const nextVehicles = ref([])
+const { period: searchPeriod, eligible, busy: periodBusy, failed: periodFailed, refresh: refreshPeriod,
+  contains, isAvailable: isVehicleAvailable, fields: searchFields, reload: reloadAvailability } = useAvailabilitySearch(loadTransport, companyId)
 const isClient = computed(() => user.value?.loma === 'klients')
 const isProvider = computed(() => user.value?.loma === 'pakalpojumu_sniedzejs')
 const clientId = computed(() => user.value?.klients?.klients_id || null)
@@ -597,12 +630,12 @@ const fuelOptions = computed(() => {
   return Array.from(map.values())
 })
 
-const filteredSortedVehicles = computed(() => {
+const filteredVehicles = computed(() => {
   const q = (vehicleFilters.value.q || '').trim().toLowerCase()
   const minPrice = normalizePriceFilter(vehicleFilters.value.minPrice)
   const maxPrice = normalizePriceFilter(vehicleFilters.value.maxPrice)
 
-  const filtered = vehicles.value.filter(vehicle => {
+  return vehicles.value.filter(vehicle => {
     if (!matchesDrivingLicence(vehicle, vehicleFilters.value.licenceCategories)) return false
     if (q) {
       const haystack = `${vehicle.marka || ''} ${vehicle.modelis || ''}`.toLowerCase()
@@ -629,14 +662,17 @@ const filteredSortedVehicles = computed(() => {
       return false
     }
 
-    if (vehicleFilters.value.onlyAvailable && !isVehicleAvailable(vehicle)) {
-      return false
-    }
-
     return true
   })
+})
 
-  const sorted = [...filtered]
+const alternativeVehicles = computed(() => eligible.value && !periodBusy.value
+  ? filteredVehicles.value.filter(vehicle => vehicle.statuss !== 'neaktivs' && !contains(vehicle))
+  : [])
+
+const filteredSortedVehicles = computed(() => {
+  const sorted = filteredVehicles.value.filter(vehicle => contains(vehicle)
+    && (!vehicleFilters.value.onlyAvailable || isVehicleAvailable(vehicle)))
   const sortBy = vehicleSorting.value.sortBy
 
   sorted.sort((a, b) => {
@@ -754,7 +790,18 @@ function openReservation(vehicle) {
     return
   }
 
-  bookingFlow.value.open(vehicle)
+  bookingFlow.value.open(vehicle, searchFields())
+}
+
+function useNextPeriod (vehicle, fields) {
+  nextVehicles.value = []
+  bookingFlow.value.openCalendar(vehicle, [], fields)
+}
+
+function availabilityLabel (vehicle) {
+  if (vehicle.statuss === 'neaktivs') return t('availability.unpublished')
+  if (!isVehicleAvailable(vehicle)) return copy.value.notAvailable
+  return searchPeriod.value ? t('availability.availableForPeriod') : copy.value.available
 }
 
 function openEditVehicle(vehicle) {
@@ -966,6 +1013,7 @@ async function submitReview() {
 
 function resetVehicleFilters() {
   vehicleFilters.value = createRentalFilters()
+  searchPeriod.value = null
 }
 
 function resetVehicleSorting() {
@@ -993,7 +1041,7 @@ async function loadTransport({ quiet = false } = {}) {
   const controller = new AbortController()
   transportRequest = controller
   try {
-    const response = await apiFetch(`/api/transport?sniedzejs_id=${companyId.value}`, {
+    const response = await apiFetch(`/api/transport?sniedzejs_id=${companyId.value}&include_periods=0`, {
       signal: controller.signal,
       cache: 'no-store',
     })
@@ -1083,7 +1131,10 @@ onBeforeUnmount(() => {
 .vehicle-card:hover .vehicle-card__visual :deep(img) { transform: scale(1.05); }
 .vehicle-notice { color: rgb(var(--v-theme-warning)); font-size: .8rem; }
 .company-filter-count { margin-inline-start: 8px; font-weight: 700; }
-.vehicle-card__status { position: absolute; top: 16px; left: 16px; font-weight: 800; border-radius: 999px; }
+.vehicle-card__status { position: absolute; top: 16px; left: 16px; max-width: calc(100% - 32px); height: auto; min-height: 24px; padding-block: 4px; font-weight: 800; border-radius: 999px; }
+.vehicle-card__status :deep(.v-chip__content) { white-space: normal; }
+.calendar-link { min-height: 44px; height: auto; max-width: 100%; padding-block: 8px; }
+.calendar-link :deep(.v-btn__content) { white-space: normal; overflow-wrap: anywhere; }
 .vehicle-card :deep(.v-card-text) { padding: 20px; }
 .vehicle-card__name { font-family: var(--er-display-font); font-size: 1.25rem; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; margin-bottom: 8px; }
 .vehicle-card__type { color: var(--er-primary); text-transform: uppercase; font-size: .7rem; font-weight: 800; letter-spacing: .08em; margin-bottom: 12px; }

@@ -12,6 +12,7 @@
     v-else-if="calendar"
     :fleet="calendar.fleet"
     :guest="guest"
+    :initial="calendar.fields"
     :vehicle="calendar.item"
     @apply="apply"
     @changed="emit('changed')"
@@ -55,8 +56,8 @@
     calendar.value = null
   })
 
-  function openCalendar (item, fleet = []) {
-    calendar.value = { item, fleet }
+  function openCalendar (item, fleet = [], fields = null) {
+    calendar.value = { item, fleet, fields }
   }
 
   function apply (fields) {
@@ -69,7 +70,7 @@
   }
 
   function open (item, fields = null) {
-    if (!fields) return openCalendar(item)
+    if (!fields || props.guest) return openCalendar(item, [], fields)
     period.value = fields
     vehicle.value = item
   }
@@ -79,6 +80,7 @@
     cancelFirst.value = cancel
     await router.replace({ query: { ...route.query, payment: id }, hash: route.hash })
     vehicle.value = null
+    emit('changed')
   }
 
   async function close (reservation) {

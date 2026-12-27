@@ -16,7 +16,7 @@ class VehicleCalendarController extends Controller
 {
     public function availability(Request $request, VehicleSchedule $schedule, int $id)
     {
-        return $this->range($request, $schedule, Transportlidzeklis::listed()->findOrFail($id), false);
+        return $this->range($request, $schedule, Transportlidzeklis::listed()->published()->findOrFail($id), false);
     }
 
     public function calendar(Request $request, VehicleSchedule $schedule, int $id)
@@ -38,24 +38,22 @@ class VehicleCalendarController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    private function period(Request $request): array
+    public function nextAvailability(Request $request, VehicleSchedule $schedule, RentalPricing $pricing, int $id)
     {
-        // UTC epoch milliseconds, aligned to the minute precision of the forms.
-        $rules = ['required', 'integer', 'min:0', 'max:253402214400000', 'multiple_of:60000'];
-        $data = $request->validate(['start' => $rules, 'end' => [...$rules, 'gt:start']], [
-            'start.*' => __('rental.time'), 'end.*' => __('app.bookingEndAfterStart'),
-        ]);
+        $vehicle = Transportlidzeklis::listed()->published()->with('discounts')->findOrFail($id);
+        $period = RentalAvailability::period($request, optional: true);
 
-        return [CarbonImmutable::createFromTimestampMsUTC($data['start']), CarbonImmutable::createFromTimestampMsUTC($data['end'])];
+        return response()->json($schedule->next($vehicle, $pricing, $period) + ['lookahead_days' => VehicleSchedule::LOOKAHEAD_DAYS])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     // Guests can preview the public price. Only the authenticated quote can issue a hold token.
     public function preview(Request $request, RentalPricing $pricing, int $id)
     {
-        $vehicle = Transportlidzeklis::listed()->findOrFail($id);
-        [$start, $end] = $this->period($request);
+        $vehicle = Transportlidzeklis::listed()->published()->findOrFail($id);
+        [$start, $end] = RentalAvailability::period($request);
         RentalAvailability::checkStart($start);
-        RentalAvailability::check($vehicle, $start, $end);
+        RentalAvailability::checkPeriod($vehicle, $start, $end, lock: false);
 
         return response()->json($pricing->quote($vehicle, $start, $end))->header('Cache-Control', 'no-store');
     }
@@ -96,7 +94,7 @@ class VehicleCalendarController extends Controller
                 return response()->noContent();
             }
 
-            [$start, $end] = $this->period($request);
+            [$start, $end] = RentalAvailability::period($request);
             $data = $request->validate(['reason' => ['nullable', 'string', 'max:255']]);
             RentalAvailability::checkPeriod($vehicle, $start, $end, blockId: $record?->id);
             $record ??= $vehicle->blocks()->make();

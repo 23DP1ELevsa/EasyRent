@@ -10,11 +10,12 @@ use Illuminate\Support\Arr;
 
 final class VehicleSchedule
 {
-    // All intervals are half-open. Only calendar boundaries use local wall time.
-    public function read(Transportlidzeklis $vehicle, CarbonImmutable $from, CarbonImmutable $until, bool $owner, bool $timeline = false): array
+    public const LOOKAHEAD_DAYS = 90;
+
+    private function events(Transportlidzeklis $vehicle, CarbonImmutable $from, CarbonImmutable $until, bool $owner, bool $timeline = false): array
     {
-        $bookings = RentalAvailability::overlapping($vehicle->rezervacijas(), $from, $until);
         if ($owner) {
+            $bookings = RentalAvailability::overlapping($vehicle->rezervacijas(), $from, $until);
             $bookings->select(['rezervacija_id', 'klients_id', 'sakuma_laiks', 'beigu_laiks', 'apmaksas_statuss',
                 'expires_at', 'expired_at', 'cancelled_at', 'return_required', 'return_signed_at', 'pricing_snapshot', 'kopa_summa'])->with([
                 'klients:klients_id,persona_id',
@@ -22,7 +23,8 @@ final class VehicleSchedule
                 'maksajumi:rezervacija_id,statuss,stripe_status,is_test,rekins',
             ]);
         } else {
-            $bookings->blocking()->select(['sakuma_laiks', 'beigu_laiks']);
+            $bookings = RentalAvailability::conflicts($vehicle->rezervacijas(), $from, $until)
+                ->select(['sakuma_laiks', 'beigu_laiks']);
             if ($timeline) {
                 $bookings->addSelect(['apmaksas_statuss', 'expires_at']);
             }
@@ -45,44 +47,36 @@ final class VehicleSchedule
             $events[] = $interval + ($owner ? $this->details($booking) : []);
         }
         $columns = $owner ? ['id', 'sakuma_laiks', 'beigu_laiks', 'reason'] : ['sakuma_laiks', 'beigu_laiks'];
-        foreach (RentalAvailability::overlapping($vehicle->blocks(), $from, $until)->get($columns) as $block) {
+        foreach (RentalAvailability::conflicts($vehicle->blocks(), $from, $until)->get($columns) as $block) {
             $events[] = $this->interval($block->sakuma_laiks, $block->beigu_laiks)
                 + ($owner ? ['status' => 'blocked', 'id' => $block->id, 'reason' => $block->reason] : []);
         }
-        foreach ($vehicle->blocked_dates ?? [] as $date) {
-            if ($date >= $from->toDateString() && $date < $until->toDateString()) {
-                $day = CarbonImmutable::parse($date, RentalPricing::ZONE);
-                $events[] = $this->interval($day, $day->addDay())
-                    + ($owner ? ['status' => 'blocked', 'id' => $date] : []);
-            }
+        foreach (RentalAvailability::blockedDays($vehicle, $from, $until) as $date => [$start, $end]) {
+            $events[] = $this->interval($start, $end)
+                + ($owner ? ['status' => 'blocked', 'id' => $date] : []);
         }
         usort($events, fn ($a, $b) => $a['start'] <=> $b['start']);
+
+        return $events;
+    }
+
+    // All intervals are half-open. Calendar boundaries use Riga wall time.
+    public function read(Transportlidzeklis $vehicle, CarbonImmutable $from, CarbonImmutable $until, bool $owner, bool $timeline = false): array
+    {
+        $events = $this->events($vehicle, $from, $until, $owner, $timeline);
         if ($owner) {
             return ['events' => $events];
         }
 
         $now = CarbonImmutable::now(RentalPricing::ZONE);
         $lead = config('rental.hold_minutes');
-        $earliest = $now->utc()->startOfSecond()->addMinutes($lead)->ceilMinute()->getTimestampMs();
+        $earliest = RentalAvailability::earliestPickup($now)->ceilMinute()->getTimestampMs();
         $days = [];
         for ($day = $from; $day < $until; $day = $day->addDay()) {
             $bounds = $this->interval($day, $day->addDay());
-            $cursor = max($earliest, $bounds['start']);
-            $free = [];
-            if ($vehicle->statuss === 'pieejams') {
-                foreach ($events as $event) {
-                    if ($event['start'] >= $bounds['end'] || $cursor >= $bounds['end']) {
-                        break;
-                    }
-                    if ($event['start'] > $cursor) {
-                        $free[] = [$cursor, $event['start']];
-                    }
-                    $cursor = max($cursor, $event['end']);
-                }
-                if ($cursor < $bounds['end']) {
-                    $free[] = [$cursor, $bounds['end']];
-                }
-            }
+            $free = $vehicle->isPublished()
+                ? iterator_to_array(RentalAvailability::freeIntervals($events, max($earliest, $bounds['start']), $bounds['end']))
+                : [];
             $status = match (true) {
                 $day->addDay() <= $now => 'past',
                 ! $free => 'busy',
@@ -107,6 +101,35 @@ final class VehicleSchedule
         }
 
         return ['days' => $days, 'lead_minutes' => $lead] + ($timeline ? ['server_time' => $now->getTimestampMs()] : []);
+    }
+
+    public function next(Transportlidzeklis $vehicle, RentalPricing $pricing, ?array $period): array
+    {
+        $earliest = RentalAvailability::earliestPickup()->ceilMinute();
+        $from = $period ? $earliest->max($period[0]) : $earliest;
+        $duration = $period ? $period[1]->timestamp - $period[0]->timestamp : null;
+        $lastPickup = $from->addDays(self::LOOKAHEAD_DAYS);
+        $limit = CarbonImmutable::createFromTimestampMsUTC(RentalAvailability::LAST_MINUTE);
+        $until = $lastPickup->addSeconds($duration ?? 172800)->min($limit);
+        if ($until <= $from) {
+            return ['period' => null];
+        }
+        $events = $this->events($vehicle, $from, $until, false);
+
+        foreach (RentalAvailability::freeIntervals($events, $from->getTimestampMs(), $until->getTimestampMs()) as [$a, $b]) {
+            $start = CarbonImmutable::createFromTimestampMsUTC($a)->ceilMinute();
+            if ($start >= $lastPickup) {
+                break;
+            }
+            $end = $duration === null ? $pricing->suggestedReturn($vehicle, $start) : $start->addSeconds($duration);
+            if ($end->getTimestampMs() <= $b) {
+                $quote = $pricing->quote($vehicle, $start, $end);
+
+                return ['period' => $this->interval($start, $end) + ['unit' => $quote['unit'], 'paid_until' => $quote['paid_until']]];
+            }
+        }
+
+        return ['period' => null];
     }
 
     private function interval(CarbonInterface $start, CarbonInterface $end): array

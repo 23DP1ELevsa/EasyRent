@@ -555,7 +555,8 @@ class RentalBookingTest extends TestCase
         $block = $this->span('2026-12-01 00:00', '2026-12-01 03:00') + ['reason' => 'Private'];
         $id = $this->postJson($url, $block)->assertCreated()->json('id');
         $this->getJson('/api/transport')->assertOk()->assertDontSee('Private')
-            ->assertJsonPath('0.blocked_until', now()->addHour()->toISOString());
+            ->assertJsonPath('0.blocked_until', now()->addHour()->toISOString())
+            ->assertJsonPath('0.available_now', false);
         $this->putJson($this->path, ['blocked_dates' => ['2026-12-01']])->assertConflict();
         $this->putJson($this->path, ['blocked_dates' => ['2026-12-02']])->assertOk();
         $this->putJson("$url/2026-12-02", $block)->assertConflict();
@@ -564,7 +565,46 @@ class RentalBookingTest extends TestCase
         $this->assertDatabaseCount('perioda_blokejums', 1);
         $this->deleteJson("$url/2026-12-02")->assertNoContent();
         $this->deleteJson("$url/$id")->assertNoContent();
-        $this->getJson($this->path)->assertJsonPath('blocked_until', null);
+        $this->getJson($this->path)->assertJsonPath('blocked_until', null)->assertJsonPath('available_now', true);
+    }
+
+    public function test_catalog_period_search_and_next_slot_share_calendar_conflicts(): void
+    {
+        $vehicleId = $this->vehicle->getKey();
+        $this->vehicle->update($this->hourly() + ['blocked_dates' => ['2026-12-17']]);
+        $hold = $this->hold();
+        $this->vehicle->blocks()->create([
+            'sakuma_laiks' => now()->setDate(2026, 12, 16)->setTime(10, 0),
+            'beigu_laiks' => now()->setDate(2026, 12, 16)->setTime(11, 0),
+        ]);
+        $period = http_build_query($this->span('2026-12-16 10:00', '2026-12-16 12:00'));
+        $this->getJson('/api/transport?view=map&'.$period)->assertOk()->assertJsonCount(0, 'vehicles');
+        $this->getJson($this->path.'/next-availability?'.$period)->assertOk()
+            ->assertJsonPath('period.start', $this->ms('2026-12-16 13:00'))
+            ->assertJsonPath('period.end', $this->ms('2026-12-16 15:00'))
+            ->assertJsonPath('period.unit', 'hour');
+        $this->deleteJson($hold)->assertOk();
+        $this->getJson('/api/transport?view=availability&'.$period)->assertOk()->assertExactJson([$vehicleId]);
+
+        $hold = $this->hold();
+        $this->travel(15)->minutes();
+        $this->getJson('/api/transport?view=availability&'.$period)->assertOk()->assertExactJson([$vehicleId]);
+        $this->assertNull(Rezervacija::findOrFail(basename($hold))->expired_at);
+
+        $overnight = http_build_query($this->span('2026-12-16 23:00', '2026-12-17 01:00'));
+        $this->getJson('/api/transport?'.$overnight)->assertOk()->assertExactJson([]);
+        $this->getJson($this->path.'/next-availability?'.$overnight)->assertOk()
+            ->assertJsonPath('period.start', $this->ms('2026-12-18 00:00'));
+        $this->getJson('/api/transport?view=availability&start='.$this->ms('2026-12-16 10:00'))->assertUnprocessable();
+    }
+
+    public function test_next_daily_period_uses_the_configured_return_time(): void
+    {
+        $this->vehicle->update(['daily_pricing_type' => 'fixed', 'daily_return_time' => '11:00']);
+        $this->getJson($this->path.'/next-availability')->assertOk()
+            ->assertJsonPath('period.start', $this->ms('2026-12-01 02:15'))
+            ->assertJsonPath('period.end', $this->ms('2026-12-02 11:00'))
+            ->assertJsonPath('period.unit', 'day');
     }
 
     private function hourly(): array
@@ -708,7 +748,7 @@ class RentalBookingTest extends TestCase
         $this->assertDatabaseEmpty('rezervacija');
         $id = $this->postJson('/api/rezervacijas', $this->quoted($this->period()))->assertCreated()->json('rezervacija_id');
         $this->stripe();
-        $this->vehicle->update(['statuss' => 'aiznemts']);
+        $this->vehicle->forceFill(['moderation_hidden_at' => now()])->save();
         $this->postJson("/api/rezervacijas/$id/payment-intent")->assertConflict();
         $this->assertDatabaseEmpty('maksajums');
         $this->getJson("/api/rezervacijas/$id")->assertJsonPath('reservation_status', 'pending_payment');

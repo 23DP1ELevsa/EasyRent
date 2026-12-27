@@ -8,7 +8,7 @@ export const reportStates = ['jauns', 'izskatisana', 'atrisinats', 'noraidits']
 export const restrictionTypes = ['bridinajums', 'rezervaciju_aizliegums', 'publikaciju_aizliegums', 'atsauksmju_aizliegums', 'konta_blokesana']
 export const durations = ['24h', '3d', '7d', '14d', '30d', '90d', 'custom', 'indefinite']
 
-const availability = ['pieejams', 'aiznemts', 'neaktivs']
+const publication = ['pieejams', 'neaktivs']
 const accountStates = ['current', 'active', 'blocked', 'deleted', 'restricted']
 const visibleStates = ['visible', 'hidden', 'archived', 'listed']
 const identities = ['unverified', 'pending', 'verified', 'failed'].map(value => ({ value, key: 'identity.' + value }))
@@ -62,7 +62,7 @@ export const sections = {
   },
   vehicles: {
     icon: 'mdi-car-outline', id: 'transportlidzeklis_id',
-    filters: [select('status', 'availability', availability), select('visibility', 'visibility', visibleStates), number('category', 'categoryId'), number('persona_id', 'userId'),
+    filters: [select('status', 'availability', publication), select('visibility', 'visibility', visibleStates), number('category', 'categoryId'), number('persona_id', 'userId'),
       select('missing_photos', 'vehiclePhotos.missing', [{ value: '1', key: 'yes' }]),
       select('missing_licence', 'vehicleLicence.missing', [{ value: '1', key: 'yes' }])],
     columns: [

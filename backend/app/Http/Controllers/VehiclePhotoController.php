@@ -154,7 +154,7 @@ class VehiclePhotoController extends Controller
 
     private function publicVehicle(int $id): Builder
     {
-        return Transportlidzeklis::listed()->whereKey($id)->where('statuss', '!=', 'neaktivs');
+        return Transportlidzeklis::listed()->published()->whereKey($id);
     }
 
     private function vehicle(Request $request, int $id, bool $ownerWrite = false): Transportlidzeklis

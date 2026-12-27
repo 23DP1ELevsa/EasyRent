@@ -31,7 +31,7 @@
     v-model="vehicle.statuss"
     density="compact"
     :items="statusOptions"
-    :label="copy.vehicleFields.status"
+    :label="t('availability.publication')"
     variant="outlined"
   />
   <v-text-field
@@ -73,7 +73,10 @@
   const { t } = useLocale()
   const { attributeOptions } = useVehicleLabels()
   const copy = computed(() => t('map'))
-  const statusOptions = computed(() => attributeOptions(['pieejams', 'aiznemts', 'neaktivs']))
+  const statusOptions = computed(() => [
+    { title: t('availability.published'), value: 'pieejams' },
+    { title: t('availability.unpublished'), value: 'neaktivs' },
+  ])
   const gearboxOptions = computed(() => attributeOptions(['Automāts', 'Mehānika', '-']))
   const fuelOptions = computed(() => attributeOptions(['Benzīns', 'Dīzelis', 'Elektro', '-']))
 </script>

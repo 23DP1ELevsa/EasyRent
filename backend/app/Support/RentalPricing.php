@@ -33,6 +33,20 @@ final class RentalPricing
         abort_if($cents < 50 || $cents > 99999999, 422, __('payment.amount'));
     }
 
+    public function suggestedReturn(Transportlidzeklis $vehicle, CarbonImmutable $start): CarbonImmutable
+    {
+        if ($vehicle->hourly_rental_enabled) {
+            return $start->addHour();
+        }
+        if ($vehicle->daily_pricing_type === 'fixed') {
+            $tomorrow = $start->setTimezone(self::ZONE)->startOfDay()->addDay();
+
+            return $this->cutoff($tomorrow, $vehicle->daily_return_time)->utc();
+        }
+
+        return $start->addDay();
+    }
+
     public function quote(Transportlidzeklis $vehicle, CarbonInterface $from, CarbonInterface $to): array
     {
         $start = $from->toImmutable()->utc();

@@ -46,7 +46,7 @@ class AdminDataController extends Controller
             'users' => $roles->sum(),
             'roles' => $roles,
             'vehicles' => Transportlidzeklis::count(),
-            'active_vehicles' => Transportlidzeklis::listed()->where('statuss', '!=', 'neaktivs')->count(),
+            'active_vehicles' => Transportlidzeklis::listed()->published()->count(),
             'hidden_vehicles' => Transportlidzeklis::whereNotNull('moderation_hidden_at')->count(),
             'bookings' => Rezervacija::selectRaw('apmaksas_statuss, COUNT(*) as total')->groupBy('apmaksas_statuss')->pluck('total', 'apmaksas_statuss'),
             'test_payment_volume' => (clone $paid)->where('is_test', true)->whereNotNull('rekins')->sum('summa'),
@@ -123,7 +123,7 @@ class AdminDataController extends Controller
     public function vehicles(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'status' => [Rule::in(['pieejams', 'aiznemts', 'neaktivs'])],
+            'status' => [Rule::in([Transportlidzeklis::PUBLISHED, Transportlidzeklis::UNPUBLISHED])],
             'visibility' => [Rule::in(['visible', 'hidden', 'archived', 'listed'])],
             'category' => ['integer', 'min:1'],
             'persona_id' => ['integer', 'min:1'],
@@ -132,7 +132,11 @@ class AdminDataController extends Controller
         ]);
         $query = $this->vehiclesQuery()->without('discounts');
         if (isset($data['status'])) {
-            $query->where('statuss', $data['status']);
+            if ($data['status'] === Transportlidzeklis::PUBLISHED) {
+                $query->published();
+            } else {
+                $query->where('statuss', Transportlidzeklis::UNPUBLISHED);
+            }
         }
         if (isset($data['persona_id'])) {
             $query->whereHas('sniedzejs', fn ($query) => $query->where('persona_id', $data['persona_id']));
@@ -148,7 +152,7 @@ class AdminDataController extends Controller
         }
         match ($data['visibility'] ?? null) {
             'visible' => $query->listed(),
-            'listed' => $query->listed()->where('statuss', '!=', 'neaktivs'),
+            'listed' => $query->listed()->published(),
             'hidden' => $query->whereNotNull('moderation_hidden_at'),
             'archived' => $query->whereNotNull('archived_at'),
             default => null,

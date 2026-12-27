@@ -11,6 +11,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Transportlidzeklis extends Model
 {
+    public const PUBLISHED = 'pieejams';
+    public const UNPUBLISHED = 'neaktivs';
+
     protected $table = 'transportlidzeklis';
     protected $primaryKey = 'transportlidzeklis_id';
 
@@ -61,11 +64,14 @@ class Transportlidzeklis extends Model
             ->whereHas('sniedzejs.persona', fn ($persona) => $persona->whereDoesntHave('restrictions', fn ($restrictions) => $restrictions->blocking()));
     }
 
-    public function scopeWithCurrentBlock(Builder $query): void
+    public function scopePublished(Builder $query): void
     {
-        $query->withMax(['blocks as blocked_until' => fn ($q) => $q
-            ->where('sakuma_laiks', '<=', now())->where('beigu_laiks', '>', now())], 'beigu_laiks')
-            ->withCasts(['blocked_until' => 'datetime']);
+        $query->where('statuss', '!=', self::UNPUBLISHED);
+    }
+
+    public function isPublished(): bool
+    {
+        return $this->statuss !== self::UNPUBLISHED;
     }
 
     public function scopeWithPhotoSummary(Builder $query): void
