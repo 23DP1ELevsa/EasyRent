@@ -74,16 +74,12 @@
 
 <script setup>
   import { computed, ref, watch } from 'vue'
-  import { AUTH_ROUTE, INVOICE_RECOVERY_ROUTE, MAP_ROUTE, MESSAGES_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
+  import { contentDestinations as destinations } from '@/router/content'
+  import { SUPPORT_ROUTE } from '@/router/paths'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
 
   const { t, locale } = useLocale()
-  const profile = section => ({ path: PROFILE_ROUTE, query: { section } })
-  const destinations = {
-    catalog: MAP_ROUTE, auth: AUTH_ROUTE, identity: profile('identity'), bookings: profile('reservations'),
-    fleet: profile('vehicles'), messages: MESSAGES_ROUTE, support: SUPPORT_ROUTE, invoice: INVOICE_RECOVERY_ROUTE,
-  }
   const categories = ref([])
   const selected = ref(0)
   const search = ref('')

@@ -446,7 +446,7 @@ class AdminDataController extends Controller
     public function audit(Request $request): JsonResponse
     {
         $filters = $request->validate([
-            'target' => [Rule::in(['user', 'vehicle', 'review', 'category', 'report', 'deposit', 'claim', 'faq_category', 'faq_entry'])],
+            'target' => [Rule::in(['user', 'vehicle', 'review', 'category', 'report', 'deposit', 'claim', 'faq_category', 'faq_entry', 'content_page'])],
             'administrator_id' => ['integer', 'min:1'],
             'persona_id' => ['integer', 'min:1'],
             ...$this->dateRules(),

@@ -5,6 +5,8 @@ use App\Http\Controllers\RentalAssistantController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\FaqController;
 use App\Http\Controllers\AdminFaqController;
+use App\Http\Controllers\AdminContentPageController;
+use App\Http\Controllers\ContentPageController;
 use App\Http\Controllers\IdentityController;
 use App\Http\Middleware\RequireIdentity;
 use App\Http\Controllers\TransportController;
@@ -48,6 +50,7 @@ Route::get('/health', function () {
 Route::post('/contact', [ContactController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':contact']);
 Route::post('/support/invoice', [InvoiceRecoveryController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':invoice_recovery']);
 Route::get('/faq', FaqController::class)->name('faq.index');
+Route::get('/content/{slug}', ContentPageController::class);
 
 Route::get('/rental-assistant/status', [RentalAssistantController::class, 'status'])
     ->withoutMiddleware(App\Http\Middleware\StatefulFrontendRequests::class);
@@ -201,6 +204,11 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministr
         Route::put('/faq/categories/{id}', [AdminFaqController::class, 'category'])->whereNumber('id');
         Route::post('/faq/entries', [AdminFaqController::class, 'entry']);
         Route::put('/faq/entries/{id}', [AdminFaqController::class, 'entry'])->whereNumber('id');
+        Route::get('/content', [AdminContentPageController::class, 'index']);
+        Route::put('/content/{page:slug}', [AdminContentPageController::class, 'update']);
+        Route::post('/content/{page:slug}/publish', [AdminContentPageController::class, 'publish']);
+        Route::get('/content/{page:slug}/versions', [AdminContentPageController::class, 'versions']);
+        Route::get('/content/{page:slug}/versions/{number}', [AdminContentPageController::class, 'version'])->whereNumber('number');
         Route::get('/claims', [AdminDataController::class, 'claims']);
         Route::post('/claims/{id}/{action}', [ClaimController::class, 'change'])
             ->whereNumber('id')->whereIn('action', ['review', 'resolve', 'retry', 'grant_cancel', 'deny_cancel'])->middleware('throttle:30,1,claim');

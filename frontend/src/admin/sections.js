@@ -177,10 +177,11 @@ export const sections = {
     ],
     details: [column('apraksts', 'description'), column('lemuma_komentars', 'decision'), column('izskatits_at', 'created', 'date')],
   },
-  faq: { icon: 'mdi-help-circle-outline' },
+  faq: { icon: 'mdi-help-circle-outline', editor: true },
+  content: { icon: 'mdi-file-document-edit-outline', editor: true },
   audit: {
     icon: 'mdi-history', id: 'darbiba_id',
-    filters: [select('target', 'target', ['user', 'vehicle', 'review', 'category', 'report', 'deposit', 'claim', 'faq_category', 'faq_entry']), number('administrator_id', 'administratorId'), number('persona_id', 'userId'), ...dates],
+    filters: [select('target', 'target', ['user', 'vehicle', 'review', 'category', 'report', 'deposit', 'claim', 'faq_category', 'faq_entry', 'content_page']), number('administrator_id', 'administratorId'), number('persona_id', 'userId'), ...dates],
     columns: [
       id('darbiba_id'), party('administrator', 'administrator', row => row.administrator), state('darbiba', 'action', 'darbiba'),
       column('target', 'target', 'target', null, row => row), column('iemesls', 'reason'), date('created_at', 'created'),

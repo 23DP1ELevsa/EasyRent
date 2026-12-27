@@ -187,6 +187,7 @@
   import { confirmUnsavedChanges, finishLogoutNavigation, setDiscardPrompt } from '@/components/useUnsavedChanges'
   import VehicleSelectionMenu from '@/components/VehicleSelectionMenu.vue'
   import { loadComponent } from '@/pwa/state'
+  import { isContentPath } from '@/router/content'
   import { ADMIN_ROUTE, AUTH_ROUTE, FAQ_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, MESSAGES_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
   import { clearAuthSession, getStoredUser, googlePending, logoutRequest, syncCurrentUser } from '@/services/auth'
   import { chatUnread, chatUpdates, resetChatActivity, useChatPolling } from '@/stores/chat'
@@ -225,6 +226,7 @@
     if (route.path === MAP_ROUTE && !event.defaultPrevented) drawer.value = false
   }
   const user = ref(null)
+  provide('easyRentUser', user)
   watch(user, syncFavorites, { immediate: true, flush: 'sync' })
   const favoritesRoute = { path: PROFILE_ROUTE, query: { section: 'favorites' } }
   const profileLocked = computed(() => user.value?.profile_completed === false || googlePending.value?.purpose === 'role')
@@ -273,7 +275,7 @@
   }
 
   function redirectLockedProfile () {
-    if (profileLocked.value && ![PROFILE_ROUTE, SUPPORT_ROUTE, FAQ_ROUTE].includes(route.path)) {
+    if (profileLocked.value && !isContentPath(route.path) && ![PROFILE_ROUTE, SUPPORT_ROUTE, FAQ_ROUTE].includes(route.path)) {
       router.replace(PROFILE_ROUTE)
     }
   }

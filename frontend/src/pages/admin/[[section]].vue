@@ -52,7 +52,7 @@
           <div class="d-flex align-center ga-2">
             <h1>{{ label(section) }}</h1>
             <v-btn
-              v-if="section !== 'faq'"
+              v-if="!definition.editor"
               :aria-label="t('claims.refresh')"
               icon="mdi-refresh"
               :loading="loading"
@@ -96,6 +96,7 @@
         </template>
 
         <AdminFaq v-else-if="section === 'faq'" />
+        <AdminContentPages v-else-if="section === 'content'" />
 
         <section v-else :aria-label="label(section)" class="admin-table-panel">
           <div class="admin-filters">
@@ -345,6 +346,7 @@
   import { useRoute, useRouter } from 'vue-router'
   import { useDisplay } from 'vuetify'
   import AdminDashboard from '@/admin/AdminDashboard.vue'
+  import AdminContentPages from '@/admin/AdminContentPages.vue'
   import AdminFaq from '@/admin/AdminFaq.vue'
   import AdminRecordDetails from '@/admin/AdminRecordDetails.vue'
   import { stateColor, useAdminFormat } from '@/admin/format'
@@ -459,7 +461,7 @@
   function queueRefresh (wait = 160) {
     clearTimeout(timer)
     listRequest?.abort()
-    if (section.value === 'faq') {
+    if (definition.value.editor) {
       error.value = ''
       loading.value = false
       return

@@ -12,6 +12,7 @@ import { loadFailure, reportLoadFailure } from '@/pwa/state'
 import { googlePending, syncCurrentUser } from '@/services/auth'
 import { isRentalAssistantEnabled } from '@/services/rentalAssistant'
 import { startLoading } from '@/stores/loading'
+import { isContentPath } from './content'
 import { accountHome, AUTH_ROUTE, FAQ_ROUTE, FORGOT_PASSWORD_ROUTE, INVOICE_RECOVERY_ROUTE, isAdminPath, MAP_ROUTE, MESSAGES_ROUTE, PROFILE_ROUTE, RENTAL_ASSISTANT_ROUTE, RESET_PASSWORD_ROUTE, SUPPORT_ROUTE, VERIFY_EMAIL_ROUTE } from './paths'
 
 // The return URL is navigation only. Drop Stripe redirect parameters before any API call.
@@ -43,7 +44,7 @@ router.beforeEach(async to => {
   }
 })
 router.beforeEach(async to => {
-  if ([FORGOT_PASSWORD_ROUTE, RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE, SUPPORT_ROUTE, FAQ_ROUTE].includes(to.path)) {
+  if (isContentPath(to.path) || [FORGOT_PASSWORD_ROUTE, RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE, SUPPORT_ROUTE, FAQ_ROUTE].includes(to.path)) {
     return
   }
 

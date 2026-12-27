@@ -81,6 +81,8 @@ declare module 'vue' {
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SigningDialog: typeof import('./src/components/SigningDialog.vue')['default']
+    SiteContentBody: typeof import('./src/components/SiteContentBody.vue')['default']
+    SiteInformationLinks: typeof import('./src/components/SiteInformationLinks.vue')['default']
     StripePaymentForm: typeof import('./src/components/StripePaymentForm.vue')['default']
     TimeField: typeof import('./src/components/TimeField.vue')['default']
     TurnstileCaptcha: typeof import('./src/components/TurnstileCaptcha.vue')['default']

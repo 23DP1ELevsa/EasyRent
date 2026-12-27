@@ -14,6 +14,6 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call([TransportVeidsSeeder::class, FaqSeeder::class]);
+        $this->call([TransportVeidsSeeder::class, FaqSeeder::class, ContentPageSeeder::class]);
     }
 }

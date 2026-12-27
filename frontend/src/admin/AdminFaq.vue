@@ -166,7 +166,8 @@
 </template>
 
 <script setup>
-  import { computed, onMounted, onUnmounted, ref, toRaw } from 'vue'
+  import { computed, ref, toRaw } from 'vue'
+  import { useAdminContentList } from '@/admin/useAdminContentList'
   import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
@@ -175,8 +176,10 @@
   const label = key => t(`faq.admin.${key}`)
   const categories = ref([])
   const links = ref([])
-  const loading = ref(true)
-  const loadError = ref(false)
+  const { loading, loadError, load } = useAdminContentList('faq', data => {
+    categories.value = data.categories
+    links.value = data.links
+  })
   const saved = ref(false)
   const saving = ref(false)
   const saveError = ref('')
@@ -184,7 +187,6 @@
   const resource = ref('')
   const form = ref(null)
   const initial = ref('')
-  let request
 
   const categoryChoices = computed(() => categories.value.map(category => ({ title: category.titles[locale.value], value: category.id })))
   const linkChoices = computed(() => links.value.map(link => ({ title: t(`faq.links.${link}`), value: link })))
@@ -193,29 +195,6 @@
     : (form.value?.id ? 'editEntry' : 'newEntry'))
   const confirmDiscard = useUnsavedChanges(() => Boolean(form.value) && JSON.stringify(form.value) !== initial.value)
   const translations = fields => Object.fromEntries(supportedLanguages.map(({ code }) => [code, fields()]))
-
-  onMounted(load)
-  onUnmounted(() => request?.abort())
-
-  async function load () {
-    request?.abort()
-    const controller = new AbortController()
-    request = controller
-    loading.value = true
-    loadError.value = false
-    try {
-      const response = await apiFetch('/api/admin/faq', { cache: 'no-store', signal: controller.signal })
-      if (!response.ok) throw new Error('FAQ request failed')
-      const data = await response.json()
-      if (controller.signal.aborted) return
-      categories.value = data.categories
-      links.value = data.links
-    } catch {
-      if (!controller.signal.aborted) loadError.value = true
-    } finally {
-      if (!controller.signal.aborted) loading.value = false
-    }
-  }
 
   function open (type, data) {
     resource.value = type
