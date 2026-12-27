@@ -10,13 +10,15 @@ use App\Models\Transportlidzeklis;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class AtsauksmeController extends Controller
 {
     public function index(Request $request)
     {
         $data = $request->validate([
-            'transportlidzeklis_id' => ['nullable', 'integer', 'exists:transportlidzeklis,transportlidzeklis_id'],
+            'transportlidzeklis_id' => ['nullable', 'integer',
+                Rule::exists('transportlidzeklis', 'transportlidzeklis_id')->whereNot('statuss', Transportlidzeklis::DRAFT)],
         ]);
 
         $baseStatsQuery = Atsauksme::visible()->whereHas('transportlidzeklis', fn ($query) => $query->listed());
@@ -60,7 +62,8 @@ class AtsauksmeController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'transportlidzeklis_id' => ['required', 'integer', 'exists:transportlidzeklis,transportlidzeklis_id'],
+            'transportlidzeklis_id' => ['required', 'integer',
+                Rule::exists('transportlidzeklis', 'transportlidzeklis_id')->whereNot('statuss', Transportlidzeklis::DRAFT)],
             'vertejums' => ['required', 'integer', 'between:1,5'],
             'komentars' => ['nullable', 'string', 'max:2000'],
         ]);

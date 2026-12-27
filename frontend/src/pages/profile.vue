@@ -70,7 +70,7 @@
           :provider-id="providerId"
           :section="section"
           :vehicles="vehicles"
-          @calendar="flow.openCalendar($event, vehicles)"
+          @calendar="flow.openCalendar($event, vehicles.filter(vehicle => vehicle.statuss !== 'draft'))"
           @changed="fleet.reload"
         />
       </template>

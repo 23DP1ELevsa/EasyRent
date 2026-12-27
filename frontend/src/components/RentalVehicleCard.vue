@@ -1,9 +1,11 @@
 <template>
-  <article class="rental-vehicle" :class="{ 'rental-vehicle--compact': compact, 'is-inactive': vehicle.statuss === 'neaktivs' }">
+  <article class="rental-vehicle" :class="{ 'rental-vehicle--compact': compact, 'is-inactive': !published }">
     <div class="rental-vehicle__visual">
-      <VehicleListingPhoto :vehicle="vehicle" />
-      <FavoriteButton class="rental-vehicle__favorite" :id="vehicle.transportlidzeklis_id" />
-      <span class="rental-vehicle__status" :class="{ 'is-available': available }"><span aria-hidden="true" />{{ available ? t(dated ? 'availability.availableForPeriod' : 'map.available') : vehicle.statuss === 'neaktivs' ? t('availability.unpublished') : t('map.busy') }}</span>
+      <VehicleListingPhoto :preview-photos="previewPhotos" :vehicle="vehicle" />
+      <FavoriteButton v-if="!preview && !ownerListing" :id="vehicle.transportlidzeklis_id" class="rental-vehicle__favorite" />
+      <span v-if="!ownerListing || (published && !vehicle.moderation_hidden_at)" class="rental-vehicle__status" :class="{ 'is-available': available }">
+        <span aria-hidden="true" />{{ !published ? t('availability.unpublished') : available ? t(dated ? 'availability.availableForPeriod' : 'map.available') : t('map.busy') }}
+      </span>
       <button
         v-if="showReviews && Number(vehicle.atsauksmju_skaits) > 0"
         :aria-label="t('map.reviews')"
@@ -18,26 +20,37 @@
       <div class="rental-vehicle__headline">
         <div>
           <div v-if="vehicle.veids?.nosaukums" class="rental-vehicle__type">{{ typeLabel(vehicle.veids.nosaukums) }}</div>
-          <h3>{{ vehicle.marka }} {{ vehicle.modelis }}</h3>
+          <h3>{{ [vehicle.marka, vehicle.modelis].filter(Boolean).join(' ') || t('listing.untitled') }}</h3>
         </div>
-        <RentalRates v-if="showDetails" class="rental-vehicle__price" :vehicle="vehicle" />
+        <RentalRates v-if="showDetails && vehicle.dienas_nomas_cena" class="rental-vehicle__price" :vehicle="vehicle" />
       </div>
+      <div v-if="ownerListing" class="listing-metadata">
+        <v-chip :color="publicationStatus(vehicle) === 'pieejams' ? 'primary' : undefined" size="small" variant="tonal">{{ t('listing.states.' + publicationStatus(vehicle)) }}</v-chip>
+        <v-chip v-if="vehicle.moderation_hidden_at" color="warning" size="small" variant="tonal">{{ t('listing.moderated') }}</v-chip>
+        <span><v-icon icon="mdi-eye-outline" size="16" /> {{ t('listing.viewCount', { count: number(vehicle.views_count) }) }}</span>
+        <span v-if="vehicle.updated_at">{{ t('listing.updatedOn', { date: date(vehicle.updated_at) }) }}</span>
+      </div>
+      <p v-if="(ownerListing || !showDetails) && vehicle.published_at" class="listing-metadata">
+        {{ t('listing.publishedOn', { date: date(vehicle.published_at) }) }}
+      </p>
       <div v-if="showLocation && provider" class="rental-vehicle__location">
-        <button class="rental-vehicle__provider" type="button" @click="$emit('select-provider')">
+        <button class="rental-vehicle__provider" :disabled="preview" type="button" @click="$emit('select-provider')">
           <v-icon icon="mdi-storefront-outline" size="17" />{{ provider.name }}
         </button>
-        <AddressNavigation class="rental-vehicle__address" v-bind="provider.pickupLocation">{{ [provider.address, provider.city].filter(Boolean).join(', ') }}</AddressNavigation>
+        <span v-if="preview" class="rental-vehicle__address">{{ [provider.address, provider.city].filter(Boolean).join(', ') }}</span>
+        <AddressNavigation v-else class="rental-vehicle__address" v-bind="provider.pickupLocation">{{ [provider.address, provider.city].filter(Boolean).join(', ') }}</AddressNavigation>
       </div>
       <div class="rental-vehicle__details">
         <span v-for="detail in visibleDetails" :key="detail.label"><v-icon size="17">{{ detail.isRegistration ? 'mdi-card-text-outline' : detail.label === t('map.vehicleFields.gearbox') ? 'mdi-car-shift-pattern' : 'mdi-gas-station-outline' }}</v-icon><span><small>{{ detail.label }}</small>{{ detail.value }}</span></span>
         <span class="rental-vehicle__licence"><v-icon size="17">mdi-card-account-details-outline</v-icon><span><small>{{ t('vehicleLicence.category') }}</small>{{ licenceLabel(vehicle.vaditaja_apliecibas_kategorija) }}</span></span>
       </div>
-      <RentalRates v-if="!showDetails" details :vehicle="vehicle" />
+      <RentalRates v-if="!showDetails && vehicle.dienas_nomas_cena" details :vehicle="vehicle" />
       <DepositSummary :compact="showDetails" :pricing="vehicle" />
       <v-btn
-        v-if="canEdit || (canReserve && !showDetails)"
+        v-if="(canEdit && vehicle.statuss !== 'draft') || (canReserve && !showDetails)"
         class="calendar-link"
         color="primary"
+        :disabled="preview"
         prepend-icon="mdi-calendar-month-outline"
         rounded="pill"
         variant="tonal"
@@ -58,7 +71,7 @@
         <v-btn
           v-if="canReserve"
           color="primary"
-          :disabled="vehicle.statuss === 'neaktivs'"
+          :disabled="preview || !published"
           rounded="pill"
           @click="$emit('reserve')"
         >{{ t('map.reserve') }}</v-btn>
@@ -75,13 +88,14 @@
 </template>
 
 <script setup>
-  import { computed } from 'vue'
-  import FavoriteButton from './FavoriteButton.vue'
-  import DepositSummary from './DepositSummary.vue'
+  import { computed, watch } from 'vue'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
+  import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
-  import { useVehicleLabels } from '@/utils/vehicleLabels'
+  import { publicationStatus, useVehicleLabels } from '@/utils/vehicleLabels'
+  import DepositSummary from './DepositSummary.vue'
+  import FavoriteButton from './FavoriteButton.vue'
   import RentalRates from './RentalRates.vue'
 
   const props = defineProps({
@@ -93,16 +107,28 @@
     showNext: Boolean,
     canReserve: Boolean,
     canEdit: Boolean,
+    ownerListing: Boolean,
+    preview: Boolean,
+    previewPhotos: { type: Array, default: null },
     compact: Boolean,
     showDetails: { type: Boolean, default: true },
     showReviews: { type: Boolean, default: true },
     showLocation: { type: Boolean, default: true },
   })
   defineEmits(['calendar', 'details', 'reviews', 'reserve', 'edit', 'select-provider', 'next'])
-  const { t, formatRating } = useLocale()
+  const { t, getIntlLocale, formatRating } = useLocale()
   const { typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
-  const notice = computed(() => props.canEdit ? listingNotice(props.vehicle) : '')
+  const published = computed(() => props.vehicle.statuss === 'pieejams')
+  const dateFormatter = computed(() => new Intl.DateTimeFormat(getIntlLocale(), { dateStyle: 'medium', timeZone: 'Europe/Riga' }))
+  const numberFormatter = computed(() => new Intl.NumberFormat(getIntlLocale()))
+  const date = value => dateFormatter.value.format(new Date(value))
+  const number = value => numberFormatter.value.format(value ?? 0)
+  const notice = computed(() => props.canEdit && props.vehicle.statuss !== 'draft' ? listingNotice(props.vehicle) : '')
   const visibleDetails = computed(() => props.showDetails ? props.details.filter(detail => !detail.isRegistration).slice(0, 2) : props.details)
+
+  watch(() => !props.showDetails && !props.preview && !props.ownerListing && published.value && props.vehicle.transportlidzeklis_id, id => {
+    if (id) apiFetch('/api/transport/' + id, { cache: 'no-store' }).catch(() => {})
+  }, { immediate: true })
 </script>
 
 <style scoped>
@@ -113,6 +139,7 @@
 .rental-vehicle__visual { --vehicle-photo-ratio: 16 / 10; position: relative; }
 .rental-vehicle--compact .rental-vehicle__visual { --vehicle-photo-height: clamp(150px, 42vw, 190px); }
 .rental-vehicle__notice { color: rgb(var(--v-theme-warning)); font-size: .75rem; }
+.listing-metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--er-text-muted); font-size: .8rem; }
 .rental-vehicle__favorite { position: absolute; right: 12px; top: 10px; }
 .rental-vehicle__status { position: absolute; display: flex; align-items: center; gap: 6px; top: 14px; left: 14px; max-width: calc(100% - 78px); padding: 7px 10px; border: 1px solid var(--er-stroke); border-radius: 999px; background: var(--er-surface); color: var(--er-text-muted); font-size: .7rem; font-weight: 800; box-shadow: var(--er-shadow-sm); }
 .rental-vehicle__status > span { width: 6px; height: 6px; border-radius: 50%; background: currentcolor; }

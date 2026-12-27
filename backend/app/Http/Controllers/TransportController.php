@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\RequireIdentity;
 use App\Models\Atsauksme;
+use App\Models\NomasAtlaide;
 use App\Models\PakalpojumuSniedzejs;
 use App\Models\ParkapumaZinojums;
 use App\Models\LietotajaIerobezojums as Restriction;
@@ -17,7 +19,9 @@ use App\Support\RentalAvailability;
 use App\Support\RentalSettings;
 use App\Support\Deductible;
 use App\Support\DepositSettings;
+use App\Support\VehicleViews;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -102,15 +106,37 @@ class TransportController extends Controller
         return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
-    private function catalog(bool $map, CarbonImmutable $now, bool $includePeriods = true)
+    public function mine(Request $request)
     {
-        $query = Transportlidzeklis::listed();
+        $provider = $request->user()->pakalpojumuSniedzejs;
+        abort_unless($request->user()->loma === 'pakalpojumu_sniedzejs' && $provider, 403, __('app.providerOnly'));
+
+        $now = CarbonImmutable::now()->startOfSecond();
+        $vehicles = $this->catalog(false, $now, includePeriods: false, query: $provider->transportlidzekli()->getQuery()->whereNull('archived_at'))
+            ->get()->each(function (Transportlidzeklis $vehicle) use ($provider, $now) {
+                $photo = $vehicle->primaryPhoto;
+                $occupied = (bool) $vehicle->occupied_now;
+                $this->exposePublicVehicle($vehicle, (int) $provider->persona_id, $now);
+                $vehicle->setAttribute('occupied_now', $occupied);
+                if ($vehicle->moderation_hidden_at) {
+                    $vehicle->setAttribute('primary_photo_url', null);
+                }
+                $vehicle->setAttribute('owner_photo_url', $photo?->ownerUrl());
+                $vehicle->makeVisible(['views_count', 'draft_settings']);
+            });
+
+        return response()->json($vehicles)->header('Cache-Control', 'private, no-store');
+    }
+
+    private function catalog(bool $map, CarbonImmutable $now, bool $includePeriods = true, ?Builder $query = null)
+    {
+        $query ??= Transportlidzeklis::listed();
         if ($map) {
             $query->select([
                 'transportlidzeklis_id', 'sniedzejs_id', 'veids_id', 'marka', 'modelis', 'atrumkarba', 'degvielas_veids',
                 'dienas_nomas_cena', 'statuss', 'registracijas_numurs', 'vaditaja_apliecibas_kategorija',
                 'hourly_rental_enabled', 'hourly_price', 'max_hourly_duration', 'daily_pricing_type', 'daily_return_time',
-                'discounts_enabled', 'deposit_cents', 'deposit_terms', 'deductible_cents', 'papildu_tarifi', 'blocked_dates',
+                'discounts_enabled', 'deposit_cents', 'deposit_terms', 'deductible_cents', 'papildu_tarifi', 'blocked_dates', 'published_at',
             ])->with([
                 'discounts:transportlidzeklis_id,minimum_hours,unit,percent',
                 'veids:veids_id,nosaukums,tips',
@@ -217,7 +243,9 @@ class TransportController extends Controller
             return response()->json(['error' => __('app.notFound')], 404)->header('Cache-Control', 'no-store');
         }
 
-        $this->exposePublicVehicle($transport, $request->user('sanctum')?->getKey(), $now);
+        $viewer = $request->user('sanctum')?->getKey();
+        VehicleViews::record($request, $transport, $viewer);
+        $this->exposePublicVehicle($transport, $viewer, $now);
 
         return response()->json($transport)->header('Cache-Control', 'no-store');
     }
@@ -234,7 +262,7 @@ class TransportController extends Controller
             $period->setVisible(['sakuma_laiks', 'beigu_laiks']);
         });
         $photo = $transport->primaryPhoto;
-        $transport->setAttribute('primary_photo_url', $transport->statuss === 'neaktivs' ? null : $photo?->publicUrl());
+        $transport->setAttribute('primary_photo_url', $transport->isPublished() ? $photo?->publicUrl() : null);
         $transport->unsetRelation('primaryPhoto');
 
         $provider = $transport->sniedzejs;
@@ -282,37 +310,39 @@ class TransportController extends Controller
         }
 
         AccountRestrictions::assertAllowed($request->user(), Restriction::LISTING);
-        $data = $request->validate([
-            'veids_id' => ['required', 'integer', 'exists:transportlidzekla_veids,veids_id'],
-            'marka' => ['required', 'string', 'max:50'],
-            'modelis' => ['required', 'string', 'max:50'],
-            'atrumkarba' => ['required', 'in:Automāts,Mehānika,-'],
-            'degvielas_veids' => ['required', 'in:Benzīns,Dīzelis,Elektro,-'],
-            'statuss' => ['required', Rule::in([Transportlidzeklis::PUBLISHED, Transportlidzeklis::UNPUBLISHED])],
-            'registracijas_numurs' => ['required', 'string', 'max:20', 'unique:transportlidzeklis,registracijas_numurs'],
-            DrivingLicence::FIELD => ['required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
+        $status = $this->publicationStatus($request);
+        $draft = $status === Transportlidzeklis::DRAFT;
+        if (! $draft) {
+            if ($denied = (new RequireIdentity)->check($request, 'pakalpojumu_sniedzejs')) {
+                return $denied;
+            }
+        }
+
+        $data = $this->listingFields($request, null, ! $draft, $draft);
+        $photoRules = TransportlidzeklaFoto::uploadRules();
+        if ($draft) {
+            $photoRules['photos'] = ['sometimes', 'array', 'list', 'max:'.TransportlidzeklaFoto::LIMIT];
+        }
+        $uploads = $request->validate([
             'primary_photo_index' => ['sometimes', 'required', 'integer', 'min:0', 'max:'.(TransportlidzeklaFoto::LIMIT - 1)],
-        ] + TransportlidzeklaFoto::uploadRules(), DrivingLicence::messages() + TransportlidzeklaFoto::uploadMessages() + [
+        ] + $photoRules, TransportlidzeklaFoto::uploadMessages() + [
             'primary_photo_index.*' => __('vehicle.primary_invalid'),
         ]);
 
-        $data += RentalSettings::validated($request);
-        $data += DepositSettings::validated($request);
-        $data += Deductible::validated($request);
-        $data += $this->contractRates($request);
-        $photos = $data['photos'];
-        $primaryIndex = (int) ($data['primary_photo_index'] ?? 0);
-        if (! isset($photos[$primaryIndex])) {
+        $photos = $uploads['photos'] ?? [];
+        $primaryIndex = (int) ($uploads['primary_photo_index'] ?? 0);
+        if (($photos || isset($uploads['primary_photo_index'])) && ! isset($photos[$primaryIndex])) {
             throw ValidationException::withMessages(['primary_photo_index' => __('vehicle.primary_invalid')]);
         }
-        unset($data['photos'], $data['primary_photo_index']);
-
-        $this->requireActiveCategory($data['veids_id']);
         $data['sniedzejs_id'] = $provider->sniedzejs_id;
-        $data['adrese'] = $this->buildProviderAddress($provider);
+        $data['statuss'] = $status;
+        if (! $draft) {
+            $this->requireActiveCategory($data['veids_id']);
+            $data['adrese'] = $this->buildProviderAddress($provider);
+        }
 
-        $transport = Transportlidzeklis::create($data);
-        RentalSettings::saveDiscounts($request, $transport);
+        $transport = new Transportlidzeklis;
+        $this->saveListing($request, $transport, $data, $draft);
         foreach ($photos as $index => $file) {
             $photo = $transport->photos()->make(TransportlidzeklaFoto::attributesFromUpload($file));
             $photo->position = $index === $primaryIndex ? 0 : 1;
@@ -338,58 +368,131 @@ class TransportController extends Controller
 
         $transport = Transportlidzeklis::whereNull('archived_at')->lockForUpdate()->find($id);
 
-        if (!$transport) {
+        if (! $transport || ($transport->statuss === Transportlidzeklis::DRAFT
+            && (int) $provider->sniedzejs_id !== (int) $transport->sniedzejs_id)) {
             return response()->json(['error' => __('app.notFound')], 404);
         }
-
-        $data = $request->validate([
-            'veids_id' => ['sometimes', 'integer', 'exists:transportlidzekla_veids,veids_id'],
-            'marka' => ['sometimes', 'string', 'max:50'],
-            'modelis' => ['sometimes', 'string', 'max:50'],
-            'atrumkarba' => ['sometimes', 'in:Automāts,Mehānika,-'],
-            'degvielas_veids' => ['sometimes', 'in:Benzīns,Dīzelis,Elektro,-'],
-            'statuss' => ['sometimes', Rule::in([Transportlidzeklis::PUBLISHED, Transportlidzeklis::UNPUBLISHED])],
-            'registracijas_numurs' => ['sometimes', 'string', 'max:20', 'unique:transportlidzeklis,registracijas_numurs,' . $transport->transportlidzeklis_id . ',transportlidzeklis_id'],
-            DrivingLicence::FIELD => ['sometimes', 'required', 'string', Rule::in(DrivingLicence::CATEGORIES)],
-        ], DrivingLicence::messages());
 
         if ((int) $provider->sniedzejs_id !== (int) $transport->sniedzejs_id) {
             return response()->json(['message' => __('app.vehicleEditForbidden')], 403);
         }
 
-        if ($request->hasAny(['marka', 'modelis', 'atrumkarba', 'degvielas_veids', 'dienas_nomas_cena', 'statuss', 'veids_id', 'registracijas_numurs'])) {
-            $data['adrese'] = $this->buildProviderAddress($provider);
-        }
+        $status = $this->publicationStatus($request, $transport);
+        $draft = $status === Transportlidzeklis::DRAFT;
+        $publishing = ! $transport->isPublished() && $status === Transportlidzeklis::PUBLISHED;
+        if ($status === Transportlidzeklis::UNPUBLISHED && array_keys($request->all()) === ['statuss']) {
+            $transport->update(['statuss' => $status]);
 
-        $publishing = ! $transport->isPublished() && ($data['statuss'] ?? null) === Transportlidzeklis::PUBLISHED;
+            return response()->json($transport);
+        }
         if ($publishing) {
             AccountRestrictions::assertAllowed($request->user(), Restriction::LISTING);
-        }
-        if ($publishing || (isset($data['veids_id']) && (int) $data['veids_id'] !== (int) $transport->veids_id)) {
-            $this->requireActiveCategory($data['veids_id'] ?? $transport->veids_id);
-        }
-
-        if ($publishing) {
-            $errors = [];
-            if (($data[DrivingLicence::FIELD] ?? $transport->{DrivingLicence::FIELD}) === null) {
-                $errors[DrivingLicence::FIELD] = __('vehicle.licence_required');
-            }
-            if (! $transport->photos()->exists()) {
-                $errors['photos'] = __('vehicle.photo_required');
-            }
-            if ($errors !== []) {
-                throw ValidationException::withMessages($errors);
+            abort_if($transport->moderation_hidden_at, 409, __('vehicle.moderation_hidden'));
+            if ($transport->statuss === Transportlidzeklis::DRAFT) {
+                if ($denied = (new RequireIdentity)->check($request, 'pakalpojumu_sniedzejs')) {
+                    return $denied;
+                }
+                $request->mergeIfMissing($transport->draft_settings ?? []);
             }
         }
 
-        $data += RentalSettings::validated($request, $transport);
-        $data += DepositSettings::validated($request);
-        $data += Deductible::validated($request);
-        $data += $this->contractRates($request);
-        $transport->update($data);
-        RentalSettings::saveDiscounts($request, $transport);
+        $data = $this->listingFields($request, $transport, $publishing, $draft) + ['statuss' => $status];
+        if (! $draft) {
+            if ($publishing || (isset($data['veids_id']) && (int) $data['veids_id'] !== (int) $transport->veids_id)) {
+                $this->requireActiveCategory($data['veids_id'] ?? $transport->veids_id);
+            }
+            if ($publishing || $request->hasAny(['marka', 'modelis', 'atrumkarba', 'degvielas_veids', 'dienas_nomas_cena', 'veids_id', 'registracijas_numurs'])) {
+                $data['adrese'] = $this->buildProviderAddress($provider);
+            }
+        }
+
+        $this->saveListing($request, $transport, $data, $draft, $publishing);
 
         return response()->json($transport->load(['discounts', 'sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()]));
+    }
+
+    private function publicationStatus(Request $request, ?Transportlidzeklis $vehicle = null): string
+    {
+        $statuses = match ($vehicle?->statuss) {
+            null => [Transportlidzeklis::DRAFT, Transportlidzeklis::PUBLISHED, Transportlidzeklis::UNPUBLISHED],
+            Transportlidzeklis::DRAFT => [Transportlidzeklis::DRAFT, Transportlidzeklis::PUBLISHED],
+            default => [Transportlidzeklis::PUBLISHED, Transportlidzeklis::UNPUBLISHED],
+        };
+        $data = $request->validate([
+            'statuss' => [...($vehicle ? ['sometimes'] : []), 'required', 'string', Rule::in($statuses)],
+        ]);
+
+        return $data['statuss'] ?? $vehicle->statuss;
+    }
+
+    private function listingFields(Request $request, ?Transportlidzeklis $vehicle, bool $complete, bool $draft): array
+    {
+        $required = $draft ? ['sometimes', 'nullable'] : ($complete ? ['required'] : ['sometimes', 'required']);
+        $registration = Rule::unique('transportlidzeklis', 'registracijas_numurs');
+        if ($vehicle) {
+            $registration->ignore($vehicle);
+        }
+        $rules = [
+            'veids_id' => [...$required, 'integer', 'exists:transportlidzekla_veids,veids_id'],
+            'marka' => [...$required, 'string', 'max:50'],
+            'modelis' => [...$required, 'string', 'max:50'],
+            'atrumkarba' => [...$required, 'in:Automāts,Mehānika,-'],
+            'degvielas_veids' => [...$required, 'in:Benzīns,Dīzelis,Elektro,-'],
+            'registracijas_numurs' => [...$required, 'string', 'max:20'],
+            DrivingLicence::FIELD => [...$required, 'string', Rule::in(DrivingLicence::CATEGORIES)],
+        ];
+        if (! $draft) {
+            $rules['registracijas_numurs'][] = $registration;
+        }
+        $input = $request->only(array_keys($rules));
+        if ($complete && $vehicle) {
+            $stored = $vehicle->only(array_keys($rules));
+            $stored['atrumkarba'] ??= '-';
+            $stored['degvielas_veids'] ??= '-';
+            $input += $stored;
+        }
+
+        $validator = validator($input, $rules, DrivingLicence::messages());
+        if ($complete && $vehicle && ! $vehicle->photos()->exists()) {
+            $validator->after(fn ($validator) => $validator->errors()->add('photos', __('vehicle.photo_required')));
+        }
+
+        return $validator->validate();
+    }
+
+    private function saveListing(Request $request, Transportlidzeklis $vehicle, array $data, bool $draft, bool $publishing = false): void
+    {
+        $data += RentalSettings::validated($request, $vehicle->exists ? $vehicle : null, $draft, $publishing);
+        $data += Deductible::validated($request);
+        $data += $this->contractRates($request);
+        if ($draft) {
+            $settings = $request->validate([
+                'deposit' => ['sometimes', 'array:enabled,amount,terms'],
+                'deposit.enabled' => ['required_with:deposit', 'boolean'],
+                'deposit.amount' => ['nullable', 'numeric', 'gt:0', 'regex:/^\d{1,6}(?:\.\d{1,2})?$/D'],
+                'deposit.terms' => ['nullable', 'string', 'max:2000'],
+                'discounts' => ['sometimes', 'array', 'list', 'max:'.NomasAtlaide::LIMIT],
+                'discounts.*' => ['array:unit,minimum,percent'],
+                'discounts.*.unit' => ['nullable', 'in:hour,day'],
+                'discounts.*.minimum' => ['nullable', 'integer', 'between:1,999999'],
+                'discounts.*.percent' => ['nullable', 'integer', 'between:1,99'],
+            ]);
+            if (array_key_exists('registracijas_numurs', $data)) {
+                $settings['registracijas_numurs'] = $data['registracijas_numurs'];
+                unset($data['registracijas_numurs']);
+            }
+            $vehicle->draft_settings = $settings + ($vehicle->draft_settings ?? []);
+        } else {
+            $data += DepositSettings::validated($request);
+            $vehicle->draft_settings = null;
+        }
+        if ($data['statuss'] === Transportlidzeklis::PUBLISHED && ! $vehicle->published_at) {
+            $vehicle->published_at = $vehicle->isPublished() ? ($vehicle->created_at ?? now()) : now();
+        }
+        $vehicle->fill($data)->save();
+        if (! $draft) {
+            RentalSettings::saveDiscounts($request, $vehicle);
+        }
     }
 
     private function contractRates(Request $request): array
@@ -417,7 +520,8 @@ class TransportController extends Controller
 
         $transport = Transportlidzeklis::whereNull('archived_at')->lockForUpdate()->find($id);
 
-        if (!$transport) {
+        if (! $transport || ($transport->statuss === Transportlidzeklis::DRAFT
+            && (int) $provider->sniedzejs_id !== (int) $transport->sniedzejs_id)) {
             return response()->json(['error' => __('app.notFound')], 404);
         }
 
@@ -437,7 +541,8 @@ class TransportController extends Controller
 
         if ($transport->moderation_hidden_at || $transport->rezervacijas()->exists() || $transport->atsauksmes()->exists()
             || ParkapumaZinojums::where('objekta_veids', 'vehicle')->where('objekta_id', $id)->lockForUpdate()->first(['zinojums_id'])) {
-            $transport->forceFill(['archived_at' => now(), 'statuss' => 'neaktivs'])->save();
+            $transport->forceFill(['archived_at' => now(), 'statuss' => $transport->statuss === Transportlidzeklis::DRAFT
+                ? Transportlidzeklis::DRAFT : Transportlidzeklis::UNPUBLISHED])->save();
         } else {
             $transport->delete();
         }

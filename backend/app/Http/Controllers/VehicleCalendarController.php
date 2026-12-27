@@ -68,7 +68,8 @@ class VehicleCalendarController extends Controller
         }
         abort_unless($actor->loma === 'pakalpojumu_sniedzejs' && $actor->pakalpojumuSniedzejs, 403, __('app.providerOnly'));
 
-        $vehicle = Transportlidzeklis::whereNull('archived_at')->when($lock, fn ($q) => $q->lockForUpdate())->findOrFail($id);
+        $vehicle = Transportlidzeklis::whereNull('archived_at')->where('statuss', '!=', Transportlidzeklis::DRAFT)
+            ->when($lock, fn ($q) => $q->lockForUpdate())->findOrFail($id);
         abort_unless((int) $vehicle->sniedzejs_id === (int) $actor->pakalpojumuSniedzejs->getKey(), 403, __('app.vehicleEditForbidden'));
 
         return $vehicle;

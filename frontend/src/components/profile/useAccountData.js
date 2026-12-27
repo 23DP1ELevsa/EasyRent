@@ -64,8 +64,19 @@ export function useAccountData (section, providerId, paying) {
   const needBookings = computed(() => ['overview', 'reservations', 'payments', 'statistics'].includes(section.value) && !paying.value)
   const needFleet = computed(() => !!providerId.value && ['overview', 'vehicles', 'calendar', 'statistics'].includes(section.value))
   const bookings = useList(needBookings, () => '/api/rezervacijas', prepareBookings, 'profile.messages.loadReservationsError')
-  const fleet = useList(needFleet, () => '/api/transport?include_periods=0&sniedzejs_id=' + providerId.value,
+  const fleet = useList(needFleet, () => '/api/transport/mine',
     list => list.filter(v => v.sniedzejs_id === providerId.value), 'map.messages.loadTransportError')
+  watch([section, providerId], ([tab, id], _, cleanup) => {
+    if (tab !== 'vehicles' || !id) {
+      return
+    }
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        fleet.refresh()
+      }
+    }, 60_000)
+    cleanup(() => clearInterval(timer))
+  }, { immediate: true })
 
   // A checkout can change both the booking and its payment history. Fetch once
   // after the dialog closes, or when the next section needs this list.

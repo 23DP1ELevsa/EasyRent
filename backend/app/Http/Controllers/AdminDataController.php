@@ -45,7 +45,7 @@ class AdminDataController extends Controller
             'awaiting_deposits' => DrosibasNauda::where('statuss', 'awaiting_return')->count(),
             'users' => $roles->sum(),
             'roles' => $roles,
-            'vehicles' => Transportlidzeklis::count(),
+            'vehicles' => Transportlidzeklis::where('statuss', '!=', Transportlidzeklis::DRAFT)->count(),
             'active_vehicles' => Transportlidzeklis::listed()->published()->count(),
             'hidden_vehicles' => Transportlidzeklis::whereNotNull('moderation_hidden_at')->count(),
             'bookings' => Rezervacija::selectRaw('apmaksas_statuss, COUNT(*) as total')->groupBy('apmaksas_statuss')->pluck('total', 'apmaksas_statuss'),
@@ -480,7 +480,8 @@ class AdminDataController extends Controller
 
     private function vehiclesQuery(): Builder
     {
-        return Transportlidzeklis::with(['discounts', 'veids', 'sniedzejs:sniedzejs_id,persona_id', 'sniedzejs.persona' => $this->person()])
+        return Transportlidzeklis::where('statuss', '!=', Transportlidzeklis::DRAFT)
+            ->with(['discounts', 'veids', 'sniedzejs:sniedzejs_id,persona_id', 'sniedzejs.persona' => $this->person()])
             ->withExists(['sniedzejs as owner_blocked' => fn ($query) => $query
                 ->whereHas('persona.restrictions', fn ($query) => $query->blocking())])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums');

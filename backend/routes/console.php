@@ -26,6 +26,7 @@ Schedule::command('rentals:notify')->everyMinute()->withoutOverlapping(5);
 
 Schedule::call(fn () => IdentitatesVerifikacija::expireDue())->name('identity:expire')->everyMinute();
 Schedule::call(fn () => \App\Models\ParakstisanasSesija::expireDue())->name('signing:expire')->everyMinute();
+Schedule::call(fn () => \App\Support\VehicleViews::prune())->name('vehicle-views:prune')->hourly();
 
 Artisan::command('payments:reconcile', function (StripePayments $payments) {
     $failures = 0;

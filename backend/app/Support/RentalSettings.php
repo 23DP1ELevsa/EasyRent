@@ -48,10 +48,10 @@ final class RentalSettings
             && (int) $value <= $max;
     }
 
-    public static function validated(Request $request, ?Transportlidzeklis $vehicle = null): array
+    public static function validated(Request $request, ?Transportlidzeklis $vehicle = null, bool $draft = false, bool $publishing = false): array
     {
         $fields = [...RentalPricing::FIELDS, 'blocked_dates', 'discounts_enabled'];
-        if ($vehicle && ! $request->hasAny($fields)) {
+        if ($vehicle && ! $publishing && ! $request->hasAny($fields)) {
             return [];
         }
         $input = $request->only($fields) + ($vehicle?->only($fields) ?? []) + [
@@ -62,15 +62,16 @@ final class RentalSettings
             $input['daily_return_time'] = substr((string) $vehicle->daily_return_time, 0, 5);
         }
 
-        $money = ['required', 'regex:/^\d{1,8}(?:\.\d{1,2})?$/D', 'numeric', 'gt:0'];
+        $required = $draft ? 'nullable' : 'required';
+        $money = [$required, 'regex:/^\d{1,8}(?:\.\d{1,2})?$/D', 'numeric', 'gt:0'];
         $data = Validator::make($input, [
             'dienas_nomas_cena' => $money,
             'hourly_rental_enabled' => ['required', 'boolean'],
             'discounts_enabled' => ['required', 'boolean'],
             'hourly_price' => ['exclude_unless:hourly_rental_enabled,true,1', ...$money],
-            'max_hourly_duration' => ['exclude_unless:hourly_rental_enabled,true,1', 'required', 'integer', 'between:1,23'],
+            'max_hourly_duration' => ['exclude_unless:hourly_rental_enabled,true,1', $required, 'integer', 'between:1,23'],
             'daily_pricing_type' => ['required', 'in:24h,fixed'],
-            'daily_return_time' => ['exclude_unless:daily_pricing_type,fixed', 'required', 'date_format:H:i'],
+            'daily_return_time' => ['exclude_unless:daily_pricing_type,fixed', $required, 'date_format:H:i'],
             'blocked_dates' => ['nullable', 'array', 'list', 'max:366'],
             'blocked_dates.*' => ['required', 'distinct', 'date_format:Y-m-d'],
         ], [
@@ -86,7 +87,7 @@ final class RentalSettings
         ])->validate();
         $data += ['hourly_price' => null, 'max_hourly_duration' => null, 'daily_return_time' => null];
 
-        if ($data['hourly_rental_enabled'] && RentalPricing::cents($data['hourly_price']) * $data['max_hourly_duration']
+        if (! $draft && $data['hourly_rental_enabled'] && RentalPricing::cents($data['hourly_price']) * $data['max_hourly_duration']
             > RentalPricing::cents($data['dienas_nomas_cena'])) {
             throw ValidationException::withMessages(['hourly_price' => __('rental.limit')]);
         }

@@ -142,7 +142,7 @@ class RezervacijaController extends Controller
                 $reservation->setRelation('ligums', null);
             }
             $vehicle = $publicVehicles->get($reservation->transportlidzeklis_id);
-            if ($vehicle && $vehicle->statuss !== 'neaktivs') {
+            if ($vehicle?->isPublished()) {
                 $reservation->transportlidzeklis?->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
             }
             if ($persona->loma !== 'klients' || $reservation->apmaksas_statuss !== 'apmaksata' || $reservation->cancelled_at) {
@@ -230,7 +230,8 @@ class RezervacijaController extends Controller
         }
         $instant = ['required', 'string', 'date', 'regex:/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\d:\d\d)?$/D'];
         $data = $request->validate([
-            'transportlidzeklis_id' => ['required', 'integer', 'exists:transportlidzeklis,transportlidzeklis_id'],
+            'transportlidzeklis_id' => ['required', 'integer',
+                \Illuminate\Validation\Rule::exists('transportlidzeklis', 'transportlidzeklis_id')->whereNot('statuss', Transportlidzeklis::DRAFT)],
             'sakuma_laiks' => $instant,
             'beigu_laiks' => $instant,
             'quote_token' => ['sometimes', 'string', 'size:64'],

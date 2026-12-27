@@ -149,7 +149,9 @@ class AdminModerationController extends Controller
 
         return AdminChanges::run($actor, function () use ($data, $model, $kind, $id, $actor) {
             /** @var Model $target */
-            $target = $model::whereKey($id)->lockForUpdate()->firstOrFail();
+            $target = $model::whereKey($id)
+                ->when($kind === 'vehicle', fn ($query) => $query->where('statuss', '!=', Transportlidzeklis::DRAFT))
+                ->lockForUpdate()->firstOrFail();
             $hidden = (bool) $data['hidden'];
             $before = $target->moderation_hidden_at?->toISOString();
             abort_if($hidden === ($before !== null), 409, __('admin.state_unchanged'));

@@ -79,3 +79,7 @@ export function normalizeVehicleField (value) {
   const normalized = String(value).trim()
   return normalized && normalized !== '-' ? normalized : ''
 }
+
+export function publicationStatus (vehicle) {
+  return vehicle.moderation_hidden_at ? 'neaktivs' : vehicle.statuss
+}

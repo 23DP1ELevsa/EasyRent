@@ -250,6 +250,12 @@
                 <div class="vehicle-card__actions">
                   <FavoriteButton :id="vehicle.transportlidzeklis_id" />
                   <v-btn
+                    v-if="vehicle.statuss === 'pieejams'"
+                    size="small"
+                    variant="outlined"
+                    @click="detailVehicle = vehicle"
+                  >{{ t('map.vehicleDetails') }}</v-btn>
+                  <v-btn
                     v-if="!user || isClient || isOwnVehicle(vehicle)"
                     class="calendar-link"
                     color="primary"
@@ -281,7 +287,7 @@
                     v-else-if="isProvider && isOwnVehicle(vehicle)"
                     size="small"
                     variant="tonal"
-                    @click="openEditVehicle(vehicle)"
+                    @click="vehicleManager?.openEditVehicle(vehicle)"
                   >
                     {{ copy.edit }}
                   </v-btn>
@@ -303,49 +309,37 @@
         @select="useNextPeriod"
       />
 
-      <v-dialog v-model="editDialog" max-width="520">
-        <v-card class="rental-dialog__card">
-          <v-card-title class="font-weight-bold">{{ copy.editVehicleTitle }}</v-card-title>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <v-alert v-if="editNotice" class="mb-3" density="compact" type="info" variant="tonal">{{ editNotice }}</v-alert>
-            <VehicleFields v-model="editVehicle" :type-options="typeOptions" />
-            <VehiclePhotos v-if="editDialog && editVehicle.transportlidzeklis_id" :key="editVehicle.transportlidzeklis_id" :vehicle-id="editVehicle.transportlidzeklis_id" @changed="loadTransport({ quiet: true })" />
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-btn
-              color="error"
-              :disabled="editLoading"
-              :loading="deleteVehicleLoading"
-              variant="tonal"
-              @click="deleteVehicle"
-            >
-              {{ copy.delete }}
-            </v-btn>
-            <v-spacer />
-            <v-btn variant="text" @click="editDialog = false">{{ copy.cancel }}</v-btn>
-            <v-btn color="primary" :disabled="deleteVehicleLoading || !!pricingError(editVehicle)" :loading="editLoading" @click="saveVehicle">{{ copy.save }}</v-btn>
-          </v-card-actions>
-        </v-card>
-      </v-dialog>
+      <VehicleManager
+        v-if="isProvider && providerId"
+        ref="vehicleManager"
+        :is-mobile="mobile"
+        :provider-id="Number(providerId)"
+        :transport-items="transportItems"
+        :type-options="typeOptions"
+        @changed="loadTransport"
+      />
 
-      <v-dialog v-model="deleteVehicleDialog" max-width="420" persistent>
-        <v-card class="rental-dialog__card">
-          <v-card-title class="font-weight-bold">{{ copy.deleteVehicleTitle }}</v-card-title>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <div class="text-body-2">{{ copy.deleteVehicleConfirm }}</div>
-            <div v-if="editVehicle?.marka || editVehicle?.modelis" class="text-caption opacity-70 mt-2">
-              {{ editVehicle.marka }} {{ editVehicle.modelis }}
-            </div>
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-spacer />
-            <v-btn :disabled="deleteVehicleLoading" variant="text" @click="cancelDeleteVehicle">{{ copy.cancel }}</v-btn>
-            <v-btn color="error" :loading="deleteVehicleLoading" @click="confirmDeleteVehicle">{{ copy.delete }}</v-btn>
-          </v-card-actions>
-        </v-card>
-      </v-dialog>
+      <RentalDialog
+        :is-mobile="mobile"
+        :model-value="!!detailVehicle"
+        :title="t('map.vehicleDetails')"
+        width="600"
+        @update:model-value="detailVehicle = null"
+      >
+        <RentalVehicleCard
+          v-if="detailVehicle"
+          :available="isVehicleAvailable(detailVehicle)"
+          :can-reserve="isClient || !user"
+          :dated="!!searchPeriod"
+          :details="listingDetails(detailVehicle)"
+          :show-details="false"
+          :show-location="false"
+          :vehicle="detailVehicle"
+          @calendar="bookingFlow.openCalendar(detailVehicle, [], searchFields()); detailVehicle = null"
+          @reserve="openReservation(detailVehicle); detailVehicle = null"
+          @reviews="openReviews(detailVehicle); detailVehicle = null"
+        />
+      </RentalDialog>
 
       <v-dialog v-model="reviewDialog" max-width="760">
         <v-card class="rental-dialog__card">
@@ -455,8 +449,9 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useDisplay } from 'vuetify'
 import AddressNavigation from '@/components/AddressNavigation.vue'
 import BookingFlow from '@/components/BookingFlow.vue'
 import DepositSummary from '@/components/DepositSummary.vue'
@@ -464,12 +459,13 @@ import DrivingLicenceFilters from '@/components/DrivingLicenceFilters.vue'
 import NextRentalPeriod from '@/components/NextRentalPeriod.vue'
 import RentalSearchPeriod from '@/components/RentalSearchPeriod.vue'
 import { useAvailabilitySearch } from '@/components/useAvailabilitySearch'
-import VehicleFields from '@/components/VehicleFields.vue'
 import RentalRates from '@/components/RentalRates.vue'
+import RentalDialog from '@/components/RentalDialog.vue'
+import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
+import VehicleManager from '@/components/VehicleManager.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ReportButton from '@/components/ReportButton.vue'
 import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
-import VehiclePhotos from '@/components/VehiclePhotos.vue'
 import { AUTH_ROUTE, MAP_ROUTE } from '@/router/paths'
 import { apiFetch, getStoredUser } from '@/services/auth'
 import { fetchVehicleTypes } from '@/services/vehicleTypes'
@@ -478,14 +474,14 @@ import { useLocale } from '@/stores/locale'
 import { formatDate as formatReviewDate, formatDateTime, localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
-import { depositError, depositFields, depositPayload } from '@/utils/deposit'
-import { pricingError, pricingFields, pricingPayload } from '@/utils/rentalPricing'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
 
 const route = useRoute()
 const router = useRouter()
+const { width } = useDisplay()
+const mobile = computed(() => width.value < 768)
 const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
-const { attributeLabel, typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
+const { attributeLabel, typeLabel, licenceLabel, listingNotice, buildVehicleDetails: listingDetails } = useVehicleLabels()
 const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
 const copy = computed(() => t('company'))
 const intlLocale = computed(() => getIntlLocale())
@@ -498,17 +494,8 @@ const errorText = ref('')
 const transportItems = ref([])
 const transportTypes = ref([])
 const bookingFlow = ref(null)
-const editDialog = ref(false)
-const editLoading = ref(false)
-const editError = ref('')
-const editVehicle = ref({})
-const originalVehicleStatus = ref(null)
-const editNotice = computed(() => listingNotice({
-  ...editVehicle.value,
-  photos_count: transportItems.value.find(vehicle => vehicle.transportlidzeklis_id === editVehicle.value.transportlidzeklis_id)?.photos_count,
-}))
-const deleteVehicleLoading = ref(false)
-const deleteVehicleDialog = ref(false)
+const vehicleManager = ref(null)
+const detailVehicle = ref(null)
 const reviewDialog = ref(false)
 const reviewLoading = ref(false)
 const reviewSaving = ref(false)
@@ -522,11 +509,7 @@ const reviewForm = ref({
 })
 
 const snackbar = ref({ show: false, text: '', color: 'error' })
-useLoadingState(loading, transportTypesLoading, editLoading, deleteVehicleLoading, reviewLoading, reviewSaving)
-
-watch(editError, value => {
-  if (value) notifyError(value)
-})
+useLoadingState(loading, transportTypesLoading, reviewLoading, reviewSaving)
 
 watch(reviewError, value => {
   if (value) notifyError(value)
@@ -804,126 +787,6 @@ function availabilityLabel (vehicle) {
   return searchPeriod.value ? t('availability.availableForPeriod') : copy.value.available
 }
 
-function openEditVehicle(vehicle) {
-  editVehicle.value = {
-    transportlidzeklis_id: vehicle.transportlidzeklis_id,
-    veids_id: vehicle.veids_id,
-    vaditaja_apliecibas_kategorija: vehicle.vaditaja_apliecibas_kategorija ?? null,
-    marka: vehicle.marka,
-    modelis: vehicle.modelis,
-    atrumkarba: vehicle.atrumkarba || '-',
-    degvielas_veids: vehicle.degvielas_veids || '-',
-    ...pricingFields(vehicle),
-    deposit: depositFields(vehicle),
-    statuss: vehicle.statuss,
-    registracijas_numurs: vehicle.registracijas_numurs,
-  }
-  originalVehicleStatus.value = vehicle.statuss
-  editError.value = ''
-  editDialog.value = true
-}
-
-async function saveVehicle() {
-  const error = pricingError(editVehicle.value) || depositError(editVehicle.value.deposit)
-  if (error) {
-    editError.value = t(error)
-    return
-  }
-  const category = editVehicle.value.vaditaja_apliecibas_kategorija
-  const unpublishing = editVehicle.value.statuss === 'neaktivs' && originalVehicleStatus.value !== 'neaktivs'
-  if (!category && !unpublishing) {
-    editError.value = t('vehicleLicence.required')
-    return
-  }
-  editLoading.value = true
-  editError.value = ''
-
-  try {
-    const response = await apiFetch(`/api/transport/${editVehicle.value.transportlidzeklis_id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        veids_id: editVehicle.value.veids_id,
-        vaditaja_apliecibas_kategorija: category || undefined,
-        marka: editVehicle.value.marka,
-        modelis: editVehicle.value.modelis,
-        atrumkarba: editVehicle.value.atrumkarba,
-        degvielas_veids: editVehicle.value.degvielas_veids,
-        ...pricingPayload(editVehicle.value),
-        deposit: depositPayload(editVehicle.value.deposit),
-        deductible: editVehicle.value.deposit.deductible.trim().replace(',', '.') || null,
-        statuss: editVehicle.value.statuss,
-        registracijas_numurs: editVehicle.value.registracijas_numurs,
-      }),
-    })
-    const result = await response.json()
-
-    if (!response.ok) {
-      editError.value = result?.message || copy.value.messages.saveFailed
-      return
-    }
-
-    editDialog.value = false
-    await loadTransport()
-  } catch {
-    editError.value = copy.value.messages.saveError
-  } finally {
-    editLoading.value = false
-  }
-}
-
-async function deleteVehicle() {
-  editDialog.value = false
-  nextTick().then(() => {
-    deleteVehicleDialog.value = true
-  })
-}
-
-function cancelDeleteVehicle() {
-  deleteVehicleDialog.value = false
-  nextTick().then(() => {
-    editDialog.value = true
-  })
-}
-
-async function confirmDeleteVehicle() {
-  if (!editVehicle.value.transportlidzeklis_id || !providerId.value) {
-    editError.value = copy.value.messages.providerMissing
-    return
-  }
-
-  deleteVehicleDialog.value = false
-  deleteVehicleLoading.value = true
-  editError.value = ''
-
-  try {
-    const response = await apiFetch(`/api/transport/${editVehicle.value.transportlidzeklis_id}`, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-    })
-
-    const result = await response.json()
-    if (!response.ok) {
-      editError.value = result?.message || copy.value.messages.deleteVehicleFailed
-      nextTick().then(() => {
-        editDialog.value = true
-      })
-      return
-    }
-
-    editDialog.value = false
-    snackbar.value = { show: true, text: result?.message || copy.value.messages.vehicleDeleted, color: 'success' }
-    await loadTransport()
-  } catch {
-    editError.value = copy.value.messages.deleteVehicleError
-    nextTick().then(() => {
-      editDialog.value = true
-    })
-  } finally {
-    deleteVehicleLoading.value = false
-  }
-}
-
 async function loadVehicleReviews(transportlidzeklisId) {
   reviewLoading.value = true
   reviewError.value = ''
@@ -1077,6 +940,7 @@ async function loadTransportTypes() {
 }
 
 watch(companyId, () => {
+  detailVehicle.value = null
   transportItems.value = []
   void loadTransport()
 }, { immediate: true })

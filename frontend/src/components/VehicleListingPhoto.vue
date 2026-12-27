@@ -37,9 +37,15 @@
     open.value = false
     closeGallery()
   })
-  const props = defineProps({ vehicle: { type: Object, required: true } })
+  const props = defineProps({
+    vehicle: { type: Object, required: true },
+    previewPhotos: { type: Array, default: null },
+  })
   const { t } = useLocale()
-  const cover = computed(() => getVehicleImage(props.vehicle))
+  const publicCover = computed(() => getVehicleImage(props.vehicle))
+  const privatePath = computed(() => !props.previewPhotos && !publicCover.value ? props.vehicle.owner_photo_url : null)
+  const privateCover = ref(null)
+  const cover = computed(() => props.previewPhotos?.[0]?.url || publicCover.value || privateCover.value)
   const name = computed(() => `${props.vehicle.marka} ${props.vehicle.modelis}`)
   const trigger = ref(null)
   const galleryMounted = ref(false)
@@ -48,6 +54,28 @@
   const photos = ref([])
   const loading = ref(false)
   const error = ref('')
+
+  watch(privatePath, async (path, _, onCleanup) => {
+    privateCover.value = null
+    if (!path) return
+    const controller = new AbortController()
+    let url
+    onCleanup(() => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    })
+    try {
+      const response = await apiFetch(path, { signal: controller.signal })
+      if (!response.ok) return
+      const blob = await response.blob()
+      if (!controller.signal.aborted) {
+        url = URL.createObjectURL(blob)
+        privateCover.value = url
+      }
+    } catch {
+      // The listing keeps its photo placeholder if the cover cannot be loaded.
+    }
+  }, { immediate: true })
 
   function openGallery () {
     index.value = 0
@@ -61,20 +89,38 @@
     trigger.value?.focus({ preventScroll: true })
   }
 
-  watch([open, cover, () => props.vehicle.photos_count], async ([visible, url, count], _, onCleanup) => {
-    photos.value = url ? [{ url }] : []
+  watch([open, cover, () => props.vehicle.photos_count, () => props.previewPhotos], async ([visible, url, count, preview], _, onCleanup) => {
+    photos.value = preview?.length ? preview : (url ? [{ url }] : [])
     index.value = 0
     error.value = ''
     loading.value = false
-    if (!visible || !url || count < 2) return
+    if (!visible || !url || count < 2 || preview) return
     const controller = new AbortController()
-    onCleanup(() => controller.abort())
+    const galleryUrls = []
+    onCleanup(() => {
+      controller.abort()
+      for (const entry of galleryUrls) URL.revokeObjectURL(entry)
+    })
     loading.value = true
     try {
-      const response = await apiFetch(`/api/transport/${props.vehicle.transportlidzeklis_id}/public-photos`, { auth: false, signal: controller.signal })
+      const owner = !!privatePath.value
+      const path = `/api/transport/${props.vehicle.transportlidzeklis_id}/${owner ? 'photos' : 'public-photos'}`
+      const response = await apiFetch(path, { auth: owner, signal: controller.signal })
       if (!response.ok) throw new Error('Failed to load the vehicle gallery')
       const list = await response.json()
-      if (!controller.signal.aborted) photos.value = list
+      const gallery = owner
+        ? await Promise.all(list.map(async ({ foto_id }, index) => {
+          if (index === 0) return { url }
+          const image = await apiFetch(path + '/' + foto_id, { signal: controller.signal })
+          if (!image.ok) throw new Error('Failed to load a vehicle photo')
+          const blob = await image.blob()
+          if (controller.signal.aborted) return null
+          const entry = URL.createObjectURL(blob)
+          galleryUrls.push(entry)
+          return { url: entry }
+        }))
+        : list
+      if (!controller.signal.aborted) photos.value = gallery
     } catch {
       if (!controller.signal.aborted) error.value = t('vehiclePhotos.loadFailed')
     } finally {

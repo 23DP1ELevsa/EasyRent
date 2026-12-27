@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\IdentitatesVerifikacija;
 use App\Models\Persona;
 use App\Models\Rezervacija;
+use App\Models\Transportlidzeklis;
 use App\Support\EmailVerification;
 use App\Support\AccountRestrictions;
 use App\Support\AdminChanges;
@@ -165,7 +166,11 @@ class AccountDeletionController extends Controller
         }
 
         if ($provider = $persona->pakalpojumuSniedzejs) {
-            $provider->transportlidzekli()->update([
+            $provider->transportlidzekli()->where('statuss', Transportlidzeklis::DRAFT)->update([
+                'archived_at' => now(),
+                'draft_settings' => null,
+            ]);
+            $provider->transportlidzekli()->where('statuss', '!=', Transportlidzeklis::DRAFT)->update([
                 'archived_at' => now(),
                 'statuss' => 'neaktivs',
                 'adrese' => '',

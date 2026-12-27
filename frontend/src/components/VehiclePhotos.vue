@@ -37,7 +37,7 @@
           />
           <v-btn
             :aria-label="t('vehiclePhotos.remove')"
-            :disabled="busy || photos.length <= 1"
+            :disabled="busy || (!draft && photos.length <= 1)"
             icon="mdi-delete-outline"
             size="small"
             variant="text"
@@ -46,7 +46,7 @@
         </div>
       </figure>
     </div>
-    <p v-if="!admin && photos.length === 1" class="photo-hint">{{ t('vehiclePhotos.lastPhoto') }}</p>
+    <p v-if="!admin && !draft && photos.length === 1" class="photo-hint">{{ t('vehiclePhotos.lastPhoto') }}</p>
     <div v-if="!admin && replacementId !== null" class="photo-form">
       <h4>{{ t('vehiclePhotos.replace') }}</h4>
       <VehiclePhotoPicker v-model="replacement" v-model:processing="processingReplacement" :disabled="saving" :limit="1" />
@@ -85,7 +85,7 @@
 </template>
 
 <script setup>
-  import { computed, onMounted, onUnmounted, ref } from 'vue'
+  import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
   import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
   import { loadComponent } from '@/pwa/state'
@@ -93,8 +93,8 @@
   import { useLocale } from '@/stores/locale'
   import { MAX_VEHICLE_PHOTOS } from '@/utils/vehiclePhotoUpload'
 
-  const props = defineProps({ vehicleId: { type: [Number, String], required: true }, admin: Boolean })
-  const emit = defineEmits(['changed'])
+  const props = defineProps({ vehicleId: { type: [Number, String], required: true }, admin: Boolean, draft: Boolean })
+  const emit = defineEmits(['changed', 'loaded', 'busy'])
   const { t } = useLocale()
   const photos = ref([])
   const files = ref([])
@@ -112,6 +112,7 @@
     galleryOpen.value = false
   })
   const busy = computed(() => loading.value || saving.value || processingFiles.value || processingReplacement.value)
+  watch(busy, value => emit('busy', value))
   const endpoint = props.admin ? `/api/admin/vehicles/${props.vehicleId}/photos` : `/api/transport/${props.vehicleId}/photos`
   const controller = new AbortController()
 
@@ -150,6 +151,7 @@
       if (controller.signal.aborted) return
       releaseImages()
       photos.value = images.map(({ id, blob }) => ({ id, url: blob ? URL.createObjectURL(blob) : null }))
+      emit('loaded', photos.value)
       if (images.some(image => !image.blob)) error.value = t('vehiclePhotos.loadFailed')
     } catch (error_) {
       if (!controller.signal.aborted) error.value = error_ instanceof TypeError ? t('vehiclePhotos.loadFailed') : error_.message

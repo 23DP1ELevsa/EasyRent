@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'moderation_hidden' => 'This listing is hidden by a moderator.',
     'contract_rate' => 'Enter a positive cost limit with up to two decimal places or leave the field blank.',
     'licence_required' => 'Select a driving licence category.',
     'licence_invalid' => 'Select a supported driving licence category.',

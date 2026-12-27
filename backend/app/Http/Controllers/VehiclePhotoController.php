@@ -123,7 +123,7 @@ class VehiclePhotoController extends Controller
     {
         return $this->write($request, $id, function (Transportlidzeklis $vehicle) use ($photo) {
             $image = $vehicle->photos()->select('foto_id')->findOrFail($photo);
-            if ($vehicle->photos()->count() <= 1) {
+            if ($vehicle->statuss !== Transportlidzeklis::DRAFT && $vehicle->photos()->count() <= 1) {
                 throw ValidationException::withMessages(['photos' => __('vehicle.last_photo')]);
             }
             $image->delete();
@@ -141,7 +141,11 @@ class VehiclePhotoController extends Controller
             AccountRestrictions::assertCurrent($actor, $account);
             AccountRestrictions::assertAllowed($account, Restriction::LISTING);
 
-            return $operation($this->vehicle($request, $id, ownerWrite: true));
+            $vehicle = $this->vehicle($request, $id, ownerWrite: true);
+            $result = $operation($vehicle);
+            $vehicle->touch();
+
+            return $result;
         }, 3);
     }
 
@@ -160,7 +164,7 @@ class VehiclePhotoController extends Controller
     private function vehicle(Request $request, int $id, bool $ownerWrite = false): Transportlidzeklis
     {
         if (! $ownerWrite && $request->routeIs('admin.vehicle.photos.*')) {
-            return Transportlidzeklis::findOrFail($id);
+            return Transportlidzeklis::where('statuss', '!=', Transportlidzeklis::DRAFT)->findOrFail($id);
         }
 
         $owner = $request->user()->pakalpojumuSniedzejs;

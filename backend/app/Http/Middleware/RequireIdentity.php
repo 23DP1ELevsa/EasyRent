@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Identity\IdentityVerification;
 use Closure;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -11,9 +12,14 @@ class RequireIdentity
 {
     public function handle(Request $request, Closure $next, string $role, string $operation = 'start'): Response
     {
+        return $this->check($request, $role, $operation) ?? $next($request);
+    }
+
+    public function check(Request $request, string $role, string $operation = 'start'): ?JsonResponse
+    {
         $user = $request->user();
         if ($user->loma !== $role) {
-            return $next($request);
+            return null;
         }
 
         $demo = IdentityVerification::demoEnabled();
@@ -24,6 +30,6 @@ class RequireIdentity
             return response()->json(['code' => 'demo_identity_only', 'message' => __('app.demoIdentityOnly')], 403);
         }
 
-        return $next($request);
+        return null;
     }
 }

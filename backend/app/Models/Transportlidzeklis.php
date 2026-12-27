@@ -13,11 +13,12 @@ class Transportlidzeklis extends Model
 {
     public const PUBLISHED = 'pieejams';
     public const UNPUBLISHED = 'neaktivs';
+    public const DRAFT = 'draft';
 
     protected $table = 'transportlidzeklis';
     protected $primaryKey = 'transportlidzeklis_id';
 
-    protected $hidden = ['insurance'];
+    protected $hidden = ['insurance', 'draft_settings', 'views_count'];
 
     protected $fillable = [
         'sniedzejs_id',
@@ -56,22 +57,25 @@ class Transportlidzeklis extends Model
         'blocked_dates' => 'array',
         'archived_at' => 'datetime',
         'moderation_hidden_at' => 'datetime',
+        'published_at' => 'datetime',
+        'draft_settings' => 'array',
+        'views_count' => 'integer',
     ];
 
     public function scopeListed(Builder $query): void
     {
-        $query->whereNull('archived_at')->whereNull('moderation_hidden_at')
+        $query->where('statuss', '!=', self::DRAFT)->whereNull('archived_at')->whereNull('moderation_hidden_at')
             ->whereHas('sniedzejs.persona', fn ($persona) => $persona->whereDoesntHave('restrictions', fn ($restrictions) => $restrictions->blocking()));
     }
 
     public function scopePublished(Builder $query): void
     {
-        $query->where('statuss', '!=', self::UNPUBLISHED);
+        $query->where('statuss', self::PUBLISHED);
     }
 
     public function isPublished(): bool
     {
-        return $this->statuss !== self::UNPUBLISHED;
+        return $this->statuss === self::PUBLISHED;
     }
 
     public function scopeWithPhotoSummary(Builder $query): void

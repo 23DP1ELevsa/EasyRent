@@ -24,7 +24,17 @@ class TransportlidzeklaFoto extends Model
 
     public function publicUrl(): string
     {
-        return route('transport.public-photos.show', array_filter([
+        return $this->url('transport.public-photos.show');
+    }
+
+    public function ownerUrl(): string
+    {
+        return $this->url('transport.owner-photos.show');
+    }
+
+    private function url(string $route): string
+    {
+        return route($route, array_filter([
             $this->transportlidzeklis_id,
             $this->getKey(),
             'v' => $this->content_hash ? substr($this->content_hash, 0, 16) : null,

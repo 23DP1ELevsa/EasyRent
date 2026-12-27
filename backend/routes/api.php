@@ -80,7 +80,8 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
     Route::delete('/favorites/{id}', [TransportController::class, 'removeFavorite'])->whereNumber('id');
 
     Route::prefix('transport')->group(function () {
-        Route::post('/', [TransportController::class, 'store'])->middleware(RequireIdentity::class.':pakalpojumu_sniedzejs');
+        Route::get('/mine', [TransportController::class, 'mine']);
+        Route::post('/', [TransportController::class, 'store']);
         Route::get('/{id}/calendar', [VehicleCalendarController::class, 'calendar'])->whereNumber('id')->middleware('throttle:60,1,calendar');
         Route::post('/{id}/blocks', [VehicleCalendarController::class, 'changeBlock'])->whereNumber('id')->middleware('throttle:30,1,blocks');
         Route::match(['put', 'delete'], '/{id}/blocks/{block}', [VehicleCalendarController::class, 'changeBlock'])
@@ -88,7 +89,7 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
         Route::put('/{id}', [TransportController::class, 'update'])->whereNumber('id');
         Route::delete('/{id}', [TransportController::class, 'destroy'])->whereNumber('id');
         Route::get('/{id}/photos', [VehiclePhotoController::class, 'index'])->whereNumber('id');
-        Route::get('/{id}/photos/{photo}', [VehiclePhotoController::class, 'show'])->whereNumber(['id', 'photo']);
+        Route::get('/{id}/photos/{photo}', [VehiclePhotoController::class, 'show'])->whereNumber(['id', 'photo'])->name('transport.owner-photos.show');
         Route::post('/{id}/photos', [VehiclePhotoController::class, 'store'])->middleware('throttle:10,1')->whereNumber('id');
         Route::post('/{id}/photos/{photo}', [VehiclePhotoController::class, 'replace'])->middleware('throttle:10,1')->whereNumber(['id', 'photo']);
         Route::patch('/{id}/photos/{photo}/primary', [VehiclePhotoController::class, 'makePrimary'])->whereNumber(['id', 'photo']);

@@ -1,6 +1,6 @@
 <template>
   <template v-if="section !== 'overview'">
-    <p v-if="vehicles.length === 0" class="surface account-panel">{{ t('dashboard.noFleet') }}</p>
+    <p v-if="vehicles.length === 0 || (section === 'calendar' && choices.length === 0)" class="surface account-panel">{{ t('dashboard.noFleet') }}</p>
     <template v-else-if="section === 'calendar'">
       <p>{{ t('dashboard.choose') }}</p>
       <v-autocomplete
@@ -20,13 +20,40 @@
       </button>
     </template>
     <template v-else>
+      <div class="fleet-filters">
+        <v-select
+          v-model="status"
+          density="comfortable"
+          hide-details
+          :items="statusOptions"
+          :label="t('availability.publication')"
+          variant="outlined"
+        />
+        <v-select
+          v-model="sort"
+          density="comfortable"
+          hide-details
+          :items="sortOptions"
+          :label="t('listing.sort')"
+          variant="outlined"
+        />
+        <v-select
+          v-model="direction"
+          density="comfortable"
+          hide-details
+          :items="directionOptions"
+          :label="t('listing.order')"
+          variant="outlined"
+        />
+      </div>
+      <p v-if="filtered.length === 0" class="surface account-panel">{{ t('listing.noResults') }}</p>
       <div class="fleet-grid">
         <RentalVehicleCard
-          v-for="item in vehicles.slice((page - 1) * 6, page * 6)"
+          v-for="item in filtered.slice((page - 1) * 6, page * 6)"
           :key="item.transportlidzeklis_id"
           v-bind="card(item)"
           @calendar="calendar(item)"
-          @details="detail = item"
+          @details="detailId = item.transportlidzeklis_id"
           @edit="manage(item)"
         />
       </div>
@@ -44,7 +71,7 @@
     :model-value="!!detail"
     :title="t('map.vehicleDetails')"
     width="580"
-    @update:model-value="detail = null"
+    @update:model-value="detailId = null"
   >
     <RentalVehicleCard
       v-if="detail"
@@ -75,7 +102,7 @@
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { isVehicleAvailable } from '@/utils/rentalPricing'
-  import { useVehicleLabels } from '@/utils/vehicleLabels'
+  import { publicationStatus, useVehicleLabels } from '@/utils/vehicleLabels'
 
   const props = defineProps({
     providerId: { type: Number, required: true },
@@ -88,9 +115,37 @@
   const { typeLabel, buildVehicleDetails } = useVehicleLabels()
   const { width } = useDisplay()
   const mobile = computed(() => width.value < 768)
-  const detail = ref(null)
+  const detailId = ref(null)
+  const detail = computed(() => props.vehicles.find(vehicle => vehicle.transportlidzeklis_id === detailId.value))
+  const status = ref('all')
+  const sort = ref('published_at')
+  const direction = ref('descending')
+  const statusOptions = computed(() => ['all', 'draft', 'pieejams', 'neaktivs'].map(value => ({ value, title: t('listing.states.' + value) })))
+  const sortOptions = computed(() => ['published_at', 'updated_at', 'dienas_nomas_cena', 'views_count'].map(value => ({ value, title: t('listing.sortFields.' + value) })))
+  const directionOptions = computed(() => ['descending', 'ascending'].map(value => ({ value, title: t('listing.' + value) })))
+  const filtered = computed(() => {
+    const key = sort.value
+    const valueOf = vehicle => {
+      const value = vehicle[key]
+      if (value == null) return null
+      return key.endsWith('_at') ? Date.parse(value) : Number(value)
+    }
+    const matches = props.vehicles.filter(vehicle => status.value === 'all' || publicationStatus(vehicle) === status.value)
+    // The filter already created a new array. Keep sorting compatible with the supported browsers.
+    // eslint-disable-next-line unicorn/no-array-sort
+    return matches.sort((a, b) => {
+      const left = valueOf(a)
+      const right = valueOf(b)
+      if (left == null && right != null) return 1
+      if (left != null && right == null) return -1
+      return (direction.value === 'ascending' ? left - right : right - left) || b.transportlidzeklis_id - a.transportlidzeklis_id
+    })
+  })
   const page = ref(1)
-  const pages = computed(() => Math.ceil(props.vehicles.length / 6))
+  const pages = computed(() => Math.ceil(filtered.value.length / 6))
+  watch([status, sort, direction], () => {
+    page.value = 1
+  })
   watch(pages, n => {
     page.value = Math.max(1, Math.min(n, page.value))
   })
@@ -100,19 +155,20 @@
   const types = ref([])
   const typeOptions = computed(() => types.value.map(type => ({ title: typeLabel(type.nosaukums), value: type.veids_id })))
   const selectedId = ref()
-  const choices = computed(() => props.vehicles.map(v => ({
+  const calendarVehicles = computed(() => props.vehicles.filter(vehicle => vehicle.statuss !== 'draft'))
+  const choices = computed(() => calendarVehicles.value.map(v => ({
     name: [v.marka, v.modelis, v.registracijas_numurs].filter(Boolean).join(' '), id: v.transportlidzeklis_id,
   })))
-  const selected = computed(() => props.vehicles.find(v => v.transportlidzeklis_id === selectedId.value))
+  const selected = computed(() => calendarVehicles.value.find(v => v.transportlidzeklis_id === selectedId.value))
   watch(choices, list => {
     if (!selected.value) selectedId.value = list[0]?.id
   }, { immediate: true })
 
   function card (vehicle) {
-    return { vehicle, canEdit: true, available: isVehicleAvailable(vehicle), details: buildVehicleDetails(vehicle), showReviews: false }
+    return { vehicle, canEdit: true, ownerListing: true, available: isVehicleAvailable(vehicle), details: buildVehicleDetails(vehicle), showReviews: false }
   }
   function calendar (item) {
-    detail.value = null
+    detailId.value = null
     selectedId.value = item.transportlidzeklis_id
     emit('calendar', item)
   }
@@ -130,7 +186,7 @@
         loading = false
       }
     }
-    detail.value = null
+    detailId.value = null
     if (item) manager.value?.openEditVehicle(item)
     else adding.value = true
   }
@@ -138,6 +194,7 @@
 </script>
 <style scoped>
 .fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 18px; }
+.fleet-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 12px; margin-bottom: 16px; }
 .calendar-choice { display: flex; align-items: center; padding: 16px; text-align: start; gap: 14px; }
 .calendar-choice span { flex: 1; }
 .calendar-choice strong { display: block; color: var(--er-primary-strong); }
