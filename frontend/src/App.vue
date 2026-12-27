@@ -24,6 +24,9 @@
               :class="{ 'is-active': route.path === MAP_ROUTE || route.path.startsWith('/company/') }"
               :to="MAP_ROUTE"
             >{{ t('app.nav.map') }}</RouterLink>
+            <RouterLink class="nav-link" :class="{ 'is-active': route.path === FAQ_ROUTE }" :to="FAQ_ROUTE">
+              {{ t('faq.short') }}
+            </RouterLink>
             <template v-if="user">
               <v-menu location="bottom end">
                 <template #activator="{ props }">
@@ -116,6 +119,12 @@
           :title="t('app.nav.map')"
           @click="goMapFromDrawer"
         />
+        <v-list-item
+          :active="route.path === FAQ_ROUTE"
+          prepend-icon="mdi-help-circle-outline"
+          :title="t('faq.short')"
+          @click="closeDrawerAndRun(() => navigateTo(FAQ_ROUTE))"
+        />
         <template v-if="user">
           <v-list-item
             v-if="user.loma === 'administrators'"
@@ -178,7 +187,7 @@
   import { confirmUnsavedChanges, finishLogoutNavigation, setDiscardPrompt } from '@/components/useUnsavedChanges'
   import VehicleSelectionMenu from '@/components/VehicleSelectionMenu.vue'
   import { loadComponent } from '@/pwa/state'
-  import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, MESSAGES_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
+  import { ADMIN_ROUTE, AUTH_ROUTE, FAQ_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, MESSAGES_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
   import { clearAuthSession, getStoredUser, googlePending, logoutRequest, syncCurrentUser } from '@/services/auth'
   import { chatUnread, chatUpdates, resetChatActivity, useChatPolling } from '@/stores/chat'
   import { syncFavorites } from '@/stores/favorites'
@@ -264,7 +273,7 @@
   }
 
   function redirectLockedProfile () {
-    if (profileLocked.value && ![PROFILE_ROUTE, SUPPORT_ROUTE].includes(route.path)) {
+    if (profileLocked.value && ![PROFILE_ROUTE, SUPPORT_ROUTE, FAQ_ROUTE].includes(route.path)) {
       router.replace(PROFILE_ROUTE)
     }
   }

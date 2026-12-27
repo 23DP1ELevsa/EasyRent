@@ -22,6 +22,7 @@ declare module 'vue-router/auto-routes' {
     '/admin/[[section]]': RouteRecordInfo<'/admin/[[section]]', '/admin/:section?', { section?: ParamValueZeroOrOne<true> }, { section?: ParamValueZeroOrOne<false> }>,
     '/auth': RouteRecordInfo<'/auth', '/auth', Record<never, never>, Record<never, never>>,
     '/company/[id]': RouteRecordInfo<'/company/[id]', '/company/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
+    '/faq': RouteRecordInfo<'/faq', '/faq', Record<never, never>, Record<never, never>>,
     '/forgot-password': RouteRecordInfo<'/forgot-password', '/forgot-password', Record<never, never>, Record<never, never>>,
     '/map': RouteRecordInfo<'/map', '/map', Record<never, never>, Record<never, never>>,
     '/messages': RouteRecordInfo<'/messages', '/messages', Record<never, never>, Record<never, never>>,
@@ -57,6 +58,10 @@ declare module 'vue-router/auto-routes' {
     }
     'src/pages/company/[id].vue': {
       routes: '/company/[id]'
+      views: never
+    }
+    'src/pages/faq.vue': {
+      routes: '/faq'
       views: never
     }
     'src/pages/forgot-password.vue': {

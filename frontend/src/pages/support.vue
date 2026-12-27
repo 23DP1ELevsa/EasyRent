@@ -2,6 +2,9 @@
   <v-container class="support-page">
     <v-card class="pa-5" variant="outlined">
       <h1 class="mb-3">{{ label('support') }}</h1>
+      <v-btn class="mb-3" color="primary" prepend-icon="mdi-help-circle-outline" :to="FAQ_ROUTE" variant="tonal">
+        {{ t('faq.title') }}
+      </v-btn>
       <p class="mb-5">{{ label('supportDetail') }}</p>
       <v-alert v-if="error || sent" class="mb-4" :type="error ? 'error' : 'success'" variant="tonal" role="status">
         {{ error || label('supportSent') }}
@@ -14,7 +17,7 @@
         <v-btn color="primary" :disabled="!contactReady" :loading="sending" type="submit">{{ label('supportSend') }}</v-btn>
       </v-form>
     </v-card>
-    <v-card class="pa-5 mt-4" variant="outlined">
+    <v-card id="invoice-recovery" class="pa-5 mt-4" variant="outlined">
       <h2 class="mb-3">{{ label('invoiceRecovery') }}</h2>
       <v-alert v-if="invoiceFeedback" class="mb-4" :type="invoiceError ? 'error' : 'info'" variant="tonal" role="status">{{ invoiceFeedback }}</v-alert>
       <v-form :disabled="recovering" @submit.prevent="recoverInvoice">
@@ -32,6 +35,7 @@
   import { useAdminFormat } from '@/admin/format'
   import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
   import { useUnsavedChanges } from '@/components/useUnsavedChanges'
+  import { FAQ_ROUTE } from '@/router/paths'
   import { getStoredUser } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
   import { useLocale } from '@/stores/locale'

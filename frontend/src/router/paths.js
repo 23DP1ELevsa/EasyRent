@@ -9,6 +9,8 @@ export const PROFILE_ROUTE = '/profile'
 export const MESSAGES_ROUTE = '/messages'
 export const ADMIN_ROUTE = '/admin'
 export const SUPPORT_ROUTE = '/support'
+export const FAQ_ROUTE = '/faq'
+export const INVOICE_RECOVERY_ROUTE = { path: SUPPORT_ROUTE, hash: '#invoice-recovery' }
 
 export function conversationRoute (id) {
   return { path: MESSAGES_ROUTE, query: id ? { conversation: id } : {} }

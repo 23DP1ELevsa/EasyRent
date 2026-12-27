@@ -52,6 +52,7 @@
           <div class="d-flex align-center ga-2">
             <h1>{{ label(section) }}</h1>
             <v-btn
+              v-if="section !== 'faq'"
               :aria-label="t('claims.refresh')"
               icon="mdi-refresh"
               :loading="loading"
@@ -93,6 +94,8 @@
           <v-skeleton-loader v-if="loading && !dashboard" :aria-label="label('loading')" type="card, card" />
           <AdminDashboard v-else-if="dashboard && !error" :aria-busy="loading" :data="dashboard" />
         </template>
+
+        <AdminFaq v-else-if="section === 'faq'" />
 
         <section v-else :aria-label="label(section)" class="admin-table-panel">
           <div class="admin-filters">
@@ -342,6 +345,7 @@
   import { useRoute, useRouter } from 'vue-router'
   import { useDisplay } from 'vuetify'
   import AdminDashboard from '@/admin/AdminDashboard.vue'
+  import AdminFaq from '@/admin/AdminFaq.vue'
   import AdminRecordDetails from '@/admin/AdminRecordDetails.vue'
   import { stateColor, useAdminFormat } from '@/admin/format'
   import { allReportReasons, durations, messagingRestriction, restrictionTypes, sectionPath, sections } from '@/admin/sections'
@@ -370,9 +374,9 @@
   const filters = ref({})
   const expanded = ref(false)
   const total = ref(0)
-  const visibleFilters = computed(() => mdAndUp.value || expanded.value ? definition.value.filters : [])
+  const visibleFilters = computed(() => mdAndUp.value || expanded.value ? definition.value.filters ?? [] : [])
   const filterCount = computed(() => Object.entries(filters.value).filter(([key, value]) => key !== 'q' && value != null && value !== '').length)
-  const sortOptions = computed(() => definition.value.columns.filter(c => c.sort).map(c => ({ title: label(c.label), value: c.sort })))
+  const sortOptions = computed(() => (definition.value.columns ?? []).filter(c => c.sort).map(c => ({ title: label(c.label), value: c.sort })))
   const sortKey = ref(null)
   const direction = ref('desc')
   const perPage = ref(25)
@@ -455,6 +459,11 @@
   function queueRefresh (wait = 160) {
     clearTimeout(timer)
     listRequest?.abort()
+    if (section.value === 'faq') {
+      error.value = ''
+      loading.value = false
+      return
+    }
     loading.value = true
     timer = setTimeout(refresh, typeof wait === 'number' ? wait : 160)
   }

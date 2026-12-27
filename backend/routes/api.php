@@ -3,6 +3,8 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\RentalAssistantController;
 use App\Http\Controllers\ContactController;
+use App\Http\Controllers\FaqController;
+use App\Http\Controllers\AdminFaqController;
 use App\Http\Controllers\IdentityController;
 use App\Http\Middleware\RequireIdentity;
 use App\Http\Controllers\TransportController;
@@ -45,6 +47,7 @@ Route::get('/health', function () {
 
 Route::post('/contact', [ContactController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':contact']);
 Route::post('/support/invoice', [InvoiceRecoveryController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':invoice_recovery']);
+Route::get('/faq', FaqController::class)->name('faq.index');
 
 Route::get('/rental-assistant/status', [RentalAssistantController::class, 'status'])
     ->withoutMiddleware(App\Http\Middleware\StatefulFrontendRequests::class);
@@ -193,6 +196,11 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministr
     Route::put('/transport/veidi/{id}', [TransportVeidsController::class, 'update'])->whereNumber('id');
 
     Route::prefix('admin')->group(function () {
+        Route::get('/faq', [AdminFaqController::class, 'index']);
+        Route::post('/faq/categories', [AdminFaqController::class, 'category']);
+        Route::put('/faq/categories/{id}', [AdminFaqController::class, 'category'])->whereNumber('id');
+        Route::post('/faq/entries', [AdminFaqController::class, 'entry']);
+        Route::put('/faq/entries/{id}', [AdminFaqController::class, 'entry'])->whereNumber('id');
         Route::get('/claims', [AdminDataController::class, 'claims']);
         Route::post('/claims/{id}/{action}', [ClaimController::class, 'change'])
             ->whereNumber('id')->whereIn('action', ['review', 'resolve', 'retry', 'grant_cancel', 'deny_cancel'])->middleware('throttle:30,1,claim');
