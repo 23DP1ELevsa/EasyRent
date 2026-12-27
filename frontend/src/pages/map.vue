@@ -10,6 +10,7 @@
         <div class="browse-view">
           <MapViewSwitch v-model="viewMode" :compact="isMobile" />
           <v-btn
+            v-if="rentalAssistantEnabled"
             :aria-label="t('rentalAssistant.title')"
             color="primary"
             :icon="isMobile || isMap ? 'mdi-creation-outline' : undefined"
@@ -402,13 +403,6 @@
           variant="text"
           @click="openReviews(detailVehicle); detailVehicle = null"
         >{{ copy.reviews }}</v-btn>
-        <v-btn
-          block
-          class="mt-2"
-          min-height="46"
-          variant="tonal"
-          @click="openCompany(vehicleProviders.get(detailVehicle.transportlidzeklis_id)?.id)"
-        >{{ copy.viewProvider }}</v-btn>
       </template>
     </RentalDialog>
 
@@ -422,113 +416,13 @@
       @select="useNextPeriod"
     />
 
-    <v-dialog max-width="760" :model-value="reviewDialog" @update:model-value="closeReview">
-      <v-card class="rental-dialog__card">
-        <v-card-title class="font-weight-bold d-flex align-center justify-space-between">
-          <div>
-            <div>{{ copy.reviews }}</div>
-            <div v-if="reviewVehicle" class="text-caption opacity-70">
-              {{ reviewVehicle.marka }} {{ reviewVehicle.modelis }}
-            </div>
-          </div>
-          <v-chip v-if="reviewStats.count > 0" color="amber" size="small" variant="tonal">
-            ★ {{ formatRating(reviewStats.average) }} ({{ reviewStats.count }})
-          </v-chip>
-        </v-card-title>
-        <v-divider />
-        <v-card-text class="pa-4">
-          <v-alert
-            v-if="!user"
-            class="mb-3"
-            density="compact"
-            type="info"
-            variant="tonal"
-          >
-            {{ copy.reviewClientOnly }}
-          </v-alert>
-          <v-alert
-            v-else-if="!isClient"
-            class="mb-3"
-            density="compact"
-            type="warning"
-            variant="tonal"
-          >
-            {{ copy.reviewProviderBlocked }}
-          </v-alert>
-
-          <ContentSkeleton v-if="canReview && reviewLoading" aria-hidden="true" class="mb-4" :count="1" kind="form" />
-          <v-card v-else-if="canReview && !reviewLoadFailed" class="mb-4" variant="outlined">
-            <v-card-text class="pa-4 d-flex flex-column ga-3">
-              <div class="text-subtitle-2 font-weight-bold">
-                {{ ownReview ? copy.reviewEditOwn : copy.reviewAdd }}
-              </div>
-              <v-rating
-                v-model="reviewForm.vertejums"
-                active-color="amber"
-                empty-icon="mdi-star-outline"
-                full-icon="mdi-star"
-                :half-increments="false"
-                length="5"
-              />
-              <v-textarea
-                v-model="reviewForm.komentars"
-                auto-grow
-                counter="2000"
-                density="compact"
-                :label="copy.reviewComment"
-                rows="3"
-                variant="outlined"
-              />
-              <div class="d-flex justify-end">
-                <v-btn color="primary" :loading="reviewSaving" @click="submitReview">
-                  {{ ownReview ? copy.reviewSaveChanges : copy.reviewAdd }}
-                </v-btn>
-              </div>
-            </v-card-text>
-          </v-card>
-
-          <div class="text-subtitle-2 font-weight-bold mb-2">{{ copy.reviewAll }}</div>
-          <ContentSkeleton v-if="reviewLoading" :count="2" :label="copy.reviewLoading" />
-          <v-alert v-else-if="reviewLoadFailed" type="error" variant="tonal">
-            {{ reviewError }} <v-btn variant="text" @click="loadVehicleReviews(reviewVehicle.transportlidzeklis_id)">{{ copy.retry }}</v-btn>
-          </v-alert>
-          <EmptyState v-else-if="vehicleReviews.length === 0" icon="mdi-comment-outline" :title="copy.reviewEmpty" />
-          <div v-else class="d-flex flex-column ga-3">
-            <v-card v-for="review in vehicleReviews" :key="review.atsauksme_id" variant="outlined">
-              <v-card-text class="pa-3">
-                <div class="d-flex align-center justify-space-between ga-3">
-                  <div class="text-subtitle-2 font-weight-bold">{{ reviewerName(review) }}</div>
-                  <div class="text-caption opacity-70">{{ formatReviewDate(review.datums || review.updated_at) }}</div>
-                </div>
-                <div class="d-flex align-center ga-2 mt-1">
-                  <v-rating
-                    active-color="amber"
-                    empty-icon="mdi-star-outline"
-                    full-icon="mdi-star"
-                    length="5"
-                    :model-value="Number(review.vertejums || 0)"
-                    readonly
-                    size="small"
-                  />
-                  <span class="text-caption">{{ review.vertejums }}/5</span>
-                </div>
-                <div class="mt-2 text-body-2">{{ review.komentars || copy.reviewNoComment }}</div>
-                <template v-if="user && Number(review.klients_id) !== Number(clientId)">
-                  <ReportButton target="review" :target-id="review.atsauksme_id" />
-                  <ReportButton target="user" :target-id="review.klients?.persona?.persona_id" />
-                </template>
-              </v-card-text>
-            </v-card>
-          </div>
-        </v-card-text>
-        <v-card-actions class="px-4 pb-4">
-          <v-spacer />
-          <v-btn v-if="!user" variant="text" @click="router.push(AUTH_ROUTE)">{{ copy.login }}</v-btn>
-          <v-btn color="primary" variant="text" @click="closeReview">{{ copy.close }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
+    <VehicleReviewsDialog
+      v-if="reviewVehicle"
+      :key="reviewVehicle.transportlidzeklis_id"
+      :user="user"
+      :vehicle="reviewVehicle"
+      @close="reviewVehicle = null"
+    />
   </div>
 </template>
 
@@ -540,7 +434,6 @@
   import BackToTop from '@/components/BackToTop.vue'
   import ContentSkeleton from '@/components/ContentSkeleton.vue'
   import EmptyState from '@/components/EmptyState.vue'
-  import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import MapViewSwitch from '@/components/MapViewSwitch.vue'
   import NextRentalPeriod from '@/components/NextRentalPeriod.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
@@ -548,18 +441,19 @@
   import RentalPointList from '@/components/RentalPointList.vue'
   import RentalSearchPeriod from '@/components/RentalSearchPeriod.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
-  import ReportButton from '@/components/ReportButton.vue'
   import { useAvailabilitySearch } from '@/components/useAvailabilitySearch'
   import VehicleManager from '@/components/VehicleManager.vue'
+  import VehicleReviewsDialog from '@/components/VehicleReviewsDialog.vue'
   import { catalogEntry, companyFromCatalog } from '@/router/catalogHistory'
   import { AUTH_ROUTE, MAP_ROUTE, RENTAL_ASSISTANT_ROUTE } from '@/router/paths'
   import { apiFetch, getStoredUser } from '@/services/auth'
+  import { isRentalAssistantEnabled } from '@/services/rentalAssistant'
   import { fetchVehicleTypes } from '@/services/vehicleTypes'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { comparisonPeriod } from '@/stores/vehicleSelection'
   import { formatPublicAddress, toValidCoordinate } from '@/utils/addressNavigation'
-  import { formatDateTime, formatDate as formatReviewDate, localFields, minute } from '@/utils/calendar'
+  import { formatDateTime, localFields, minute } from '@/utils/calendar'
   import { activeRentalFilters, countActiveRentalFilters, createRentalFilters, filterRentalPoints, hasValidPriceRange, pointsInMapBounds, sortRentalVehicles } from '@/utils/rentalFilters'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import 'leaflet/dist/leaflet.css'
@@ -570,7 +464,8 @@
   const restored = entry.snapshot
   const restoring = ref(Boolean(restored))
   const mapReady = ref(false)
-  const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
+  const rentalAssistantEnabled = ref(false)
+  const { t, getIntlLocale, formatPrice } = useLocale()
   const { buildVehicleDetails, attributeLabel, typeLabel, licenceLabel } = useVehicleLabels()
   const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
   const copy = computed(() => t('map'))
@@ -668,28 +563,9 @@
   }, { flush: 'post' })
 
   const manager = ref(null)
-  const reviewDialog = ref(false)
-  const reviewLoading = ref(false)
-  const reviewSaving = ref(false)
-  const reviewError = ref('')
-  const reviewLoadFailed = ref(false)
-  const reviewSuccess = ref('')
   const reviewVehicle = ref(null)
-  const vehicleReviews = ref([])
-  const reviewForm = ref({
-    vertejums: 0,
-    komentars: '',
-  })
 
   const snackbar = ref({ show: false, text: '', color: 'error' })
-  watch(reviewError, value => {
-    if (value && !reviewLoadFailed.value) notifyError(value)
-  })
-
-  watch(reviewSuccess, value => {
-    if (value) notifySuccess(value)
-  })
-
   watch(
     () => snackbar.value.show,
     visible => {
@@ -720,19 +596,8 @@
     },
   )
 
-  const originalReview = ref('')
-  let reviewRequest = 0
-  const confirmReviewDiscard = useUnsavedChanges(() => reviewDialog.value && JSON.stringify(reviewForm.value) !== originalReview.value)
-
-  async function closeReview () {
-    if (reviewSaving.value || !await confirmReviewDiscard()) return
-    reviewRequest++
-    reviewDialog.value = false
-  }
-
   const isClient = computed(() => user.value?.loma === 'klients')
   const isProvider = computed(() => user.value?.loma === 'pakalpojumu_sniedzejs')
-  const clientId = computed(() => user.value?.klients?.klients_id || null)
 
   const providerId = computed(() =>
     user.value?.pakalpojumuSniedzejs?.sniedzejs_id || user.value?.pakalpojumu_sniedzejs?.sniedzejs_id || null,
@@ -900,26 +765,6 @@
   }
 
   const mappablePoints = computed(() => filteredPoints.value.map(point => withResolvedCoordinates(point)))
-
-  const ownReview = computed(() => {
-    if (!clientId.value) return null
-    return vehicleReviews.value.find(review => Number(review.klients_id) === Number(clientId.value)) || null
-  })
-
-  const canReview = computed(() => Boolean(user.value?.persona_id && isClient.value))
-
-  const reviewStats = computed(() => {
-    const count = vehicleReviews.value.length
-    if (!count) {
-      return { count: 0, average: 0 }
-    }
-
-    const sum = vehicleReviews.value.reduce((total, review) => total + Number(review.vertejums || 0), 0)
-    return {
-      count,
-      average: sum / count,
-    }
-  })
 
   let L
   let mapInstance = null
@@ -1116,124 +961,8 @@
     return providerId.value && vehicle.sniedzejs_id === providerId.value
   }
 
-  function reviewerName (review) {
-    const persona = review?.klients?.persona
-    if (!persona) return t('profile.roles.client')
-    const fullName = `${persona.vards || ''} ${persona.uzvards || ''}`.trim()
-    return fullName || t('profile.roles.client')
-  }
-
-  function resetReviewForm () {
-    if (ownReview.value) {
-      reviewForm.value = {
-        vertejums: Number(ownReview.value.vertejums || 0),
-        komentars: ownReview.value.komentars || '',
-      }
-      return
-    }
-
-    reviewForm.value = {
-      vertejums: 0,
-      komentars: '',
-    }
-  }
-
-  async function loadVehicleReviews (transportlidzeklisId) {
-    const request = ++reviewRequest
-    reviewLoading.value = true
-    reviewLoadFailed.value = false
-    reviewError.value = ''
-
-    try {
-      const response = await apiFetch(`/api/atsauksmes?transportlidzeklis_id=${transportlidzeklisId}`)
-      const result = await response.json()
-
-      if (request !== reviewRequest) return
-      if (!response.ok) {
-        reviewLoadFailed.value = true
-        reviewError.value = result?.message || copy.value.messages.reviewLoadFailed
-        vehicleReviews.value = []
-        return
-      }
-
-      vehicleReviews.value = Array.isArray(result?.atsauksmes) ? result.atsauksmes : []
-      resetReviewForm()
-      originalReview.value = JSON.stringify(reviewForm.value)
-    } catch {
-      if (request !== reviewRequest) return
-      reviewLoadFailed.value = true
-      reviewError.value = copy.value.messages.reviewLoadError
-      vehicleReviews.value = []
-    } finally {
-      if (request === reviewRequest) reviewLoading.value = false
-    }
-  }
-
-  async function openReviews (vehicle) {
+  function openReviews (vehicle) {
     reviewVehicle.value = vehicle
-    reviewSuccess.value = ''
-    reviewError.value = ''
-    vehicleReviews.value = []
-    resetReviewForm()
-    originalReview.value = JSON.stringify(reviewForm.value)
-    reviewDialog.value = true
-    await loadVehicleReviews(vehicle.transportlidzeklis_id)
-  }
-
-  async function submitReview () {
-    if (!reviewVehicle.value) return
-
-    if (!canReview.value) {
-      reviewError.value = copy.value.messages.reviewOnlyClients
-      return
-    }
-
-    if (!Number.isInteger(Number(reviewForm.value.vertejums)) || Number(reviewForm.value.vertejums) < 1 || Number(reviewForm.value.vertejums) > 5) {
-      reviewError.value = copy.value.messages.reviewRatingRequired
-      return
-    }
-
-    reviewSaving.value = true
-    reviewError.value = ''
-    reviewSuccess.value = ''
-
-    try {
-      const payload = {
-        vertejums: Number(reviewForm.value.vertejums),
-        komentars: (reviewForm.value.komentars || '').trim() || null,
-      }
-
-      let url = `/api/atsauksmes`
-      let method = 'POST'
-
-      if (ownReview.value?.atsauksme_id) {
-        url = `/api/atsauksmes/${ownReview.value.atsauksme_id}`
-        method = 'PUT'
-      } else {
-        payload.transportlidzeklis_id = reviewVehicle.value.transportlidzeklis_id
-      }
-
-      const response = await apiFetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-
-      const result = await response.json()
-      if (!response.ok) {
-        reviewError.value = result?.message || copy.value.messages.reviewSaveFailed
-        return
-      }
-
-      reviewSuccess.value = result?.message || copy.value.messages.reviewSaved
-      originalReview.value = JSON.stringify(reviewForm.value)
-      await loadVehicleReviews(reviewVehicle.value.transportlidzeklis_id)
-      await loadTransport({ quiet: true })
-    } catch {
-      reviewError.value = copy.value.messages.reviewSaveError
-    } finally {
-      reviewSaving.value = false
-    }
   }
 
   function openCalendar (vehicle) {
@@ -1529,6 +1258,9 @@
     }
     void loadTransport()
     void loadTypes()
+    void isRentalAssistantEnabled().then(enabled => {
+      rentalAssistantEnabled.value = enabled
+    })
   })
 
   onBeforeUnmount(() => {
@@ -1551,7 +1283,6 @@
         zoom: mapInstance?.getZoom(),
       })
     }
-    reviewRequest++
     disposed = true
     mobileQuery.removeEventListener('change', handleViewportChange)
     visualViewport?.removeEventListener('resize', updateVisualViewport)
@@ -2038,20 +1769,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .map-page :deep(*) { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; } }
 
-.rental-dialog__card :deep(.v-card-title) { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
-.rental-dialog__card :deep(.v-card-title .v-chip) { flex: 0 0 auto; }
-.rental-dialog__card :deep(.v-card-actions) { border-top: 1px solid var(--er-stroke); background: var(--er-panel-soft); }
-.rental-dialog__card :deep(.v-card-actions .v-btn) { min-height: 44px; border-radius: 999px; }
-.rental-dialog__card :deep(.v-card-actions .v-spacer) { min-width: 0; }
-.rental-dialog__card :deep(.v-card--variant-outlined) { border: 1px solid var(--er-stroke); border-radius: 18px; background: var(--er-surface-strong); box-shadow: none; }
-.rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 18px !important; }
 .dialog-state { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; padding: 28px 20px; border: 1px dashed var(--er-stroke); border-radius: 18px; background: var(--er-panel-soft); color: var(--er-text-muted); font-size: .875rem; line-height: 1.6; text-align: center; }
 .dialog-state .v-icon { color: var(--er-primary); }
-@media (max-width: 599px) {
- .rental-dialog__card :deep(.v-card-actions) { gap: 8px; }
- .rental-dialog__card :deep(.v-card-actions .v-btn) { font-size: .75rem; flex: 1 1 auto; }
- .rental-dialog__card :deep(.v-card-actions .v-spacer) { display: none; }
- .rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 14px !important; }
-}
 
 </style>

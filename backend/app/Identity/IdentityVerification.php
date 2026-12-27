@@ -35,6 +35,14 @@ final class IdentityVerification
             && ! $verified->where('is_demo', false)->exists();
     }
 
+    public static function publicStatus(Persona $user): string
+    {
+        $verified = Verification::where('persona_id', $user->getKey())->where('is_demo', false)
+            ->where('statuss', 'verified')->whereNotNull('verified_at')->exists();
+
+        return $verified ? 'verified' : (self::verified($user) ? 'demo' : 'unverified');
+    }
+
     private function provider(string $method): IdentityProvider
     {
         abort_unless(self::demoEnabled(), 404);

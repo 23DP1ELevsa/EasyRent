@@ -12,6 +12,8 @@ use App\Http\Controllers\AccountDeletionController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProviderProfileController;
+use App\Http\Controllers\ProviderProfilePhotoController;
 use App\Http\Controllers\RezervacijaController;
 use App\Http\Controllers\NomasLigumsController;
 use App\Http\Controllers\NodosanasAktsController;
@@ -43,6 +45,8 @@ Route::get('/health', function () {
 Route::post('/contact', [ContactController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':contact']);
 Route::post('/support/invoice', [InvoiceRecoveryController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':invoice_recovery']);
 
+Route::get('/rental-assistant/status', [RentalAssistantController::class, 'status'])
+    ->withoutMiddleware(App\Http\Middleware\StatefulFrontendRequests::class);
 Route::post('/rental-assistant', RentalAssistantController::class)
     ->middleware([RequireCompletedProfile::class, 'throttle:rental-assistant']);
 
@@ -64,6 +68,10 @@ Route::middleware([RequireCompletedProfile::class, 'throttle:120,1,public-catalo
     });
 
     Route::get('/atsauksmes', [AtsauksmeController::class, 'index']);
+    Route::get('/providers/{id}', [ProviderProfileController::class, 'show'])->whereNumber('id');
+    Route::get('/providers/{id}/reviews', [ProviderProfileController::class, 'reviews'])->whereNumber('id');
+    Route::get('/providers/{id}/photo', [ProviderProfilePhotoController::class, 'show'])
+        ->whereNumber('id')->name('providers.photo');
 });
 
 Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedEmail::class, RequireCompletedProfile::class])->group(function () {
@@ -151,6 +159,9 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
         Route::post('/', [AtsauksmeController::class, 'store']);
         Route::put('/{id}', [AtsauksmeController::class, 'update'])->whereNumber('id');
     });
+
+    Route::post('/profile/provider-photo', [ProviderProfilePhotoController::class, 'store'])->middleware('throttle:10,1,provider-photo');
+    Route::delete('/profile/provider-photo', [ProviderProfilePhotoController::class, 'destroy'])->middleware('throttle:10,1,provider-photo');
 });
 
 Route::prefix('profile')->middleware(['auth:sanctum', RequireActiveAccount::class])->group(function () {

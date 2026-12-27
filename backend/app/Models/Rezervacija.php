@@ -71,6 +71,18 @@ class Rezervacija extends Model
         return $this->return_required || $this->faktiskais_sakums !== null;
     }
 
+    public function scopeSuccessfullyCompleted(Builder $query): void
+    {
+        $query->where('apmaksas_statuss', 'apmaksata')
+            ->whereNotNull('returned_at')->whereNotNull('return_signed_at')
+            ->whereNull(['cancelled_at', 'expired_at', 'no_show_reported_at', 'no_show_closed_at']);
+    }
+
+    public function review(): HasOne
+    {
+        return $this->hasOne(Atsauksme::class, 'rezervacija_id');
+    }
+
     public function canExportCalendar(): bool
     {
         return $this->reservation_status === 'confirmed' && ! $this->expired_at

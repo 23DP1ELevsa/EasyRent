@@ -166,6 +166,7 @@ class AccountDeletionController extends Controller
         }
 
         if ($provider = $persona->pakalpojumuSniedzejs) {
+            $provider->profilePhoto()->delete();
             $provider->transportlidzekli()->where('statuss', Transportlidzeklis::DRAFT)->update([
                 'archived_at' => now(),
                 'draft_settings' => null,

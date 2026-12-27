@@ -64,13 +64,22 @@ class RezervacijaController extends Controller
         ])->withExists(['maksajumi as invoice_available' => fn ($query) => $query
             ->where('statuss', 'apstiprinats')->whereNotNull('rekins')])->orderByDesc('izveides_datums');
 
+        $reviewable = collect();
         if ($persona->loma === 'klients') {
             $klients = $this->resolveAuthorizedClient($request);
             if ($klients instanceof \Illuminate\Http\JsonResponse) {
                 return $klients;
             }
 
-            $query->where('klients_id', $klients->klients_id);
+            $query->where('klients_id', $klients->klients_id)
+                ->with('review:atsauksme_id,rezervacija_id,vertejums,komentars,moderation_hidden_at');
+
+            if (! $persona->restrictions()->active()->where('veids', Restriction::REVIEW)->exists()) {
+                $reviewable = $klients->rezervacijas()->successfullyCompleted()
+                    ->whereHas('transportlidzeklis.sniedzejs', fn ($provider) => $provider->publicProfile()
+                        ->where('persona_id', '!=', $persona->getKey()))
+                    ->pluck('rezervacija_id')->flip();
+            }
         } elseif ($persona->loma === 'pakalpojumu_sniedzejs') {
             $sniedzejs = $this->resolveAuthorizedProvider($request);
             if ($sniedzejs instanceof \Illuminate\Http\JsonResponse) {
@@ -90,12 +99,16 @@ class RezervacijaController extends Controller
                 ->with('refunds:maksajums_id,amount_cents,status,requested_at,refunded_at')
             : $q->select('rezervacija_id', 'is_test', 'statuss', 'summa', 'refund_status')]);
 
-        $reservations = $query->get()->each(function (Rezervacija $reservation) use ($persona) {
+        $reservations = $query->get()->each(function (Rezervacija $reservation) use ($persona, $reviewable) {
             $reservation->append('reservation_status');
             $reservation->showDepositStatus();
             $reservation->setAttribute('can_cancel_paid', $reservation->canCancelPaid());
             if ($persona->loma === 'klients') {
                 $reservation->setAttribute('calendar_available', $reservation->canExportCalendar());
+                $review = $reservation->review;
+                $canReview = $reviewable->has($reservation->getKey()) && ! $review?->moderation_hidden_at;
+                $reservation->setAttribute('can_review', $canReview);
+                $reservation->setRelation('review', $canReview ? $review?->makeHidden('moderation_hidden_at') : null);
             }
             if ($reservation->apmaksas_statuss === 'neapmaksata') {
                 $reservation->setAttribute('server_time', now()->toISOString());

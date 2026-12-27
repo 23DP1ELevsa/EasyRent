@@ -35,7 +35,10 @@ class ReportController extends Controller
                 $id = (int) $data['objekta_id'];
                 $accessible = match ($data['objekta_veids']) {
                     'vehicle' => Transportlidzeklis::listed()->whereKey($id)->lockForUpdate()->first(),
-                    'review' => Atsauksme::visible()->whereHas('transportlidzeklis', fn ($query) => $query->listed())
+                    'review' => Atsauksme::visible()->where(fn ($query) => $query
+                        ->whereHas('transportlidzeklis', fn ($vehicle) => $vehicle->listed())
+                        ->orWhere(fn ($trust) => $trust->fromCompletedRental()
+                            ->whereHas('transportlidzeklis.sniedzejs', fn ($provider) => $provider->publicProfile())))
                         ->whereKey($id)->lockForUpdate()->first(),
                     'user' => $this->canReportUser($fresh, $id),
                 };

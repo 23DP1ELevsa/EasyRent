@@ -10,8 +10,9 @@ import { routes } from 'vue-router/auto-routes'
 import { confirmUnsavedChanges } from '@/components/useUnsavedChanges'
 import { loadFailure, reportLoadFailure } from '@/pwa/state'
 import { googlePending, syncCurrentUser } from '@/services/auth'
+import { isRentalAssistantEnabled } from '@/services/rentalAssistant'
 import { startLoading } from '@/stores/loading'
-import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, isAdminPath, PROFILE_ROUTE, RESET_PASSWORD_ROUTE, SUPPORT_ROUTE, VERIFY_EMAIL_ROUTE } from './paths'
+import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, RENTAL_ASSISTANT_ROUTE, RESET_PASSWORD_ROUTE, SUPPORT_ROUTE, VERIFY_EMAIL_ROUTE } from './paths'
 
 // The return URL is navigation only. Drop Stripe redirect parameters before any API call.
 const returned = new URL(window.location.href)
@@ -32,6 +33,11 @@ const router = createRouter({
 
 const navigationTasks = new WeakMap()
 router.beforeEach((to, from) => confirmUnsavedChanges(to, from))
+router.beforeEach(async to => {
+  if (to.name === RENTAL_ASSISTANT_ROUTE && !await isRentalAssistantEnabled()) {
+    return { path: MAP_ROUTE, replace: true }
+  }
+})
 router.beforeEach(async to => {
   if ([FORGOT_PASSWORD_ROUTE, RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE, SUPPORT_ROUTE].includes(to.path)) {
     return

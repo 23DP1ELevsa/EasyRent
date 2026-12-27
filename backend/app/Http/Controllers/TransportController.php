@@ -15,6 +15,7 @@ use App\Models\Rezervacija;
 use App\Models\TransportlidzeklaFoto;
 use App\Models\Transportlidzeklis;
 use App\Support\DrivingLicence;
+use App\Support\ProviderTrust;
 use App\Support\RentalAvailability;
 use App\Support\RentalPricing;
 use App\Support\RentalSettings;
@@ -230,6 +231,7 @@ class TransportController extends Controller
         $viewer = $request->user('sanctum')?->getKey();
         VehicleViews::record($request, $transport, $viewer);
         VehicleCatalog::expose($transport, $viewer, $now);
+        $transport->setAttribute('provider_trust', ProviderTrust::summary($transport->sniedzejs_id));
 
         return response()->json($transport)->header('Cache-Control', 'no-store');
     }

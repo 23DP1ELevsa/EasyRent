@@ -2,9 +2,12 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class PakalpojumuSniedzejs extends Model
 {
@@ -62,6 +65,30 @@ class PakalpojumuSniedzejs extends Model
     public function persona(): BelongsTo
     {
         return $this->belongsTo(Persona::class, 'persona_id', 'persona_id');
+    }
+
+    public function scopePublicProfile(Builder $query): void
+    {
+        $query->whereHas('persona', fn (Builder $person) => $person
+            ->where('loma', 'pakalpojumu_sniedzejs')->where('profile_completed', true)
+            ->whereDoesntHave('restrictions', fn (Builder $restrictions) => $restrictions->blocking()));
+    }
+
+    public function reservations(): HasManyThrough
+    {
+        return $this->hasManyThrough(Rezervacija::class, Transportlidzeklis::class,
+            'sniedzejs_id', 'transportlidzeklis_id');
+    }
+
+    public function reviews(): HasManyThrough
+    {
+        return $this->hasManyThrough(Atsauksme::class, Transportlidzeklis::class,
+            'sniedzejs_id', 'transportlidzeklis_id');
+    }
+
+    public function profilePhoto(): HasOne
+    {
+        return $this->hasOne(ProviderProfilePhoto::class, 'sniedzejs_id');
     }
 
     public function transportlidzekli(): HasMany

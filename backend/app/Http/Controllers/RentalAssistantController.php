@@ -15,8 +15,18 @@ use Illuminate\Validation\Rule;
 
 final class RentalAssistantController extends Controller
 {
+    public function status(): JsonResponse
+    {
+        return response()->json(['enabled' => RentalAssistantModel::enabled()])
+            ->header('Cache-Control', 'no-store');
+    }
+
     public function __invoke(Request $request, RentalAssistantModel $model, RentalAssistantSearch $search): JsonResponse
     {
+        if (! RentalAssistantModel::enabled()) {
+            return response()->json(['code' => 'disabled'], 503);
+        }
+
         if (! $request->isJson() || strlen($request->getContent()) > 8192) {
             return response()->json(['code' => 'invalid_message'], 422);
         }
@@ -65,9 +75,6 @@ final class RentalAssistantController extends Controller
             ]);
         }
 
-        if (! RentalAssistantModel::enabled()) {
-            return response()->json(['code' => 'disabled'], 503);
-        }
         if ($state['turns'] >= 12) {
             return response()->json(['code' => 'conversation_limit'], 422);
         }

@@ -16,7 +16,9 @@ class Atsauksme extends Model
     protected $table = 'atsauksme';
     protected $primaryKey = 'atsauksme_id';
 
+    protected $hidden = ['rezervacija_id'];
     protected $fillable = [
+        'rezervacija_id',
         'klients_id',
         'transportlidzeklis_id',
         'vertejums',
@@ -31,7 +33,17 @@ class Atsauksme extends Model
 
     public function scopeVisible(Builder $query): void
     {
-        $query->whereNull('moderation_hidden_at');
+        $query->whereNull($query->qualifyColumn('moderation_hidden_at'));
+    }
+
+    public function scopeFromCompletedRental(Builder $query): void
+    {
+        $query->whereHas('reservation', fn (Builder $booking) => $booking->successfullyCompleted());
+    }
+
+    public function reservation(): BelongsTo
+    {
+        return $this->belongsTo(Rezervacija::class, 'rezervacija_id');
     }
 
     public function klients(): BelongsTo

@@ -34,7 +34,13 @@
         {{ t('listing.publishedOn', { date: date(vehicle.published_at) }) }}
       </p>
       <div v-if="showLocation && provider" class="rental-vehicle__location">
-        <button class="rental-vehicle__provider" :disabled="preview" type="button" @click="$emit('select-provider')">
+        <button
+          v-if="!providerTrust"
+          class="rental-vehicle__provider"
+          :disabled="preview"
+          type="button"
+          @click="$emit('select-provider')"
+        >
           <v-icon icon="mdi-storefront-outline" size="17" />{{ provider.name }}
         </button>
         <span v-if="preview" class="rental-vehicle__address">{{ [provider.address, provider.city].filter(Boolean).join(', ') }}</span>
@@ -46,6 +52,10 @@
       </div>
       <RentalRates v-if="!showDetails && vehicle.dienas_nomas_cena" details :vehicle="vehicle" />
       <DepositSummary :compact="showDetails" :pricing="vehicle" />
+      <ProviderTrustCard v-if="providerTrust" :profile="providerTrust" @profile="$emit('profile')" />
+      <v-btn v-else-if="!showDetails && publicListing && vehicle.sniedzejs_id && route.path !== profilePath" :to="profileLink" variant="tonal">
+        {{ t('trust.profile') }}
+      </v-btn>
       <v-btn
         v-if="(canEdit && vehicle.statuss !== 'draft') || (canReserve && !showDetails)"
         class="calendar-link"
@@ -89,9 +99,12 @@
 </template>
 
 <script setup>
-  import { computed, watch } from 'vue'
+  import { computed, shallowRef, watch } from 'vue'
+  import { useRoute } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
+  import { companyFromCatalog } from '@/router/catalogHistory'
+  import { buildCompanyRoute, MAP_ROUTE } from '@/router/paths'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { recordVehicleView } from '@/stores/vehicleSelection'
@@ -99,6 +112,7 @@
   import CompareVehicleButton from './CompareVehicleButton.vue'
   import DepositSummary from './DepositSummary.vue'
   import FavoriteButton from './FavoriteButton.vue'
+  import ProviderTrustCard from './ProviderTrustCard.vue'
   import RentalRates from './RentalRates.vue'
 
   const props = defineProps({
@@ -118,7 +132,8 @@
     showReviews: { type: Boolean, default: true },
     showLocation: { type: Boolean, default: true },
   })
-  defineEmits(['calendar', 'details', 'reviews', 'reserve', 'edit', 'select-provider', 'next'])
+  defineEmits(['calendar', 'details', 'reviews', 'reserve', 'edit', 'select-provider', 'next', 'profile'])
+  const route = useRoute()
   const { t, getIntlLocale, formatRating } = useLocale()
   const { typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
   const published = computed(() => props.vehicle.statuss === 'pieejams')
@@ -129,11 +144,25 @@
   const number = value => numberFormatter.value.format(value ?? 0)
   const notice = computed(() => props.canEdit && props.vehicle.statuss !== 'draft' ? listingNotice(props.vehicle) : '')
   const visibleDetails = computed(() => props.showDetails ? props.details.filter(detail => !detail.isRegistration).slice(0, 2) : props.details)
+  const providerTrust = shallowRef(null)
+  const profilePath = computed(() => buildCompanyRoute(props.vehicle.sniedzejs_id))
+  const profileLink = computed(() => route.path === MAP_ROUTE ? companyFromCatalog(props.vehicle.sniedzejs_id) : profilePath.value)
 
-  watch(() => !props.showDetails && publicListing.value && props.vehicle.transportlidzeklis_id, id => {
+  watch(() => !props.showDetails && publicListing.value && props.vehicle.transportlidzeklis_id, async (id, _, onCleanup) => {
+    providerTrust.value = null
     if (!id) return
     recordVehicleView(id)
-    apiFetch('/api/transport/' + id, { cache: 'no-store' }).catch(() => {})
+    const request = new AbortController()
+    onCleanup(() => request.abort())
+    try {
+      const response = await apiFetch('/api/transport/' + id, { cache: 'no-store', signal: request.signal })
+      if (response.ok) {
+        const data = await response.json()
+        if (!request.signal.aborted) providerTrust.value = data.provider_trust ?? null
+      }
+    } catch {
+      // The public profile link remains available when the summary cannot be loaded.
+    }
   }, { immediate: true })
 </script>
 

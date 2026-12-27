@@ -4,10 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Atsauksme;
 use App\Models\Persona;
+use App\Models\Rezervacija;
 use App\Models\LietotajaIerobezojums as Restriction;
 use App\Support\AccountRestrictions;
 use App\Models\Transportlidzeklis;
-use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -62,8 +63,7 @@ class AtsauksmeController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'transportlidzeklis_id' => ['required', 'integer',
-                Rule::exists('transportlidzeklis', 'transportlidzeklis_id')->whereNot('statuss', Transportlidzeklis::DRAFT)],
+            'rezervacija_id' => ['required', 'integer', 'min:1'],
             'vertejums' => ['required', 'integer', 'between:1,5'],
             'komentars' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -73,29 +73,28 @@ class AtsauksmeController extends Controller
             return response()->json(['message' => __('app.reviewSignInToAdd')], 403);
         }
 
-        $vehicle = Transportlidzeklis::listed()->with('sniedzejs')->findOrFail($data['transportlidzeklis_id']);
-        $review = DB::transaction(function () use ($request, $vehicle, $klients, $data) {
-            $this->ensureCanWrite($request->user(), $vehicle);
+        $booking = $klients->rezervacijas()->findOrFail($data['rezervacija_id']);
+        try {
+            $review = DB::transaction(function () use ($request, $booking, $data) {
+                $locked = $this->lockReviewableBooking($request->user(), $booking);
+                abort_if($locked->review()->exists(), 409, __('trust.review_exists'));
 
-            return Atsauksme::updateOrCreate(
-                [
-                    'klients_id' => $klients->klients_id,
-                    'transportlidzeklis_id' => $data['transportlidzeklis_id'],
-                ],
-                [
+                return $locked->review()->create([
+                    'klients_id' => $locked->klients_id,
+                    'transportlidzeklis_id' => $locked->transportlidzeklis_id,
                     'vertejums' => $data['vertejums'],
                     'komentars' => $data['komentars'] ?? null,
-                    'datums' => Carbon::today(),
-                ]
-            );
-        }, 3);
-
-        $statusCode = $review->wasRecentlyCreated ? 201 : 200;
+                    'datums' => now()->toDateString(),
+                ]);
+            }, 3);
+        } catch (UniqueConstraintViolationException) {
+            abort(409, __('trust.review_exists'));
+        }
 
         return response()->json([
-            'message' => $review->wasRecentlyCreated ? __('app.reviewAdded') : __('app.reviewUpdated'),
+            'message' => __('app.reviewAdded'),
             'atsauksme' => $review->load(Atsauksme::PUBLIC_AUTHOR_RELATIONS),
-        ], $statusCode);
+        ], 201);
     }
 
     public function update(Request $request, int $id)
@@ -119,14 +118,14 @@ class AtsauksmeController extends Controller
             return response()->json(['message' => __('app.reviewEditForbidden')], 403);
         }
 
-        $vehicle = Transportlidzeklis::listed()->with('sniedzejs')->findOrFail($review->transportlidzeklis_id);
-        DB::transaction(function () use ($request, $vehicle, $review, $data) {
-            $this->ensureCanWrite($request->user(), $vehicle);
-            $review = Atsauksme::whereKey($review->getKey())->lockForUpdate()->firstOrFail();
+        $booking = $klients->rezervacijas()->find($review->rezervacija_id);
+        abort_unless($booking, 409, __('trust.review_requires_return'));
+        DB::transaction(function () use ($request, $booking, $review, $data) {
+            $locked = $this->lockReviewableBooking($request->user(), $booking);
+            $review = $locked->review()->whereKey($review->getKey())->visible()->lockForUpdate()->firstOrFail();
             $review->update([
                 'vertejums' => $data['vertejums'],
                 'komentars' => $data['komentars'] ?? null,
-                'datums' => Carbon::today(),
             ]);
         }, 3);
 
@@ -136,15 +135,24 @@ class AtsauksmeController extends Controller
         ]);
     }
 
-    private function ensureCanWrite(Persona $actor, Transportlidzeklis $vehicle): void
+    private function lockReviewableBooking(Persona $actor, Rezervacija $booking): Rezervacija
     {
-        $ownerId = $vehicle->sniedzejs->persona_id;
+        $vehicle = $booking->transportlidzeklis()->with('sniedzejs')->firstOrFail();
+        $ownerId = (int) $vehicle->sniedzejs->persona_id;
+        abort_if($ownerId === (int) $actor->getKey(), 403, __('trust.review_self'));
         $accounts = Persona::lockActiveAccounts($actor->getKey(), $ownerId);
-        $locked = Transportlidzeklis::whereKey($vehicle->getKey())->lockForUpdate()->firstOrFail();
-        AccountRestrictions::assertCurrent($actor, $accounts[$actor->getKey()]);
-        AccountRestrictions::assertAllowed($accounts[$actor->getKey()], Restriction::REVIEW);
-        abort_if($locked->archived_at || $locked->moderation_hidden_at || AccountRestrictions::block($accounts[$ownerId]),
-            404, __('app.notFound'));
+        $account = $accounts[$actor->getKey()];
+        AccountRestrictions::assertCurrent($actor, $account);
+        AccountRestrictions::assertAllowed($account, Restriction::REVIEW);
+        abort_unless($account->loma === 'klients', 403, __('app.reviewSignInToAdd'));
+        abort_unless($vehicle->sniedzejs()->publicProfile()->exists(), 404, __('app.notFound'));
+
+        Transportlidzeklis::whereKey($vehicle->getKey())->lockForUpdate()->firstOrFail();
+        $locked = Rezervacija::whereKey($booking->getKey())->where('klients_id', $booking->klients_id)
+            ->where('transportlidzeklis_id', $vehicle->getKey())->successfullyCompleted()->lockForUpdate()->first();
+        abort_unless($locked, 409, __('trust.review_requires_return'));
+
+        return $locked;
     }
 
     private function resolveAuthorizedClient(Request $request): ?\App\Models\Klients

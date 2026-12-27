@@ -23,7 +23,10 @@
       >{{ t('dashboard.add') }}</v-btn>
     </template>
     <GoogleRole v-if="rolePending" />
-    <ProfilePersonalData v-else-if="setup || section === 'personal'" v-model="persona" />
+    <template v-else-if="setup || section === 'personal'">
+      <ProfilePersonalData v-model="persona" />
+      <ProviderPhotoSettings v-if="!setup && provider && providerId" :provider-id="Number(providerId)" />
+    </template>
     <NotificationPreferences v-else-if="section === 'notifications'" />
     <IdentityVerification v-else-if="section === 'identity'" class="account-panel surface" />
     <ProfileSecurity v-else-if="section === 'security'" v-model="persona" />
@@ -113,6 +116,7 @@
   import ProfilePersonalData from '@/components/profile/ProfilePersonalData.vue'
   import ProfileReservations from '@/components/profile/ProfileReservations.vue'
   import ProfileSecurity from '@/components/profile/ProfileSecurity.vue'
+  import ProviderPhotoSettings from '@/components/profile/ProviderPhotoSettings.vue'
   import ProviderStatistics from '@/components/profile/ProviderStatistics.vue'
   import ProviderVehicles from '@/components/profile/ProviderVehicles.vue'
   import { profileSections } from '@/components/profile/sections'

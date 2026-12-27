@@ -4,16 +4,21 @@ namespace Tests\Feature;
 
 use App\Mail\ContactMessageMail;
 use App\Models\Atsauksme;
+use App\Models\IdentitatesVerifikacija;
 use App\Models\Klients;
 use App\Models\PakalpojumuSniedzejs;
 use App\Models\Persona;
+use App\Models\Rezervacija;
 use App\Models\TransportliedzieklsVeids;
 use App\Models\Transportlidzeklis;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
@@ -216,11 +221,23 @@ class AuthContactAndReviewTest extends TestCase
         $provider = $this->createProviderPersona();
         $type = $this->createVehicleType();
         $vehicle = $this->createVehicle($provider, $type);
+        $booking = $this->createReviewBooking($author, $vehicle);
 
         Sanctum::actingAs($author);
 
+        $this->postJson('/api/atsauksmes', ['transportlidzeklis_id' => $vehicle->getKey(), 'vertejums' => 4])
+            ->assertUnprocessable()->assertJsonValidationErrors('rezervacija_id');
+        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonPath('0.can_review', false);
+        $this->postJson('/api/atsauksmes', ['rezervacija_id' => $booking->getKey(), 'vertejums' => 4])->assertConflict();
+        $booking->forceFill(['returned_at' => now()->subDay()])->save();
+        $this->postJson('/api/atsauksmes', ['rezervacija_id' => $booking->getKey(), 'vertejums' => 4])->assertConflict();
+        $booking->forceFill(['return_signed_at' => now()->subDay()])->save();
+        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonPath('0.can_review', true);
+
         $createdReview = $this->postJson('/api/atsauksmes', [
-            'transportlidzeklis_id' => $vehicle->transportlidzeklis_id,
+            'rezervacija_id' => $booking->getKey(),
+            'transportlidzeklis_id' => 999,
+            'klients_id' => $otherClient->klients->getKey(),
             'vertejums' => 4,
             'komentars' => 'Initial review comment',
         ]);
@@ -230,7 +247,15 @@ class AuthContactAndReviewTest extends TestCase
         $createdReview
             ->assertCreated()
             ->assertJsonPath('message', 'Atsauksme pievienota.');
+        $this->assertDatabaseHas('atsauksme', [
+            'atsauksme_id' => $reviewId, 'rezervacija_id' => $booking->getKey(),
+            'klients_id' => $author->klients->getKey(), 'transportlidzeklis_id' => $vehicle->getKey(),
+        ]);
+        $this->assertTrue(Schema::hasIndex('atsauksme', ['rezervacija_id'], 'unique'));
+        $this->postJson('/api/atsauksmes', ['rezervacija_id' => $booking->getKey(), 'vertejums' => 1])->assertConflict();
+        $this->getJson('/api/rezervacijas')->assertOk()->assertJsonPath('0.review.atsauksme_id', $reviewId);
 
+        $this->travel(2)->days();
         $this->putJson('/api/atsauksmes/'.$reviewId, [
             'vertejums' => 5,
             'komentars' => 'Updated review comment',
@@ -238,16 +263,147 @@ class AuthContactAndReviewTest extends TestCase
             ->assertOk()
             ->assertJsonPath('message', 'Atsauksme atjaunināta.')
             ->assertJsonPath('atsauksme.vertejums', 5)
+            ->assertJsonPath('atsauksme.datums', $createdReview->json('atsauksme.datums'))
             ->assertJsonPath('atsauksme.komentars', 'Updated review comment');
+
+        $anotherBooking = $this->createReviewBooking($author, $vehicle, [
+            'returned_at' => now()->subDay(), 'return_signed_at' => now()->subDay(),
+        ]);
+        $this->postJson('/api/atsauksmes', ['rezervacija_id' => $anotherBooking->getKey(), 'vertejums' => 2])->assertCreated();
 
         Sanctum::actingAs($otherClient);
 
+        $this->postJson('/api/atsauksmes', ['rezervacija_id' => $booking->getKey(), 'vertejums' => 5])->assertNotFound();
         $this->putJson('/api/atsauksmes/'.$reviewId, [
             'vertejums' => 2,
             'komentars' => 'Should not be allowed',
         ])
             ->assertForbidden()
             ->assertJsonPath('message', 'Nav atļauts rediģēt cita klienta atsauksmi.');
+    }
+
+    public function test_reviews_reject_self_reviews_and_unsuccessful_rentals(): void
+    {
+        $author = $this->createClientPersona();
+        $provider = $this->createProviderPersona();
+        $vehicle = $this->createVehicle($provider, $this->createVehicleType());
+        $signed = ['returned_at' => now()->subDay(), 'return_signed_at' => now()->subDay()];
+        Sanctum::actingAs($author);
+
+        foreach ([
+            ['apmaksas_statuss' => 'neapmaksata'],
+            ['cancelled_at' => now()],
+            ['expired_at' => now()],
+            ['no_show_reported_at' => now()],
+            ['no_show_closed_at' => now()],
+        ] as $state) {
+            $booking = $this->createReviewBooking($author, $vehicle, $state + $signed);
+            $this->postJson('/api/atsauksmes', ['rezervacija_id' => $booking->getKey(), 'vertejums' => 5])->assertConflict();
+        }
+
+        $self = PakalpojumuSniedzejs::create($provider->only([
+            'iela', 'majas_numurs', 'pilseta', 'pasta_indekss',
+        ]) + ['persona_id' => $author->getKey(), 'registracijas_numurs' => 'SELF-TEST']);
+        $selfVehicle = $this->createVehicle($self, $vehicle->veids);
+        $booking = $this->createReviewBooking($author, $selfVehicle, $signed);
+        $this->postJson('/api/atsauksmes', ['rezervacija_id' => $booking->getKey(), 'vertejums' => 5])->assertForbidden();
+        $this->assertDatabaseCount('atsauksme', 0);
+    }
+
+    public function test_public_provider_trust_uses_completed_rentals_and_moderated_reviews(): void
+    {
+        $client = $this->createClientPersona(['vards' => 'Marta', 'uzvards' => 'Private']);
+        $provider = $this->createProviderPersona(['created_at' => '2025-02-01 10:00:00']);
+        $type = $this->createVehicleType();
+        $published = $this->createVehicle($provider, $type);
+        $archived = $this->createVehicle($provider, $type);
+        $archived->forceFill(['archived_at' => now()])->save();
+        $path = '/api/providers/'.$provider->getKey();
+
+        $this->getJson($path)->assertOk()->assertExactJson([
+            'id' => $provider->getKey(), 'name' => 'Test Provider', 'photo_url' => null,
+            'verification_status' => 'unverified', 'average_rating' => null, 'review_count' => 0,
+            'completed_rentals' => 0, 'member_since' => '2025-02-01',
+        ]);
+        $this->getJson($path.'/reviews')->assertOk()->assertExactJson(['reviews' => [], 'has_more' => false]);
+
+        config(['identity.mode' => 'demo']);
+        $demo = IdentitatesVerifikacija::forceCreate([
+            'persona_id' => $provider->persona_id, 'session_id' => (string) Str::uuid(),
+            'method' => 'smart_id', 'statuss' => 'verified', 'is_demo' => true,
+            'expires_at' => now()->addMinute(), 'verified_at' => now(),
+        ]);
+        $this->getJson($path)->assertOk()->assertJsonPath('verification_status', 'demo');
+        $demo->forceFill(['is_demo' => false])->save();
+
+        Atsauksme::create([
+            'klients_id' => $client->klients->getKey(), 'transportlidzeklis_id' => $published->getKey(),
+            'vertejums' => 1, 'datums' => now()->toDateString(),
+        ]);
+        foreach ([[$published, 5, false], [$archived, 4, false], [$published, 1, true]] as [$vehicle, $rating, $hidden]) {
+            $booking = $this->createReviewBooking($client, $vehicle, [
+                'returned_at' => now()->subDay(), 'return_signed_at' => now()->subDay(),
+            ]);
+            $booking->review()->forceCreate([
+                'klients_id' => $client->klients->getKey(), 'transportlidzeklis_id' => $vehicle->getKey(),
+                'vertejums' => $rating, 'komentars' => 'Review', 'datums' => now()->toDateString(),
+                'moderation_hidden_at' => $hidden ? now() : null,
+            ]);
+        }
+        $this->createReviewBooking($client, $published);
+        $this->getJson($path)->assertOk()->assertJsonPath('verification_status', 'verified')
+            ->assertJsonPath('completed_rentals', 3)->assertJsonPath('review_count', 2)->assertJsonPath('average_rating', 4.5);
+        $this->getJson($path.'/reviews')->assertOk()->assertJsonCount(2, 'reviews')
+            ->assertJsonPath('reviews.0.author', 'Marta')->assertJsonPath('reviews.0.rating', 4)
+            ->assertJsonPath('reviews.0.published_on', now()->toDateString())
+            ->assertJsonMissingPath('reviews.0.klients_id')->assertJsonMissingPath('reviews.0.rezervacija_id');
+        $this->getJson('/api/transport/'.$published->getKey())->assertOk()->assertJsonPath('provider_trust.average_rating', 4.5);
+        $this->getJson('/api/transport?sniedzejs_id='.$provider->getKey().'&statuss=pieejams')
+            ->assertOk()->assertJsonCount(1)->assertJsonMissingPath('0.provider_trust');
+
+        $provider->persona->delete();
+        $this->getJson($path)->assertNotFound();
+        $this->getJson($path.'/reviews')->assertNotFound();
+    }
+
+    public function test_provider_can_publish_replace_and_remove_their_own_profile_photo(): void
+    {
+        $provider = $this->createProviderPersona();
+        $other = $this->createProviderPersona();
+        $client = $this->createClientPersona();
+        $path = '/api/profile/provider-photo';
+        $publicPath = '/api/providers/'.$provider->getKey().'/photo';
+        $this->get($publicPath)->assertNotFound();
+
+        Sanctum::actingAs($client);
+        $this->postJson($path)->assertForbidden();
+        $this->deleteJson($path)->assertForbidden();
+
+        Sanctum::actingAs($provider->persona);
+        $this->post($path, ['photo' => UploadedFile::fake()->image('avatar.png', 640, 480)], ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('photo_url', $publicPath);
+        $this->post($path, ['photo' => UploadedFile::fake()->image('new-avatar.png')], ['Accept' => 'application/json'])->assertOk();
+        $this->assertDatabaseCount('provider_profile_photos', 1);
+        $publicPhoto = $this->get($publicPath)->assertOk()->assertHeader('Content-Type', 'image/jpeg')->getContent();
+        $this->assertSame([320, 320], array_slice(getimagesizefromstring($publicPhoto), 0, 2));
+        $this->getJson('/api/providers/'.$provider->getKey())->assertOk()->assertJsonPath('photo_url', $publicPath);
+
+        Sanctum::actingAs($other->persona);
+        $this->deleteJson($path, ['sniedzejs_id' => $provider->getKey()])->assertNoContent();
+        $this->get($publicPath)->assertOk();
+
+        Sanctum::actingAs($provider->persona);
+        $this->deleteJson($path)->assertNoContent();
+        $this->get($publicPath)->assertNotFound();
+    }
+
+    private function createReviewBooking(Persona $client, Transportlidzeklis $vehicle, array $state = []): Rezervacija
+    {
+        return $client->klients->rezervacijas()->forceCreate($state + [
+            'transportlidzeklis_id' => $vehicle->getKey(), 'apmaksas_statuss' => 'apmaksata',
+            'sakuma_laiks' => now()->subDays(3), 'beigu_laiks' => now()->subDay(),
+            'rezervacijas_datums' => now()->subDays(5)->toDateString(), 'kopa_summa' => 90,
+        ]);
     }
 
     public function test_api_messages_and_validation_follow_accept_language(): void

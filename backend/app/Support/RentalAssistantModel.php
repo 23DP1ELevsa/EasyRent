@@ -16,7 +16,7 @@ final class RentalAssistantModel
 
     public static function enabled(): bool
     {
-        return config('openai.enabled') && trim((string) config('openai.api_key')) !== ''
+        return config('openai.enabled') === true && trim((string) config('openai.api_key')) !== ''
             && trim((string) config('openai.model')) !== '';
     }
 
@@ -38,6 +38,10 @@ final class RentalAssistantModel
 
     public function interpret(string $message, array $state, array $types, string $locale): array
     {
+        if (! self::enabled()) {
+            $this->fail('disabled', 503);
+        }
+
         $model = trim((string) config('openai.model'));
         $schema = RentalAssistantCriteria::schema(array_keys($types));
         $context = json_encode([

@@ -59,6 +59,7 @@
         </template>
       </ReservationDocuments>
       <div class="d-flex align-center flex-wrap ga-2">
+        <ReservationReview v-if="!provider && item.can_review" :booking="item" @changed="emit('sync')" />
         <v-btn
           v-if="item.invoice_available"
           color="primary"
@@ -101,6 +102,7 @@
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import { getVehicleImage } from '@/utils/vehicleVisuals'
   import { rentalState } from './bookings'
+  import ReservationReview from './ReservationReview.vue'
 
   const props = defineProps({ item: { type: Object, required: true }, provider: Boolean, compact: Boolean, history: Boolean })
   const emit = defineEmits(['resume', 'sync'])
