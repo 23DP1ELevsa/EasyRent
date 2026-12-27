@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Identity\IdentityVerification;
+use App\Models\ChatMessage;
 use App\Models\PakalpojumuSniedzejs;
 
 final class ProviderTrust
@@ -19,6 +20,8 @@ final class ProviderTrust
         $person = $provider->persona;
         $ratings = $provider->reviews()->visible()->fromCompletedRental()->toBase()
             ->selectRaw('COUNT(*) as review_count, AVG(vertejums) as average_rating')->first();
+        $replies = ChatMessage::where('sender_id', $person->getKey())->whereNotNull('response_seconds')
+            ->toBase()->selectRaw('COUNT(*) as samples, AVG(response_seconds) as average_seconds')->first();
 
         return [
             'id' => $provider->getKey(),
@@ -30,6 +33,7 @@ final class ProviderTrust
             'completed_rentals' => $provider->reservations()->successfullyCompleted()
                 ->whereHas('klients', fn ($client) => $client->where('persona_id', '!=', $person->getKey()))->count(),
             'member_since' => $person->created_at?->toDateString(),
+            'average_reply_seconds' => $replies->samples >= 3 ? (int) round($replies->average_seconds) : null,
         ];
     }
 

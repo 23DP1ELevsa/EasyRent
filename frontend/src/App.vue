@@ -50,6 +50,20 @@
               variant="flat"
             >{{ t('app.auth.loginRegister') }}<v-icon end size="18">mdi-arrow-right</v-icon></v-btn>
           </nav>
+          <v-btn
+            v-if="chatAccount"
+            :aria-label="t('chat.title') + ' · ' + t('chat.unread', { count: chatUnread })"
+            class="messages-nav"
+            icon
+            size="44"
+            :title="t('chat.title')"
+            :to="MESSAGES_ROUTE"
+            variant="text"
+          >
+            <v-badge color="error" :content="chatUnread" :max="99" :model-value="chatUnread > 0">
+              <v-icon icon="mdi-message-text-outline" size="23" />
+            </v-badge>
+          </v-btn>
           <NotificationCenter v-if="user && !profileLocked" :key="user.persona_id" :admin="user.loma === 'administrators'" />
           <VehicleSelectionMenu v-if="!profileLocked" :can-reserve="!user || user.loma === 'klients'" />
           <AppPreferences />
@@ -111,6 +125,13 @@
             @click="drawer = false"
           />
           <v-list-item :active="route.path === PROFILE_ROUTE" prepend-icon="mdi-account-circle-outline" :title="t('app.auth.profile')" @click="goProfileFromDrawer" />
+          <v-list-item
+            v-if="chatAccount"
+            :active="route.path === MESSAGES_ROUTE"
+            prepend-icon="mdi-message-text-outline"
+            :title="t('chat.title')"
+            @click="closeDrawerAndRun(() => navigateTo(MESSAGES_ROUTE))"
+          />
           <v-list-item v-if="user.loma === 'klients' && !profileLocked" prepend-icon="mdi-heart-outline" :title="t('favorites.title')" @click="closeDrawerAndRun(() => navigateTo(favoritesRoute))" />
           <v-list-item prepend-icon="mdi-logout" :title="t('app.auth.logout')" @click="logout" />
         </template>
@@ -120,11 +141,11 @@
 
     <RouterView v-if="administration" />
     <v-main v-else id="page-start" class="app-main" tabindex="-1">
-      <RouterView :key="route.path === PROFILE_ROUTE ? user?.persona_id : undefined" />
-      <AppFooter v-if="!profileLocked && route.path !== MAP_ROUTE" />
+      <RouterView :key="[PROFILE_ROUTE, MESSAGES_ROUTE].includes(route.path) ? user?.persona_id : undefined" />
+      <AppFooter v-if="!profileLocked && ![MAP_ROUTE, MESSAGES_ROUTE].includes(route.path)" />
     </v-main>
 
-    <BackToTop v-if="route.path !== MAP_ROUTE" :visible="!drawer" />
+    <BackToTop v-if="![MAP_ROUTE, MESSAGES_ROUTE].includes(route.path)" :visible="!drawer" />
     <AppReloadNotice />
     <DiscardChanges ref="discardChanges" />
     <v-snackbar
@@ -157,8 +178,9 @@
   import { confirmUnsavedChanges, finishLogoutNavigation, setDiscardPrompt } from '@/components/useUnsavedChanges'
   import VehicleSelectionMenu from '@/components/VehicleSelectionMenu.vue'
   import { loadComponent } from '@/pwa/state'
-  import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
+  import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, MESSAGES_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
   import { clearAuthSession, getStoredUser, googlePending, logoutRequest, syncCurrentUser } from '@/services/auth'
+  import { chatUnread, chatUpdates, resetChatActivity, useChatPolling } from '@/stores/chat'
   import { syncFavorites } from '@/stores/favorites'
   import { useLoading } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
@@ -197,6 +219,11 @@
   watch(user, syncFavorites, { immediate: true, flush: 'sync' })
   const favoritesRoute = { path: PROFILE_ROUTE, query: { section: 'favorites' } }
   const profileLocked = computed(() => user.value?.profile_completed === false || googlePending.value?.purpose === 'role')
+  const chatAccount = computed(() => !profileLocked.value && ['klients', 'pakalpojumu_sniedzejs'].includes(user.value?.loma)
+    ? user.value.persona_id
+    : null)
+  watch(chatAccount, resetChatActivity, { flush: 'sync' })
+  useChatPolling(() => route.path !== MESSAGES_ROUTE && chatAccount.value, chatUpdates, () => document.hidden ? 120_000 : 25_000)
   const themeMode = ref('light')
   const themeModeClass = computed(() => `theme-${themeMode.value}`)
   const { notificationState, notifyError, setNotificationVisible } = useNotifications()
@@ -334,6 +361,8 @@
 .desktop-nav { align-items: center; gap: 32px; font-size: .875rem; font-weight: 600; }
 .nav-link { text-decoration: none; color: var(--er-night-text); padding-block: 12px; transition: color .18s; }
 .nav-link:hover, .nav-link.is-active { color: var(--er-primary); }
+.messages-nav { color: inherit; }
+.messages-nav.v-btn--active { color: var(--er-primary); }
 .auth-btn { padding-inline: 22px !important; height: 42px !important; }
 .mobile-menu-toggle, .profile-menu-btn { color: var(--er-night-text) !important; }
 .profile-menu-btn { padding-inline: 12px !important; }

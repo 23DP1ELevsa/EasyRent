@@ -6,8 +6,13 @@ export const FORGOT_PASSWORD_ROUTE = '/forgot-password'
 export const RESET_PASSWORD_ROUTE = '/reset-password'
 export const VERIFY_EMAIL_ROUTE = '/verify-email'
 export const PROFILE_ROUTE = '/profile'
+export const MESSAGES_ROUTE = '/messages'
 export const ADMIN_ROUTE = '/admin'
 export const SUPPORT_ROUTE = '/support'
+
+export function conversationRoute (id) {
+  return { path: MESSAGES_ROUTE, query: id ? { conversation: id } : {} }
+}
 
 export function vehicleActionRoute (id, action, period = null) {
   return {

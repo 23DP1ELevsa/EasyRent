@@ -12,7 +12,7 @@ import { loadFailure, reportLoadFailure } from '@/pwa/state'
 import { googlePending, syncCurrentUser } from '@/services/auth'
 import { isRentalAssistantEnabled } from '@/services/rentalAssistant'
 import { startLoading } from '@/stores/loading'
-import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, RENTAL_ASSISTANT_ROUTE, RESET_PASSWORD_ROUTE, SUPPORT_ROUTE, VERIFY_EMAIL_ROUTE } from './paths'
+import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, isAdminPath, MAP_ROUTE, MESSAGES_ROUTE, PROFILE_ROUTE, RENTAL_ASSISTANT_ROUTE, RESET_PASSWORD_ROUTE, SUPPORT_ROUTE, VERIFY_EMAIL_ROUTE } from './paths'
 
 // The return URL is navigation only. Drop Stripe redirect parameters before any API call.
 const returned = new URL(window.location.href)
@@ -63,6 +63,9 @@ router.beforeEach(async to => {
   }
   if (to.path === PROFILE_ROUTE && !persona) {
     return { path: AUTH_ROUTE, query: googleCallback ? { google: 'invalid' } : {}, replace: true }
+  }
+  if (to.path === MESSAGES_ROUTE && !['klients', 'pakalpojumu_sniedzejs'].includes(persona?.loma)) {
+    return { path: persona ? accountHome(persona) : AUTH_ROUTE, replace: true }
   }
 })
 

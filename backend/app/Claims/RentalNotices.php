@@ -12,6 +12,22 @@ use Resend\Exceptions\ErrorException as ResendError;
 
 final class RentalNotices
 {
+    public const CHAT_MESSAGE = 'chat_message';
+
+    public static function unreadCount(int $person): int
+    {
+        return DB::table('rental_notices')->where('persona_id', $person)->whereNull('read_at')->count();
+    }
+
+    public static function message(int $id, int $recipient): void
+    {
+        DB::table('rental_notices')->insert([
+            'persona_id' => $recipient, 'chat_message_id' => $id,
+            'event' => self::CHAT_MESSAGE, 'reference' => 'chat-'.$id,
+            'created_at' => now(), 'processed_at' => now(),
+        ]);
+    }
+
     private static function queue(int $booking, int $recipient, string $event, string $reference, bool $email = true): void
     {
         DB::table('rental_notices')->insertOrIgnore([
@@ -57,6 +73,7 @@ final class RentalNotices
     public static function target(string $event): string
     {
         return match (true) {
+            $event === self::CHAT_MESSAGE => 'messages',
             str_starts_with($event, 'contract_') => 'contract',
             $event === 'handover_required' => 'handover',
             in_array($event, ['return_required', 'overdue'], true) => 'return',
@@ -135,7 +152,7 @@ final class RentalNotices
             }
         }
 
-        $pending = DB::table('rental_notices')->whereNull('processed_at');
+        $pending = DB::table('rental_notices')->whereNotNull('rezervacija_id')->whereNull('processed_at');
         foreach ((clone $pending)->orderBy('id')->limit(200)->get() as $item) {
             // Reserve before sending. An ambiguous timeout must not send duplicate mail.
             if (! (clone $pending)->where('id', $item->id)->update(['processed_at' => now()])) {

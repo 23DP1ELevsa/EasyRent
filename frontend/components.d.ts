@@ -23,6 +23,8 @@ declare module 'vue' {
     BrandLogo: typeof import('./src/components/BrandLogo.vue')['default']
     CalendarEvent: typeof import('./src/components/CalendarEvent.vue')['default']
     CalendarSelection: typeof import('./src/components/CalendarSelection.vue')['default']
+    ChatPhoto: typeof import('./src/components/ChatPhoto.vue')['default']
+    ChatStartButton: typeof import('./src/components/ChatStartButton.vue')['default']
     ClaimForm: typeof import('./src/components/claims/ClaimForm.vue')['default']
     ClaimPanel: typeof import('./src/components/claims/ClaimPanel.vue')['default']
     ContractPreview: typeof import('./src/components/ContractPreview.vue')['default']

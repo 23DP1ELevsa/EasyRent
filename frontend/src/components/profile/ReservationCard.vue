@@ -59,6 +59,7 @@
         </template>
       </ReservationDocuments>
       <div class="d-flex align-center flex-wrap ga-2">
+        <ChatStartButton :reservation-id="Number(item.rezervacija_id)" />
         <ReservationReview v-if="!provider && item.can_review" :booking="item" @changed="emit('sync')" />
         <v-btn
           v-if="item.invoice_available"
@@ -86,6 +87,7 @@
   import { useRoute } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingPrice from '@/components/BookingPrice.vue'
+  import ChatStartButton from '@/components/ChatStartButton.vue'
   import ClaimPanel from '@/components/claims/ClaimPanel.vue'
   import { cancellationDeclined } from '@/components/claims/claims'
   import DepositPanel from '@/components/DepositPanel.vue'

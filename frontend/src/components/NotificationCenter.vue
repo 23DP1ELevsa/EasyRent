@@ -53,13 +53,13 @@
           <button class="item" :disabled="busy" type="button" @click="visit(item)">
             <v-icon :icon="icons[item.target]" size="21" />
             <span>
-              <small>#{{ item.booking }} · {{ actTime(item.created_at) }}</small>
+              <small>{{ item.conversation ? t('chat.title') : '#' + item.booking }} · {{ actTime(item.created_at) }}</small>
               {{ item.message }}
             </span>
           </button>
           <v-btn
             v-if="!item.read"
-            :aria-label="copy.read + ' · #' + item.booking"
+            :aria-label="copy.read + ' · ' + (item.conversation ? t('chat.title') : '#' + item.booking)"
             color="primary"
             :disabled="busy"
             icon="mdi-check"
@@ -84,7 +84,8 @@
 <script setup>
   import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
-  import { ADMIN_ROUTE, PROFILE_ROUTE } from '@/router/paths'
+  import { ADMIN_ROUTE, conversationRoute, PROFILE_ROUTE } from '@/router/paths'
+  import { noticeReads } from '@/stores/chat'
   import { useLocale } from '@/stores/locale'
   import ContentSkeleton from './ContentSkeleton.vue'
   import EmptyState from './EmptyState.vue'
@@ -104,6 +105,7 @@
   const icons = {
     booking: 'mdi-calendar-check-outline', contract: 'mdi-file-document-outline', claim: 'mdi-scale-balance',
     handover: 'mdi-key-outline', return: 'mdi-clipboard-check-outline',
+    messages: 'mdi-message-text-outline',
   }
   const base = '/api/notifications'
   let revision = 0
@@ -162,6 +164,10 @@
   function visit (item) {
     if (!item.read) mark(item)
     open.value = false
+    if (item.conversation) {
+      router.push(conversationRoute(item.conversation))
+      return
+    }
     const query = props.admin
       ? { q: item.booking, claim: item.booking }
       : { section: 'reservations', booking: item.booking, target: item.target }
@@ -175,6 +181,11 @@
   }
 
   watch([open, locale], () => {
+    if (open.value) load()
+  })
+  watch(noticeReads, result => {
+    if (!result) return
+    unread.value = result.unread
     if (open.value) load()
   })
   onMounted(() => {

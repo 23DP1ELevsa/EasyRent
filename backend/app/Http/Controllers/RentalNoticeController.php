@@ -21,11 +21,14 @@ final class RentalNoticeController extends Controller
         $query = $this->mine($request);
         $data = ['unread' => (clone $query)->whereNull('read_at')->count()];
         if (! $request->boolean('count_only')) {
-            $rows = $query->when($request->integer('before'), fn ($q, $id) => $q->where('id', '<', $id))
-                ->orderByDesc('id')->limit(21)->get(['id', 'event', 'rezervacija_id', 'created_at', 'read_at']);
+            $rows = $query->leftJoin('chat_messages', 'chat_messages.id', '=', 'rental_notices.chat_message_id')
+                ->when($request->integer('before'), fn ($q, $id) => $q->where('rental_notices.id', '<', $id))
+                ->orderByDesc('rental_notices.id')->limit(21)->get(['rental_notices.*', 'chat_messages.conversation_id']);
             $data['items'] = $rows->take(20)->map(fn ($row) => [
                 'id' => $row->id, 'booking' => $row->rezervacija_id, 'event' => $row->event,
-                'message' => __('claims.'.$row->event), 'target' => RentalNotices::target($row->event),
+                'conversation' => $row->conversation_id,
+                'message' => $row->event === RentalNotices::CHAT_MESSAGE ? __('chat.incoming') : __('claims.'.$row->event),
+                'target' => RentalNotices::target($row->event),
                 'created_at' => CarbonImmutable::parse($row->created_at)->toISOString(), 'read' => $row->read_at !== null,
             ]);
             $data['more'] = $rows->count() > 20;

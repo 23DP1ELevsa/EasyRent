@@ -12,6 +12,7 @@
         <span v-else>{{ t('trust.noRating') }}</span>
         <span>{{ t('trust.reviews') }} {{ number.format(profile.review_count) }}</span>
         <span>{{ t('trust.completed') }} {{ number.format(profile.completed_rentals) }}</span>
+        <span v-if="profile.average_reply_seconds != null">{{ t('trust.replyTime') }} · {{ formatReplyTime(profile.average_reply_seconds, getIntlLocale()) }}</span>
       </p>
     </div>
     <v-btn
@@ -33,6 +34,7 @@
   import { companyFromCatalog } from '@/router/catalogHistory'
   import { buildCompanyRoute, MAP_ROUTE } from '@/router/paths'
   import { useLocale } from '@/stores/locale'
+  import { formatReplyTime } from '@/utils/trust'
   import ProviderAvatar from './ProviderAvatar.vue'
   import ProviderVerificationBadge from './ProviderVerificationBadge.vue'
 

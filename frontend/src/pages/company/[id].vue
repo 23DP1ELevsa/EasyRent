@@ -18,6 +18,7 @@
                 <AddressNavigation v-if="pickupLocation?.address" class="mt-2" v-bind="pickupLocation">
                   {{ [pickupLocation.address, pickupLocation.city].filter(Boolean).join(' · ') }}
                 </AddressNavigation>
+                <ChatStartButton v-if="(!user || isClient) && vehicles.some(vehicle => vehicle.statuss === 'pieejams')" class="mt-3" :vehicles="vehicles" />
               </div>
             </div>
             <dl class="company-hero__stats">
@@ -362,6 +363,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
+import ChatStartButton from '@/components/ChatStartButton.vue'
 import ContentSkeleton from '@/components/ContentSkeleton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { returnToCatalog } from '@/router/catalogHistory'
@@ -393,6 +395,7 @@ import { formatDate, formatDateTime, localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
 import { useVehicleLabels } from '@/utils/vehicleLabels'
+import { formatReplyTime } from '@/utils/trust'
 
 const route = useRoute()
 const router = useRouter()
@@ -421,6 +424,7 @@ const trustMetrics = computed(() => [
   ['reviews', number.value.format(company.value.review_count)],
   ['completed', number.value.format(company.value.completed_rentals)],
   ['since', company.value.member_since ? formatDate(company.value.member_since) : '—'],
+  ...(company.value.average_reply_seconds == null ? [] : [['replyTime', formatReplyTime(company.value.average_reply_seconds, intlLocale.value)]]),
 ])
 
 const snackbar = ref({ show: false, text: '', color: 'error' })

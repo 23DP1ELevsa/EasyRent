@@ -20,6 +20,7 @@ use App\Http\Controllers\NodosanasAktsController;
 use App\Http\Controllers\ParakstsController;
 use App\Http\Controllers\DepositController;
 use App\Http\Controllers\ClaimController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\RentalNoticeController;
 use App\Http\Controllers\AtsauksmeController;
 use App\Http\Controllers\AdminBookingHistoryController;
@@ -75,6 +76,20 @@ Route::middleware([RequireCompletedProfile::class, 'throttle:120,1,public-catalo
 });
 
 Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedEmail::class, RequireCompletedProfile::class])->group(function () {
+    Route::prefix('messages')->group(function () {
+        Route::get('/updates', [ChatController::class, 'updates'])->middleware('throttle:90,1,chat-updates');
+        Route::get('/conversations', [ChatController::class, 'index'])->middleware('throttle:90,1,chat-list');
+        Route::post('/conversations', [ChatController::class, 'store'])->middleware('throttle:12,1,chat-start');
+        Route::prefix('conversations/{id}')->whereNumber('id')->group(function () {
+            Route::get('/messages', [ChatController::class, 'history'])->middleware('throttle:90,1,chat-history');
+            Route::post('/messages', [ChatController::class, 'send'])->middleware('throttle:20,1,chat-send');
+            Route::patch('/read', [ChatController::class, 'read'])->middleware('throttle:90,1,chat-read');
+            Route::patch('/archive', [ChatController::class, 'archive'])->middleware('throttle:30,1,chat-archive');
+            Route::get('/messages/{message}/photo', [ChatController::class, 'photo'])
+                ->whereNumber('message')->middleware('throttle:180,1,chat-photo')->name('messages.photo');
+        });
+    });
+
     Route::prefix('notifications')->middleware('throttle:90,1,notifications')->group(function () {
         Route::get('/', [RentalNoticeController::class, 'index']);
         Route::patch('/read/{id?}', [RentalNoticeController::class, 'read'])->whereNumber('id');

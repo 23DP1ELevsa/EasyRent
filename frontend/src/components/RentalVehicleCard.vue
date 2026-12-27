@@ -78,6 +78,7 @@
       <p v-if="notice" class="rental-vehicle__notice">{{ notice }}</p>
       <div class="rental-vehicle__actions">
         <v-btn v-if="showDetails" rounded="pill" variant="outlined" @click="$emit('details')">{{ t('map.vehicleDetails') }}</v-btn>
+        <ChatStartButton v-if="!showDetails && publicListing && canReserve" :vehicle-id="Number(vehicle.transportlidzeklis_id)" />
         <CompareVehicleButton v-if="publicListing" class="rental-vehicle__compare" :id="vehicle.transportlidzeklis_id" />
         <v-btn
           v-if="canReserve"
@@ -109,6 +110,7 @@
   import { useLocale } from '@/stores/locale'
   import { recordVehicleView } from '@/stores/vehicleSelection'
   import { publicationStatus, useVehicleLabels } from '@/utils/vehicleLabels'
+  import ChatStartButton from './ChatStartButton.vue'
   import CompareVehicleButton from './CompareVehicleButton.vue'
   import DepositSummary from './DepositSummary.vue'
   import FavoriteButton from './FavoriteButton.vue'
