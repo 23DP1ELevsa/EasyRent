@@ -2,7 +2,7 @@
   <RentalDialog
     v-model="open"
     :is-mobile="mobile"
-    return-focus="#vehicle-selection-menu"
+    :return-focus="returnFocus"
     :title="t('selection.comparison')"
     width="1080"
   >
@@ -84,7 +84,11 @@
   import { useSelectedVehicles } from './useSelectedVehicles'
   import VehicleListingPhoto from './VehicleListingPhoto.vue'
 
-  defineProps({ mobile: Boolean, canReserve: Boolean })
+  defineProps({
+    mobile: Boolean,
+    canReserve: Boolean,
+    returnFocus: { type: String, default: '#vehicle-selection-menu' },
+  })
   const open = defineModel({ type: Boolean, required: true })
   const { t, formatPrice, formatRating, getIntlLocale } = useLocale()
   const { typeLabel, licenceLabel, attributeLabel } = useVehicleLabels()

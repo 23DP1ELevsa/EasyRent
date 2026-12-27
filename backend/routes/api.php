@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\RentalAssistantController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\IdentityController;
 use App\Http\Middleware\RequireIdentity;
@@ -41,6 +42,9 @@ Route::get('/health', function () {
 
 Route::post('/contact', [ContactController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':contact']);
 Route::post('/support/invoice', [InvoiceRecoveryController::class, 'send'])->middleware(['throttle:5,1', VerifyTurnstile::class.':invoice_recovery']);
+
+Route::post('/rental-assistant', RentalAssistantController::class)
+    ->middleware([RequireCompletedProfile::class, 'throttle:rental-assistant']);
 
 Route::get('/transport/{id}/public-photos', [VehiclePhotoController::class, 'publicIndex'])->whereNumber('id');
 Route::get('/transport/{id}/public-photos/{photo}', [VehiclePhotoController::class, 'publicShow'])

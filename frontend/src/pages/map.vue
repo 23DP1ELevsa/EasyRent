@@ -9,6 +9,18 @@
         <h1 v-if="isMap" class="sr-only">{{ copy.drawerTitle }}</h1>
         <div class="browse-view">
           <MapViewSwitch v-model="viewMode" :compact="isMobile" />
+          <v-btn
+            :aria-label="t('rentalAssistant.title')"
+            color="primary"
+            :icon="isMobile || isMap ? 'mdi-creation-outline' : undefined"
+            :prepend-icon="isMobile || isMap ? undefined : 'mdi-creation-outline'"
+            :rounded="isMobile || isMap ? undefined : 'pill'"
+            min-height="44"
+            :size="isMobile || isMap ? 44 : undefined"
+            :title="t('rentalAssistant.title')"
+            :to="RENTAL_ASSISTANT_ROUTE"
+            variant="tonal"
+          ><template v-if="!isMobile && !isMap">{{ t('rentalAssistant.title') }}</template></v-btn>
           <button
             v-if="isMap && !isMobile"
             aria-controls="rental-workspace"
@@ -540,7 +552,7 @@
   import { useAvailabilitySearch } from '@/components/useAvailabilitySearch'
   import VehicleManager from '@/components/VehicleManager.vue'
   import { catalogEntry, companyFromCatalog } from '@/router/catalogHistory'
-  import { AUTH_ROUTE, MAP_ROUTE } from '@/router/paths'
+  import { AUTH_ROUTE, MAP_ROUTE, RENTAL_ASSISTANT_ROUTE } from '@/router/paths'
   import { apiFetch, getStoredUser } from '@/services/auth'
   import { fetchVehicleTypes } from '@/services/vehicleTypes'
   import { useLocale } from '@/stores/locale'
@@ -1925,6 +1937,7 @@
   border-inline-end: 0;
 }
 .is-mobile .browse-search { padding-inline-start: 10px; gap: 6px; }
+.is-mobile .browse-view { gap: 4px; }
 .is-mobile .browse-search input, .is-mobile .workspace-sort select { font-size: 1rem; }
 .is-mobile .toolbar-filter { width: 46px; min-width: 0; padding: 0; }
 .is-mobile .toolbar-dates :deep(.v-btn) { width: 44px; }

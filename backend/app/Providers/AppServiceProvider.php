@@ -26,6 +26,14 @@ class AppServiceProvider extends ServiceProvider
     {
         Password::defaults(fn () => Password::min(8)->mixedCase()->symbols());
 
+        RateLimiter::for('rental-assistant', function (Request $request) {
+            $limits = [Limit::perMinute(16)->by('ip:'.$request->ip())];
+            if ($user = $request->user('sanctum')) {
+                $limits[] = Limit::perMinute(8)->by('account:'.$user->getKey());
+            }
+
+            return $limits;
+        });
         RateLimiter::for('reservation-holds', fn (Request $request) => [
             Limit::perMinute(8)->by('client:'.$request->user()->getKey()),
             Limit::perMinute(60)->by('ip:'.$request->ip()),

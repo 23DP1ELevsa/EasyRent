@@ -20,9 +20,9 @@ use App\Support\RentalPricing;
 use App\Support\RentalSettings;
 use App\Support\Deductible;
 use App\Support\DepositSettings;
+use App\Support\VehicleCatalog;
 use App\Support\VehicleViews;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -31,13 +31,6 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class TransportController extends Controller
 {
-    private const PUBLIC_PROVIDER = [
-        'sniedzejs_id', 'persona_id', 'iela', 'majas_numurs', 'dzivokla_numurs',
-        'pilseta', 'pasta_indekss', 'latitude', 'longitude',
-    ];
-
-    private const PUBLIC_CONTACT = ['persona_id', 'vards', 'uzvards', 'kontakttalrunis'];
-
     public function index(Request $request)
     {
         $params = $request->query();
@@ -61,7 +54,7 @@ class TransportController extends Controller
         $now = CarbonImmutable::now()->startOfSecond();
         $query = $idsOnly
             ? Transportlidzeklis::listed()->select('transportlidzeklis_id', 'blocked_dates')
-            : $this->catalog($map, $now, (bool) ($filters['include_periods'] ?? true));
+            : VehicleCatalog::query($map, $now, (bool) ($filters['include_periods'] ?? true));
         $user = $request->user('sanctum');
         $providerId = $filters['sniedzejs_id'] ?? null;
         if ($period || $view !== 'list' || $providerId === null
@@ -69,30 +62,8 @@ class TransportController extends Controller
             $query->published();
         }
 
-        foreach (['veids_id', 'sniedzejs_id'] as $field) {
-            if (isset($filters[$field])) {
-                $query->where($field, $filters[$field]);
-            }
-        }
-        if (isset($filters['statuss'])) {
-            $filters['statuss'] === Transportlidzeklis::PUBLISHED
-                ? $query->published() : $query->where('statuss', Transportlidzeklis::UNPUBLISHED);
-        }
-        if (isset($filters['min_cena'])) {
-            $query->where('dienas_nomas_cena', '>=', $filters['min_cena']);
-        }
-        if (isset($filters['max_cena'])) {
-            $query->where('dienas_nomas_cena', '<=', $filters['max_cena']);
-        }
-        if (!empty($filters['licence_categories'])) {
-            $query->whereIn(DrivingLicence::FIELD, $filters['licence_categories']);
-        }
-
-        if ($period && $period[0] < RentalAvailability::earliestPickup($now)) {
-            $query->limit(0);
-        } elseif ($period) {
-            RentalAvailability::withoutConflicts($query, ...$period);
-        }
+        VehicleCatalog::applyFilters($query, $filters);
+        VehicleCatalog::applyPeriod($query, $period, $now);
         $viewer = $user?->getKey();
         $vehicles = $query->get();
         if ($period) {
@@ -102,7 +73,7 @@ class TransportController extends Controller
         $result = match ($view) {
             'availability' => $vehicles->modelKeys(),
             'map' => $this->mapCatalog($vehicles, $viewer, $now),
-            default => $vehicles->each(fn ($vehicle) => $this->exposePublicVehicle($vehicle, $viewer, $now)),
+            default => $vehicles->each(fn ($vehicle) => VehicleCatalog::expose($vehicle, $viewer, $now)),
         };
 
         return response()->json($result)->header('Cache-Control', 'private, no-store');
@@ -116,7 +87,7 @@ class TransportController extends Controller
             'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
         ]);
         $now = CarbonImmutable::now()->startOfSecond();
-        $vehicles = $this->catalog(false, $now, includePeriods: false)->published()->whereKey($data['ids'])->get();
+        $vehicles = VehicleCatalog::query(false, $now, includePeriods: false)->published()->whereKey($data['ids'])->get();
         $viewer = $request->user('sanctum')?->getKey();
         $periodEligible = $period && $period[0] >= RentalAvailability::earliestPickup($now)
             ? RentalAvailability::withoutConflicts(Transportlidzeklis::listed()->published()->whereKey($vehicles->modelKeys()), ...$period)
@@ -137,7 +108,7 @@ class TransportController extends Controller
                 }
                 $vehicle->setAttribute('comparison', ['available' => $available, 'estimate' => $estimate]);
             }
-            $this->exposePublicVehicle($vehicle, $viewer, $now);
+            VehicleCatalog::expose($vehicle, $viewer, $now);
         }
 
         return response()->json($vehicles)->header('Cache-Control', 'private, no-store');
@@ -149,11 +120,11 @@ class TransportController extends Controller
         abort_unless($request->user()->loma === 'pakalpojumu_sniedzejs' && $provider, 403, __('app.providerOnly'));
 
         $now = CarbonImmutable::now()->startOfSecond();
-        $vehicles = $this->catalog(false, $now, includePeriods: false, query: $provider->transportlidzekli()->getQuery()->whereNull('archived_at'))
+        $vehicles = VehicleCatalog::query(false, $now, includePeriods: false, query: $provider->transportlidzekli()->getQuery()->whereNull('archived_at'))
             ->get()->each(function (Transportlidzeklis $vehicle) use ($provider, $now) {
                 $photo = $vehicle->primaryPhoto;
                 $occupied = (bool) $vehicle->occupied_now;
-                $this->exposePublicVehicle($vehicle, (int) $provider->persona_id, $now);
+                VehicleCatalog::expose($vehicle, (int) $provider->persona_id, $now);
                 $vehicle->setAttribute('occupied_now', $occupied);
                 if ($vehicle->moderation_hidden_at) {
                     $vehicle->setAttribute('primary_photo_url', null);
@@ -165,36 +136,12 @@ class TransportController extends Controller
         return response()->json($vehicles)->header('Cache-Control', 'private, no-store');
     }
 
-    private function catalog(bool $map, CarbonImmutable $now, bool $includePeriods = true, ?Builder $query = null)
-    {
-        $query ??= Transportlidzeklis::listed();
-        if ($map) {
-            $query->select([
-                'transportlidzeklis_id', 'sniedzejs_id', 'veids_id', 'marka', 'modelis', 'atrumkarba', 'degvielas_veids',
-                'dienas_nomas_cena', 'statuss', 'registracijas_numurs', 'vaditaja_apliecibas_kategorija',
-                'hourly_rental_enabled', 'hourly_price', 'max_hourly_duration', 'daily_pricing_type', 'daily_return_time',
-                'discounts_enabled', 'deposit_cents', 'deposit_terms', 'deductible_cents', 'papildu_tarifi', 'blocked_dates', 'published_at',
-            ])->with([
-                'discounts:transportlidzeklis_id,minimum_hours,unit,percent',
-                'veids:veids_id,nosaukums,tips',
-            ]);
-        } else {
-            $query->with(['discounts', 'veids']);
-        }
-
-        return RentalAvailability::withCurrentOccupancy($query->withPhotoSummary(), $now)
-            ->with($this->publicProviderRelations())
-            ->when($includePeriods, fn ($query) => $query->with(['rezervacijas' => $this->availability()]))
-            ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
-            ->withCount(['atsauksmes as atsauksmju_skaits' => fn ($query) => $query->visible()]);
-    }
-
     private function mapCatalog(\Illuminate\Database\Eloquent\Collection $vehicles, ?int $viewer, CarbonImmutable $now): array
     {
         $providers = [];
         $types = [];
         foreach ($vehicles as $vehicle) {
-            $this->exposePublicVehicle($vehicle, $viewer, $now, includeLocation: false);
+            VehicleCatalog::expose($vehicle, $viewer, $now, includeLocation: false);
             $provider = $vehicle->sniedzejs;
             if ($provider) {
                 $providers[$provider->getKey()] ??= [
@@ -231,10 +178,10 @@ class TransportController extends Controller
             $result = Transportlidzeklis::listed()->published()->whereIn('transportlidzeklis_id', $saved)->pluck('transportlidzeklis_id');
         } else {
             $now = CarbonImmutable::now()->startOfSecond();
-            $result = $this->catalog(false, $now)->published()->whereIn('transportlidzeklis_id', $saved)
+            $result = VehicleCatalog::query(false, $now)->published()->whereIn('transportlidzeklis_id', $saved)
                 ->orderByDesc('transportlidzeklis_id')->paginate(12);
             $viewer = $request->user()->getKey();
-            $result->getCollection()->each(fn ($vehicle) => $this->exposePublicVehicle($vehicle, $viewer, $now));
+            $result->getCollection()->each(fn ($vehicle) => VehicleCatalog::expose($vehicle, $viewer, $now));
         }
 
         return response()->json($result)->header('Cache-Control', 'private, no-store');
@@ -267,9 +214,9 @@ class TransportController extends Controller
         $now = CarbonImmutable::now()->startOfSecond();
         $transport = RentalAvailability::withCurrentOccupancy(Transportlidzeklis::listed()->published()->withPhotoSummary(), $now)->with([
             'discounts',
-            ...$this->publicProviderRelations(),
+            ...VehicleCatalog::providerRelations(),
             'veids',
-            'rezervacijas' => $this->availability(),
+            'rezervacijas' => VehicleCatalog::upcomingPeriods(),
             'atsauksmes' => fn ($query) => $query->visible()->with(Atsauksme::PUBLIC_AUTHOR_RELATIONS),
         ])
             ->withAvg(['atsauksmes as videjais_vertejums' => fn ($query) => $query->visible()], 'vertejums')
@@ -282,56 +229,9 @@ class TransportController extends Controller
 
         $viewer = $request->user('sanctum')?->getKey();
         VehicleViews::record($request, $transport, $viewer);
-        $this->exposePublicVehicle($transport, $viewer, $now);
+        VehicleCatalog::expose($transport, $viewer, $now);
 
         return response()->json($transport)->header('Cache-Control', 'no-store');
-    }
-
-    private function exposePublicVehicle(Transportlidzeklis $transport, ?int $viewer, CarbonImmutable $now, bool $includeLocation = true): void
-    {
-        RentalAvailability::exposeCurrent($transport, $now);
-        // The catalogue needs time windows only, without reservation IDs or payment state.
-        ($transport->getRelations()['rezervacijas'] ?? null)?->each(function (Rezervacija $period) {
-            if ($period->faktiskais_sakums) {
-                $period->sakuma_laiks = $period->faktiskais_sakums->min($period->sakuma_laiks);
-                $period->beigu_laiks = $period->occupiedUntil();
-            }
-            $period->setVisible(['sakuma_laiks', 'beigu_laiks']);
-        });
-        $photo = $transport->primaryPhoto;
-        $transport->setAttribute('primary_photo_url', $transport->isPublished() ? $photo?->publicUrl() : null);
-        $transport->unsetRelation('primaryPhoto');
-
-        $provider = $transport->sniedzejs;
-        if ($viewer === null || $viewer !== $provider?->persona_id) {
-            $transport->makeHidden('registracijas_numurs');
-            if (! $transport->discounts_enabled) {
-                $transport->unsetRelation('discounts');
-            }
-        }
-        if (! $includeLocation) {
-            return;
-        }
-
-        if (!$provider) {
-            $transport->makeHidden('adrese');
-
-            return;
-        }
-        $location = $provider->publicPickupLocation();
-
-        $transport->setAttribute('pickup_location', $location);
-        $transport->setAttribute('adrese', implode(', ', array_filter([$location['address'], $location['city']])));
-        $provider->setAttribute('iela', $provider->publicStreet());
-        $provider->makeHidden('dzivokla_numurs');
-    }
-
-    private function publicProviderRelations(): array
-    {
-        return [
-            'sniedzejs:'.implode(',', self::PUBLIC_PROVIDER),
-            'sniedzejs.persona:'.implode(',', self::PUBLIC_CONTACT),
-        ];
     }
 
     public function store(Request $request)
@@ -445,7 +345,7 @@ class TransportController extends Controller
 
         $this->saveListing($request, $transport, $data, $draft, $publishing);
 
-        return response()->json($transport->load(['discounts', 'sniedzejs.persona', 'veids', 'rezervacijas' => $this->availability()]));
+        return response()->json($transport->load(['discounts', 'sniedzejs.persona', 'veids', 'rezervacijas' => VehicleCatalog::upcomingPeriods()]));
     }
 
     private function publicationStatus(Request $request, ?Transportlidzeklis $vehicle = null): string
@@ -593,12 +493,6 @@ class TransportController extends Controller
         if ($category->deactivated_at !== null) {
             throw ValidationException::withMessages(['veids_id' => __('admin.inactive_category')]);
         }
-    }
-
-    private function availability(): \Closure
-    {
-        return fn ($query) => $query->blocking()->occupiedAfter(now())
-            ->select('transportlidzeklis_id', 'sakuma_laiks', 'beigu_laiks', 'faktiskais_sakums', 'returned_at');
     }
 
     private function buildProviderAddress(PakalpojumuSniedzejs $provider): string
