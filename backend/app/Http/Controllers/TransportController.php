@@ -16,6 +16,7 @@ use App\Models\TransportlidzeklaFoto;
 use App\Models\Transportlidzeklis;
 use App\Support\DrivingLicence;
 use App\Support\RentalAvailability;
+use App\Support\RentalPricing;
 use App\Support\RentalSettings;
 use App\Support\Deductible;
 use App\Support\DepositSettings;
@@ -26,6 +27,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class TransportController extends Controller
 {
@@ -104,6 +106,41 @@ class TransportController extends Controller
         };
 
         return response()->json($result)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function selection(Request $request, RentalPricing $pricing)
+    {
+        $period = RentalAvailability::period($request, optional: true);
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'list', 'min:1', 'max:'.($period ? 3 : 30)],
+            'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ]);
+        $now = CarbonImmutable::now()->startOfSecond();
+        $vehicles = $this->catalog(false, $now, includePeriods: false)->published()->whereKey($data['ids'])->get();
+        $viewer = $request->user('sanctum')?->getKey();
+        $periodEligible = $period && $period[0] >= RentalAvailability::earliestPickup($now)
+            ? RentalAvailability::withoutConflicts(Transportlidzeklis::listed()->published()->whereKey($vehicles->modelKeys()), ...$period)
+                ->pluck('transportlidzeklis_id')->flip()
+            : collect();
+
+        foreach ($vehicles as $vehicle) {
+            if ($period) {
+                $available = $periodEligible->has($vehicle->getKey()) && ! RentalAvailability::hasBlockedDates($vehicle, ...$period);
+                try {
+                    $quote = $pricing->quote($vehicle, ...$period);
+                    $estimate = array_intersect_key($quote, array_flip(['rental_total', 'discount_percent', 'total']));
+                } catch (HttpExceptionInterface $error) {
+                    if ($error->getStatusCode() !== 422) {
+                        throw $error;
+                    }
+                    $estimate = null;
+                }
+                $vehicle->setAttribute('comparison', ['available' => $available, 'estimate' => $estimate]);
+            }
+            $this->exposePublicVehicle($vehicle, $viewer, $now);
+        }
+
+        return response()->json($vehicles)->header('Cache-Control', 'private, no-store');
     }
 
     public function mine(Request $request)

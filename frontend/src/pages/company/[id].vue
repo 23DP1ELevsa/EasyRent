@@ -249,6 +249,7 @@
                 </div>
                 <div class="vehicle-card__actions">
                   <FavoriteButton :id="vehicle.transportlidzeklis_id" />
+                  <CompareVehicleButton v-if="vehicle.statuss === 'pieejams' && !vehicle.moderation_hidden_at" :id="vehicle.transportlidzeklis_id" />
                   <v-btn
                     v-if="vehicle.statuss === 'pieejams'"
                     size="small"
@@ -454,6 +455,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import AddressNavigation from '@/components/AddressNavigation.vue'
 import BookingFlow from '@/components/BookingFlow.vue'
+import CompareVehicleButton from '@/components/CompareVehicleButton.vue'
 import DepositSummary from '@/components/DepositSummary.vue'
 import DrivingLicenceFilters from '@/components/DrivingLicenceFilters.vue'
 import NextRentalPeriod from '@/components/NextRentalPeriod.vue'
@@ -471,6 +473,7 @@ import { apiFetch, getStoredUser } from '@/services/auth'
 import { fetchVehicleTypes } from '@/services/vehicleTypes'
 import { useLoadingState } from '@/stores/loading'
 import { useLocale } from '@/stores/locale'
+import { comparisonPeriod } from '@/stores/vehicleSelection'
 import { formatDate as formatReviewDate, formatDateTime, localFields } from '@/utils/calendar'
 import { useNotifications } from '@/stores/notifications'
 import { countActiveRentalFilters, createRentalFilters, matchesDrivingLicence, normalizePriceFilter } from '@/utils/rentalFilters'
@@ -542,6 +545,7 @@ const companyId = computed(() => Number(route.params.id))
 const nextVehicles = ref([])
 const { period: searchPeriod, eligible, busy: periodBusy, failed: periodFailed, refresh: refreshPeriod,
   contains, isAvailable: isVehicleAvailable, fields: searchFields, reload: reloadAvailability } = useAvailabilitySearch(loadTransport, companyId)
+watch(searchPeriod, period => { comparisonPeriod.value = period })
 const isClient = computed(() => user.value?.loma === 'klients')
 const isProvider = computed(() => user.value?.loma === 'pakalpojumu_sniedzejs')
 const clientId = computed(() => user.value?.klients?.klients_id || null)

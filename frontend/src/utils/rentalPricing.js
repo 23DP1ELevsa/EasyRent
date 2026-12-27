@@ -30,6 +30,11 @@ function threshold (rule) {
   return Number(rule.minimum) * (rule.unit === 'day' ? 24 : 1)
 }
 
+export function discountThresholdLabel ({ minimum, unit }, t) {
+  const key = unit === 'hour' ? 'Hour' : 'Day'
+  return t('rental.' + (minimum === 1 ? 'one' : 'from') + key, { n: minimum })
+}
+
 export function discountRuleErrors (rules = []) {
   return rules.map((rule, index) => {
     if (!['hour', 'day'].includes(rule?.unit) || !/^[1-9]\d{0,5}$/.test(rule.minimum) || !/^[1-9]\d?$/.test(rule.percent)) {

@@ -68,6 +68,7 @@
       <p v-if="notice" class="rental-vehicle__notice">{{ notice }}</p>
       <div class="rental-vehicle__actions">
         <v-btn v-if="showDetails" rounded="pill" variant="outlined" @click="$emit('details')">{{ t('map.vehicleDetails') }}</v-btn>
+        <CompareVehicleButton v-if="publicListing" class="rental-vehicle__compare" :id="vehicle.transportlidzeklis_id" />
         <v-btn
           v-if="canReserve"
           color="primary"
@@ -93,7 +94,9 @@
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
+  import { recordVehicleView } from '@/stores/vehicleSelection'
   import { publicationStatus, useVehicleLabels } from '@/utils/vehicleLabels'
+  import CompareVehicleButton from './CompareVehicleButton.vue'
   import DepositSummary from './DepositSummary.vue'
   import FavoriteButton from './FavoriteButton.vue'
   import RentalRates from './RentalRates.vue'
@@ -119,6 +122,7 @@
   const { t, getIntlLocale, formatRating } = useLocale()
   const { typeLabel, licenceLabel, listingNotice } = useVehicleLabels()
   const published = computed(() => props.vehicle.statuss === 'pieejams')
+  const publicListing = computed(() => !props.preview && !props.ownerListing && published.value && !props.vehicle.moderation_hidden_at)
   const dateFormatter = computed(() => new Intl.DateTimeFormat(getIntlLocale(), { dateStyle: 'medium', timeZone: 'Europe/Riga' }))
   const numberFormatter = computed(() => new Intl.NumberFormat(getIntlLocale()))
   const date = value => dateFormatter.value.format(new Date(value))
@@ -126,8 +130,10 @@
   const notice = computed(() => props.canEdit && props.vehicle.statuss !== 'draft' ? listingNotice(props.vehicle) : '')
   const visibleDetails = computed(() => props.showDetails ? props.details.filter(detail => !detail.isRegistration).slice(0, 2) : props.details)
 
-  watch(() => !props.showDetails && !props.preview && !props.ownerListing && published.value && props.vehicle.transportlidzeklis_id, id => {
-    if (id) apiFetch('/api/transport/' + id, { cache: 'no-store' }).catch(() => {})
+  watch(() => !props.showDetails && publicListing.value && props.vehicle.transportlidzeklis_id, id => {
+    if (!id) return
+    recordVehicleView(id)
+    apiFetch('/api/transport/' + id, { cache: 'no-store' }).catch(() => {})
   }, { immediate: true })
 </script>
 
@@ -167,6 +173,7 @@ h3 { overflow-wrap: anywhere; font-size: 1.16rem; font-weight: 800; line-height:
 .rental-vehicle__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
 .rental-vehicle__actions .v-btn { flex: 1 1 110px; height: auto; min-height: 46px; padding: 8px 10px; line-height: 1.3; max-width: 100%; border-radius: 999px; }
 .rental-vehicle__actions .v-btn--variant-outlined { border-color: var(--er-stroke-strong); }
+.rental-vehicle__actions .rental-vehicle__compare { flex: 0 0 46px; }
 .rental-vehicle__actions :deep(.v-btn__content) { white-space: normal; }
 .rental-vehicle--compact .rental-vehicle__body { padding: 14px; gap: 8px; }
 .rental-vehicle--compact h3 { font-size: 1.1rem; }

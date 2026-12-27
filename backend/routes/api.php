@@ -50,6 +50,7 @@ Route::middleware([RequireCompletedProfile::class, 'throttle:120,1,public-catalo
 
     Route::prefix('transport')->group(function () {
         Route::get('/', [TransportController::class, 'index']);
+        Route::get('/selection', [TransportController::class, 'selection']);
         Route::get('/{id}/availability', [VehicleCalendarController::class, 'availability'])->whereNumber('id')->middleware('throttle:60,1,availability');
         Route::get('/{id}/next-availability', [VehicleCalendarController::class, 'nextAvailability'])->whereNumber('id')
             ->middleware('throttle:60,1,next-availability');

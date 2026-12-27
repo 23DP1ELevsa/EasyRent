@@ -18,7 +18,7 @@
     <v-card class="rental-dialog__card">
       <v-card-title>{{ t('availability.period') }}</v-card-title>
       <v-card-text>
-        <form id="catalog-rental-period" @submit.prevent="apply">
+        <form :id="formId" @submit.prevent="apply">
           <p class="text-caption mb-3">{{ t('map.timezone') }} · {{ zone }}</p>
           <RentalPeriodFields v-model="fields" />
           <p v-if="problem" class="text-error text-body-2 mt-3" role="alert">{{ problem }}</p>
@@ -28,14 +28,14 @@
         <v-btn v-if="period" variant="text" @click="clear">{{ t('availability.clear') }}</v-btn>
         <v-spacer />
         <v-btn variant="text" @click="open = false">{{ t('map.cancel') }}</v-btn>
-        <v-btn color="primary" form="catalog-rental-period" type="submit" variant="flat">{{ t('availability.search') }}</v-btn>
+        <v-btn color="primary" :form="formId" type="submit" variant="flat">{{ t('availability.search') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
 </template>
 
 <script setup>
-  import { ref, watch } from 'vue'
+  import { ref, useId, watch } from 'vue'
   import RentalPeriodFields from '@/components/RentalPeriodFields.vue'
   import { useLocale } from '@/stores/locale'
   import { instant, localFields, zone } from '@/utils/calendar'
@@ -43,6 +43,7 @@
   defineProps({ compact: Boolean })
   const period = defineModel({ type: Array, default: null })
   const { t } = useLocale()
+  const formId = useId()
   const open = ref(false)
   const fields = ref([])
   const problem = ref('')

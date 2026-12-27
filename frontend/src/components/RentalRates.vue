@@ -9,7 +9,7 @@
       <details v-if="rules.length > 0" class="discount-terms">
         <summary>{{ t('rental.discountTitle') }}</summary>
         <div v-for="rule in rules" :key="rule.minimum + rule.unit">
-          {{ thresholdLabel(rule) }} — <b>{{ rule.percent }}%</b>
+          {{ discountThresholdLabel(rule, t) }} — <b>{{ rule.percent }}%</b>
         </div>
         <small>{{ t('rental.discountHelp') }}</small>
       </details>
@@ -24,16 +24,12 @@
   import { computed } from 'vue'
   import { useLocale } from '@/stores/locale'
   import { rateKeys } from '@/utils/contractRates'
+  import { discountThresholdLabel } from '@/utils/rentalPricing'
   const props = defineProps({ vehicle: { type: Object, required: true }, details: Boolean })
   const { t, formatPrice } = useLocale()
   const rules = computed(() => props.vehicle.discounts_enabled ? props.vehicle.discounts || [] : [])
   const maximum = computed(() => Math.max(...rules.value.map(rule => rule.percent)))
   const limits = computed(() => rateKeys.filter(key => props.vehicle.papildu_tarifi?.[key]))
-
-  function thresholdLabel ({ minimum, unit }) {
-    const key = unit === 'hour' ? 'Hour' : 'Day'
-    return t('rental.' + (minimum === 1 ? 'one' : 'from') + key, { n: minimum })
-  }
 </script>
 <style scoped>
 .rates { font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }

@@ -504,7 +504,7 @@
 
 <script setup>
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-  import { useRouter } from 'vue-router'
+  import { useRoute, useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
   import DiscardChanges from '@/components/DiscardChanges.vue'
@@ -518,19 +518,21 @@
   import ReportButton from '@/components/ReportButton.vue'
   import { useAvailabilitySearch } from '@/components/useAvailabilitySearch'
   import VehicleManager from '@/components/VehicleManager.vue'
-  import { AUTH_ROUTE, buildCompanyRoute } from '@/router/paths'
+  import { AUTH_ROUTE, buildCompanyRoute, MAP_ROUTE } from '@/router/paths'
   import { apiFetch, getStoredUser } from '@/services/auth'
   import { fetchVehicleTypes } from '@/services/vehicleTypes'
   import { useLoadingState } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
+  import { comparisonPeriod } from '@/stores/vehicleSelection'
   import { formatPublicAddress, toValidCoordinate } from '@/utils/addressNavigation'
-  import { formatDateTime, formatDate as formatReviewDate } from '@/utils/calendar'
+  import { formatDateTime, formatDate as formatReviewDate, localFields, minute } from '@/utils/calendar'
   import { activeRentalFilters, countActiveRentalFilters, createRentalFilters, filterRentalPoints, hasValidPriceRange, pointsInMapBounds, sortRentalVehicles } from '@/utils/rentalFilters'
   import { normalizeVehicleField, useVehicleLabels } from '@/utils/vehicleLabels'
   import 'leaflet/dist/leaflet.css'
 
   const router = useRouter()
+  const route = useRoute()
   const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
   const { buildVehicleDetails, attributeLabel, typeLabel, licenceLabel } = useVehicleLabels()
   const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
@@ -591,6 +593,7 @@
     period: searchPeriod, eligible, busy: periodBusy, failed: periodFailed, refresh: refreshPeriod,
     contains, isAvailable: isVehicleAvailable, fields: searchFields, reload: reloadAvailability,
   } = useAvailabilitySearch(loadTransport)
+  watch(searchPeriod, period => { comparisonPeriod.value = period })
 
   const filters = ref(createRentalFilters())
   const filterChips = computed(() => activeRentalFilters(filters.value).flatMap(key => key === 'licenceCategories'
@@ -601,6 +604,29 @@
   const sortOptions = computed(() => copy.value.sortOptions)
 
   const bookingFlow = ref(null)
+  watch([() => route.query, initialLoading, loading, () => bookingFlow.value?.active], ([query, initializing, fetching, bookingActive]) => {
+    if (route.path !== MAP_ROUTE || initializing || fetching || bookingActive || !bookingFlow.value || errorText.value) return
+    const { vehicle: id, vehicleAction: action, start, end, ...rest } = query
+    if (typeof id !== 'string' || !/^\d+$/.test(id) || !['details', 'calendar', 'reserve'].includes(action)) return
+
+    const vehicle = transportItems.value.find(item => item.transportlidzeklis_id === Number(id))
+    if (!vehicle) {
+      notifyWarning(t('selection.unavailable'))
+    } else if (action === 'details') {
+      detailVehicle.value = vehicle
+    } else {
+      const dates = [start, end].map(value => typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN)
+      const fields = dates.every(value => Number.isSafeInteger(value) && value % minute === 0 && value <= 253402214400000)
+        && dates[0] > Date.now() && dates[1] > dates[0]
+        ? dates.map(value => localFields(value))
+        : null
+      detailVehicle.value = null
+      if (action === 'reserve' && (!user.value || isClient.value)) bookingFlow.value.open(vehicle, fields)
+      else bookingFlow.value.openCalendar(vehicle, [], fields)
+    }
+
+    void router.replace({ query: rest, hash: route.hash })
+  }, { flush: 'post' })
 
   const manager = ref(null)
   const reviewDialog = ref(false)

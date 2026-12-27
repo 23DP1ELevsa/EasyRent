@@ -8,6 +8,17 @@ export const PROFILE_ROUTE = '/profile'
 export const ADMIN_ROUTE = '/admin'
 export const SUPPORT_ROUTE = '/support'
 
+export function vehicleActionRoute (id, action, period = null) {
+  return {
+    path: MAP_ROUTE,
+    query: {
+      vehicle: id,
+      vehicleAction: action,
+      ...(period && { start: period[0], end: period[1] }),
+    },
+  }
+}
+
 export function isAdminPath (path) {
   return path === ADMIN_ROUTE || path.startsWith(`${ADMIN_ROUTE}/`)
 }

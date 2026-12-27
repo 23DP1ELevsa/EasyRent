@@ -53,6 +53,7 @@
             >{{ t('app.auth.loginRegister') }}<v-icon end size="18">mdi-arrow-right</v-icon></v-btn>
           </nav>
           <NotificationCenter v-if="user && !profileLocked" :key="user.persona_id" :admin="user.loma === 'administrators'" />
+          <VehicleSelectionMenu v-if="!profileLocked" :can-reserve="!user || user.loma === 'klients'" />
           <AppPreferences />
           <v-btn
             ref="mobileMenuButton"
@@ -151,6 +152,7 @@
   import AppReloadNotice from '@/components/AppReloadNotice.vue'
   import BrandLogo from '@/components/BrandLogo.vue'
   import LoadingScreen from '@/components/LoadingScreen.vue'
+  import VehicleSelectionMenu from '@/components/VehicleSelectionMenu.vue'
   import { loadComponent } from '@/pwa/state'
   import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
   import { clearAuthSession, getStoredUser, googlePending, logoutRequest, syncCurrentUser } from '@/services/auth'
