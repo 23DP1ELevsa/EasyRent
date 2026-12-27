@@ -4,15 +4,10 @@
       {{ t('favorites.error') }}
       <v-btn variant="text" @click="retry">{{ t('favorites.retry') }}</v-btn>
     </v-alert>
-    <div v-else-if="loading || !favorites?.ready" class="text-center py-10" role="status">
-      <v-progress-circular color="primary" indeterminate />
-    </div>
-    <div v-else-if="!total" class="surface text-center pa-8">
-      <v-icon class="mb-4" color="primary" icon="mdi-heart-outline" size="60" />
-      <h3>{{ t('favorites.empty') }}</h3>
-      <p class="mt-2 mb-6">{{ t('favorites.hint') }}</p>
+    <ContentSkeleton v-else-if="loading || !favorites?.ready" class="favorites-skeleton" kind="vehicle" />
+    <EmptyState v-else-if="!total" icon="mdi-heart-outline" :title="t('favorites.empty')" :description="t('favorites.hint')">
       <v-btn color="primary" rounded="pill" :to="MAP_ROUTE">{{ t('favorites.browse') }}</v-btn>
-    </div>
+    </EmptyState>
     <template v-else>
       <div class="favorites-grid">
         <RentalVehicleCard
@@ -61,6 +56,8 @@
   import { paymentIdFromQuery } from '@/utils/paymentTime'
   import { isVehicleAvailable } from '@/utils/rentalPricing'
   import { useVehicleLabels } from '@/utils/vehicleLabels'
+  import ContentSkeleton from './ContentSkeleton.vue'
+  import EmptyState from './EmptyState.vue'
   import RentalDialog from './RentalDialog.vue'
   import RentalVehicleCard from './RentalVehicleCard.vue'
 
@@ -156,6 +153,7 @@
 </script>
 
 <style scoped>
+.favorites-skeleton { --er-skeleton-tracks: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); --er-skeleton-gap: 20px; }
 .favorites-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 20px; }
 .favorites .v-btn { max-width: 100%; height: auto; min-height: 44px; }
 .favorites :deep(.v-btn__content) { white-space: normal; }

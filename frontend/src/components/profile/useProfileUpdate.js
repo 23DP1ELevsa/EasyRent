@@ -12,7 +12,7 @@ export function useProfileUpdate (persona) {
   const loading = ref(false)
   const fieldErrors = ref({})
 
-  async function save (updateData) {
+  async function save (updateData, onSaved) {
     if (loading.value) {
       return
     }
@@ -53,6 +53,7 @@ export function useProfileUpdate (persona) {
       }
 
       if (result?.code === 'verification_required') {
+        onSaved?.()
         clearAuthSession({ emitLogout: false })
         await router.replace(emailVerificationRoute(result.email, result))
         return
@@ -63,6 +64,7 @@ export function useProfileUpdate (persona) {
       }
 
       persona.value = result.persona
+      onSaved?.()
       setAuthSession({ persona: result.persona })
 
       if (wasIncomplete && result.persona.profile_completed) {

@@ -11,17 +11,15 @@
         {{ t(label) }} <b>{{ groups[key].length }}</b>
       </RouterLink>
     </nav>
-    <div v-if="items.length === 0" class="surface account-panel text-center">
-      <v-icon class="mb-3" color="primary" icon="mdi-calendar-blank-outline" size="36" />
-      <p>{{ t('profile.reservations.' + empty) }}</p>
+    <EmptyState v-if="items.length === 0" icon="mdi-calendar-blank-outline" :title="t('profile.reservations.' + empty)">
       <v-btn
         v-if="!provider"
-        class="mt-4"
         color="primary"
         rounded="pill"
         :to="MAP_ROUTE"
       >{{ t('dashboard.search') }}</v-btn>
-    </div>
+      <v-btn v-else variant="text" :to="sectionLink(route, 'vehicles')">{{ t('dashboard.vehicles') }}</v-btn>
+    </EmptyState>
     <ReservationCard
       v-for="item in items"
       :id="'reservation-' + item.rezervacija_id"
@@ -44,6 +42,7 @@
 <script setup>
   import { computed, nextTick, ref, watch } from 'vue'
   import { useRoute } from 'vue-router'
+  import EmptyState from '@/components/EmptyState.vue'
   import { MAP_ROUTE } from '@/router/paths'
   import { useLocale } from '@/stores/locale'
   import ReservationCard from './ReservationCard.vue'
@@ -57,7 +56,7 @@
   const tabs = [['active', 'dashboard.active'], ['pending', 'profile.stats.awaitingPayment'], ['history', 'dashboard.history']]
   const tab = computed(() => tabs.find(([key]) => props.groups[key].some(item => String(item.rezervacija_id) === route.query.booking))?.[0]
     || tabs.find(([key]) => key === route.query.tab)?.[0] || 'active')
-  const empty = computed(() => 'no' + (props.provider ? 'Provider' : '') + ({ active: 'Active', pending: 'Unpaid', history: 'History' })[tab.value])
+  const empty = computed(() => 'no' + (props.provider ? 'Provider' : '') + ({ active: 'Active', pending: props.provider ? 'Pending' : 'Unpaid', history: 'History' })[tab.value])
   const page = ref(1)
   const pages = computed(() => Math.ceil(props.groups[tab.value].length / 5))
   const items = computed(() => props.groups[tab.value].slice((page.value - 1) * 5, page.value * 5))

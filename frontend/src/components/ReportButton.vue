@@ -1,6 +1,5 @@
 <template>
   <v-btn v-if="targetId" size="small" variant="text" prepend-icon="mdi-flag-outline" @click="open">{{ label('reportAction') }}</v-btn>
-  <DiscardChanges ref="discardChanges" />
   <v-dialog :model-value="dialog" :persistent="saving" max-width="500" @update:model-value="closeReport">
     <v-card>
       <v-form @submit.prevent="submit">
@@ -25,8 +24,8 @@
 import { computed, ref } from 'vue'
 import { useAdminFormat } from '@/admin/format'
 import { reportReasons } from '@/admin/sections'
-import DiscardChanges from '@/components/DiscardChanges.vue'
 import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
+import { useUnsavedChanges } from '@/components/useUnsavedChanges'
 import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
 import { useLocale } from '@/stores/locale'
 import { useNotifications } from '@/stores/notifications'
@@ -43,15 +42,10 @@ const reason = ref('other')
 const error = ref('')
 const saving = ref(false)
 
-const discardChanges = ref(null)
+const confirmDiscard = useUnsavedChanges(() => dialog.value && Boolean(description.value || reason.value !== 'other'))
 
-function closeReport () {
-  if (saving.value) return
-  if (description.value || reason.value !== 'other') {
-    discardChanges.value.request(() => {
-      dialog.value = false
-    })
-  } else dialog.value = false
+async function closeReport () {
+  if (!saving.value && await confirmDiscard()) dialog.value = false
 }
 
 function open () {

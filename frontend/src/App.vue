@@ -10,21 +10,19 @@
     >
       <div class="appbar__inner">
         <div class="navigation-bar">
-          <RouterLink aria-label="EasyRent" class="brand-wrap" :to="profileLocked ? PROFILE_ROUTE : HOME_ROUTE" @click="scrollToTop"><BrandLogo /></RouterLink>
+          <RouterLink aria-label="EasyRent" class="brand-wrap" :to="profileLocked ? PROFILE_ROUTE : HOME_ROUTE"><BrandLogo /></RouterLink>
           <nav :aria-label="t('app.nav.menu')" class="desktop-nav d-none d-md-flex">
             <RouterLink
               v-if="!profileLocked"
               class="nav-link"
               :class="{ 'is-active': route.path === HOME_ROUTE }"
               :to="HOME_ROUTE"
-              @click="scrollToTop"
             >{{ t('app.nav.home') }}</RouterLink>
             <RouterLink
               v-if="!profileLocked"
               class="nav-link"
               :class="{ 'is-active': route.path === MAP_ROUTE || route.path.startsWith('/company/') }"
               :to="MAP_ROUTE"
-              @click="scrollToTop"
             >{{ t('app.nav.map') }}</RouterLink>
             <template v-if="user">
               <v-menu location="bottom end">
@@ -121,12 +119,14 @@
     </v-navigation-drawer>
 
     <RouterView v-if="administration" />
-    <v-main v-else class="app-main">
+    <v-main v-else id="page-start" class="app-main" tabindex="-1">
       <RouterView :key="route.path === PROFILE_ROUTE ? user?.persona_id : undefined" />
       <AppFooter v-if="!profileLocked && route.path !== MAP_ROUTE" />
     </v-main>
 
+    <BackToTop v-if="route.path !== MAP_ROUTE" :visible="!drawer" />
     <AppReloadNotice />
+    <DiscardChanges ref="discardChanges" />
     <v-snackbar
       v-model="notificationVisible"
       class="app-notification"
@@ -150,8 +150,11 @@
   import AppFooter from '@/components/AppFooter.vue'
   import AppPreferences from '@/components/AppPreferences.vue'
   import AppReloadNotice from '@/components/AppReloadNotice.vue'
+  import BackToTop from '@/components/BackToTop.vue'
   import BrandLogo from '@/components/BrandLogo.vue'
+  import DiscardChanges from '@/components/DiscardChanges.vue'
   import LoadingScreen from '@/components/LoadingScreen.vue'
+  import { confirmUnsavedChanges, finishLogoutNavigation, setDiscardPrompt } from '@/components/useUnsavedChanges'
   import VehicleSelectionMenu from '@/components/VehicleSelectionMenu.vue'
   import { loadComponent } from '@/pwa/state'
   import { ADMIN_ROUTE, AUTH_ROUTE, HOME_ROUTE, isAdminPath, MAP_ROUTE, PROFILE_ROUTE, SUPPORT_ROUTE } from '@/router/paths'
@@ -164,6 +167,8 @@
   const NotificationCenter = loadComponent(() => import('@/components/NotificationCenter.vue'))
   const router = useRouter()
   const route = useRoute()
+  const discardChanges = ref(null)
+  setDiscardPrompt(() => discardChanges.value?.request() ?? false)
   const administration = computed(() => isAdminPath(route.path))
   const theme = useTheme()
   const { isLoading } = useLoading()
@@ -213,13 +218,8 @@
     user.value = getStoredUser()
   }
 
-  function scrollToTop () {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
   function navigateTo (path) {
     router.push(path)
-    scrollToTop()
   }
 
   function closeDrawerAndRun (callback) {
@@ -233,7 +233,7 @@
 
   function handleUserLoggedOut () {
     user.value = null
-    navigateTo(HOME_ROUTE)
+    void finishLogoutNavigation(router, HOME_ROUTE)
   }
 
   function redirectLockedProfile () {
@@ -302,7 +302,7 @@
   }
 
   async function logout () {
-    if (!window.dispatchEvent(new Event('before-logout', { cancelable: true }))) return
+    if (!await confirmUnsavedChanges()) return
     if (!await logoutRequest()) {
       notifyError(t('common.logoutError'))
       return

@@ -22,15 +22,16 @@
         {{ t('selection.loadError') }}
         <v-btn variant="text" @click="selection.retry">{{ t('map.retry') }}</v-btn>
       </v-alert>
-      <v-progress-linear v-if="selection.loading.value" :aria-label="t('app.loading')" color="primary" indeterminate />
+      <v-progress-linear v-if="selection.loading.value && selection.vehicles.value.length" :aria-label="t('app.loading')" color="primary" indeterminate />
+      <ContentSkeleton v-if="selection.loading.value && !selection.vehicles.value.length" :count="comparedVehicleIds.length" />
       <VehicleSelectionList
-        v-if="selection.vehicles.value.length > 0"
+        v-else-if="selection.vehicles.value.length > 0"
         :remove-label="t('selection.removeComparison')"
         :vehicles="selection.vehicles.value"
         @open-listing="menu = false"
         @remove="removeComparedVehicle"
       />
-      <p v-else-if="!selection.loading.value && !selection.failed.value">{{ t('selection.emptyComparison') }}</p>
+      <EmptyState v-else-if="!selection.failed.value" icon="mdi-compare-horizontal" :title="t('selection.emptyComparison')" />
       <div class="selection-actions">
         <v-btn prepend-icon="mdi-history" variant="text" @click="menu = false; historyOpen = true">{{ t('selection.history') }}</v-btn>
         <v-btn v-if="selection.vehicles.value.length > 0" color="primary" @click="menu = false; comparisonOpen = true">{{ t('selection.compare') }}</v-btn>
@@ -52,15 +53,16 @@
       {{ t('selection.loadError') }}
       <v-btn variant="text" @click="recent.retry">{{ t('map.retry') }}</v-btn>
     </v-alert>
-    <v-progress-linear v-if="recent.loading.value" :aria-label="t('app.loading')" color="primary" indeterminate />
+    <v-progress-linear v-if="recent.loading.value && recent.vehicles.value.length" :aria-label="t('app.loading')" color="primary" indeterminate />
+    <ContentSkeleton v-if="recent.loading.value && !recent.vehicles.value.length" :count="Math.min(recentVehicleIds.length, 4)" />
     <VehicleSelectionList
-      v-if="recent.vehicles.value.length > 0"
+      v-else-if="recent.vehicles.value.length > 0"
       :remove-label="t('selection.removeHistory')"
       :vehicles="recent.vehicles.value"
       @open-listing="historyOpen = false"
       @remove="removeRecentVehicle"
     />
-    <p v-else-if="!recent.loading.value && !recent.failed.value">{{ t('selection.historyEmpty') }}</p>
+    <EmptyState v-else-if="!recent.failed.value" icon="mdi-history" :title="t('selection.historyEmpty')" />
   </RentalDialog>
 
   <VehicleComparison v-if="comparisonMounted" v-model="comparisonOpen" :can-reserve="canReserve" :mobile="mobile" />
@@ -72,6 +74,8 @@
   import { loadComponent } from '@/pwa/state'
   import { useLocale } from '@/stores/locale'
   import { clearRecentVehicles, comparedVehicleIds, pruneComparedVehicles, recentVehicleIds, removeComparedVehicle, removeRecentVehicle } from '@/stores/vehicleSelection'
+  import ContentSkeleton from './ContentSkeleton.vue'
+  import EmptyState from './EmptyState.vue'
   import RentalDialog from './RentalDialog.vue'
   import { useSelectedVehicles } from './useSelectedVehicles'
   import VehicleSelectionList from './VehicleSelectionList.vue'

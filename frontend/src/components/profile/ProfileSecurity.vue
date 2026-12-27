@@ -71,7 +71,7 @@
     >{{ copy.deletion.checkAgain }}</v-btn>
   </section>
 
-  <v-dialog v-model="deletionDialog" max-width="540" :persistent="deletingAccount">
+  <v-dialog :model-value="deletionDialog" max-width="540" :persistent="deletingAccount" @update:model-value="closeDeletion">
     <v-card class="profile-confirmation">
       <v-card-title class="font-weight-bold text-wrap">{{ copy.deletion.confirmTitle }}</v-card-title>
       <v-form @submit.prevent="deleteAccount">
@@ -102,7 +102,7 @@
           <p v-else>{{ copy.deletion.googleUnavailable }}</p>
         </v-card-text>
         <v-card-actions class="px-4 pb-4 flex-wrap ga-2 justify-end">
-          <v-btn :disabled="deletingAccount" variant="text" @click="deletionDialog = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn :disabled="deletingAccount" variant="text" @click="closeDeletion">{{ t('common.cancel') }}</v-btn>
           <v-btn
             color="error"
             :disabled="!canSubmitDeletion"
@@ -120,6 +120,7 @@
 <script setup>
   import { computed, onMounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
+  import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import PasswordField from '@/components/PasswordField.vue'
   import { HOME_ROUTE } from '@/router/paths'
   import { apiFetch, clearAuthSession } from '@/services/auth'
@@ -157,6 +158,12 @@
   const deletionPhrase = ref('')
   const deletionPassword = ref('')
   const checkingDeletion = ref(false)
+  const confirmDeletionDiscard = useUnsavedChanges(() => deletionDialog.value && Boolean(deletionPhrase.value || deletionPassword.value))
+  useUnsavedChanges(() => Boolean(form.value.password || form.value.currentPassword))
+
+  async function closeDeletion () {
+    if (!deletingAccount.value && await confirmDeletionDiscard()) deletionDialog.value = false
+  }
   const deletingAccount = ref(false)
   const startingGoogleDeletion = ref(false)
   const deletionBlock = computed(() => deletionCheck.value?.can_delete === false ? deletionCheck.value : null)
@@ -237,6 +244,8 @@
         body: JSON.stringify({ confirmation: 'DZĒST', password: deletionPassword.value || undefined }),
       })
       if (response.status === 204) {
+        deletionDialog.value = false
+        form.value = { password: '', currentPassword: '' }
         localStorage.clear()
         clearAuthSession({ emitLogout: false })
         await router.replace(HOME_ROUTE)

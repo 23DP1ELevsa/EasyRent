@@ -10,14 +10,20 @@
       {{ t('selection.loadError') }}
       <v-btn variant="text" @click="retry">{{ t('map.retry') }}</v-btn>
     </v-alert>
-    <v-progress-linear v-if="loading" :aria-label="t('app.loading')" color="primary" indeterminate />
-    <p v-else-if="!failed && vehicles.length === 0">{{ t('selection.emptyComparison') }}</p>
+    <v-progress-linear v-if="loading && vehicles.length" :aria-label="t('app.loading')" color="primary" indeterminate />
+    <EmptyState v-if="!loading && !failed && vehicles.length === 0" icon="mdi-compare-horizontal" :title="t('selection.emptyComparison')" />
     <template v-if="!failed && (vehicles.length > 0 || loading)">
       <div class="comparison-period">
         <RentalSearchPeriod v-model="comparisonPeriod" />
         <span>{{ comparisonPeriod ? comparisonPeriod.map(formatDateTime).join(' – ') : t('selection.selectPeriod') }}</span>
       </div>
-      <template v-if="vehicles.length > 0">
+      <ContentSkeleton
+        v-if="loading && !vehicles.length"
+        kind="vehicle"
+        :count="comparedVehicleIds.length"
+        :style="{ '--er-skeleton-columns': Math.min(comparedVehicleIds.length, mobile ? 2 : 3) }"
+      />
+      <template v-else-if="vehicles.length > 0">
         <p v-if="hasDifferences" class="comparison-hint">{{ t('selection.differences') }}</p>
         <p v-if="vehicles.length > 2" class="comparison-hint comparison-hint--mobile">{{ t('selection.scroll') }}</p>
         <div :aria-label="t('selection.comparison')" class="comparison-scroll" role="region" tabindex="0">
@@ -63,6 +69,8 @@
 </template>
 
 <script setup>
+  import ContentSkeleton from './ContentSkeleton.vue'
+  import EmptyState from './EmptyState.vue'
   import { computed } from 'vue'
   import { vehicleActionRoute } from '@/router/paths'
   import { useLocale } from '@/stores/locale'

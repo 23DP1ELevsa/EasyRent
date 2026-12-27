@@ -96,7 +96,7 @@
       <p v-if="result.balance">{{ c.balance }} <b>{{ money(result.balance) }}</b></p>
     </div>
     <div class="choices">
-      <v-btn :disabled="busy" type="button" variant="text" @click="emit('cancel')">{{ t('map.cancel') }}</v-btn>
+      <v-btn :disabled="busy" type="button" variant="text" @click="cancel">{{ t('map.cancel') }}</v-btn>
       <v-btn color="primary" :disabled="!valid" :loading="busy" type="submit">{{ t('deposit.confirm') }}</v-btn>
     </div>
   </form>
@@ -104,6 +104,7 @@
 
 <script setup>
   import { computed, ref } from 'vue'
+  import { useUnsavedChanges } from '../useUnsavedChanges'
   import { useLocale } from '@/stores/locale'
   import { inputCents } from '@/utils/deposit'
   import { categories, preview } from './claims'
@@ -140,6 +141,15 @@
   const cents = computed(() => needsAmount ? inputCents(amount.value) : limit)
   const deductible = props.state.booking.pricing_snapshot?.deductible_cents
   const damageAmount = ref('')
+  const confirmDiscard = useUnsavedChanges(() => Boolean(selected.value.length || files.value.length || damageAmount.value
+    || adjustment.value || clause.value !== initial.clause || reason.value !== (initial.claimReason || '')
+    || amount.value !== (initial.claimAmount || '')), {
+    leaves: (to, from) => to.fullPath !== from.fullPath,
+  })
+  defineExpose({ confirmDiscard })
+  async function cancel () {
+    if (!props.busy && await confirmDiscard()) emit('cancel')
+  }
   const capped = computed(() => deductible != null && selected.value.includes('damage'))
   const mixed = computed(() => capped.value && selected.value.length > 1)
   const invalidDamage = computed(() => {

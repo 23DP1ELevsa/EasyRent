@@ -5,7 +5,7 @@
     :model-value="true"
     :persistent="saving"
     scrollable
-    @update:model-value="emit('close')"
+    @update:model-value="close"
   >
     <v-card class="calendar-event">
       <v-card-text>
@@ -54,7 +54,7 @@
       <v-card-actions class="flex-wrap px-4 pb-4">
         <v-btn v-if="block && event.id && !removing" color="error" :disabled="saving" @click="removing = true">{{ t('map.delete') }}</v-btn>
         <v-spacer />
-        <v-btn :disabled="saving" @click="emit('close')">{{ t(block ? 'map.cancel' : 'map.close') }}</v-btn>
+        <v-btn :disabled="saving" @click="close">{{ t(block ? 'map.cancel' : 'map.close') }}</v-btn>
         <v-btn
           v-if="block"
           :color="removing ? 'error' : 'primary'"
@@ -68,6 +68,7 @@
 </template>
 <script setup>
   import { computed, ref } from 'vue'
+  import { useUnsavedChanges } from './useUnsavedChanges'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { formatDateTime as format, instant, localFields, zone } from '@/utils/calendar'
@@ -85,6 +86,12 @@
   const saving = ref(false)
   const removing = ref(false)
   const error = ref('')
+  const original = ref(JSON.stringify([fields.value, reason.value]))
+  const formState = () => JSON.stringify([fields.value, reason.value])
+  const confirmDiscard = useUnsavedChanges(() => block && formState() !== original.value)
+  async function close () {
+    if (!saving.value && await confirmDiscard()) emit('close')
+  }
   async function save () {
     const [start, end] = fields.value.map(field => instant(field))
     if (!removing.value && (!start || !end || start >= end)) {
@@ -99,8 +106,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: removing.value ? undefined : JSON.stringify({ start: +start, end: +end, reason: reason.value }),
       })
-      if (response.ok) emit('changed', removing.value ? null : fields.value[0].date)
-      else error.value = (await response.json()).message || t('map.messages.saveFailed')
+      if (response.ok) {
+        original.value = formState()
+        emit('changed', removing.value ? null : fields.value[0].date)
+      } else error.value = (await response.json()).message || t('map.messages.saveFailed')
     } catch {
       error.value = t('map.messages.saveError')
     } finally {

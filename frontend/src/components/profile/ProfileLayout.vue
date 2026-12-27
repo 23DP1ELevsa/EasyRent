@@ -43,6 +43,7 @@
 <script setup>
   import { computed, watch } from 'vue'
   import { useRoute } from 'vue-router'
+  import { confirmUnsavedChanges } from '@/components/useUnsavedChanges'
   import { logoutRequest } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
@@ -62,7 +63,7 @@
   const initials = computed(() => parts.value.map(part => part.trim()[0]).join('').toUpperCase() || 'ER')
   const name = computed(() => parts.value.join(' ') || t('app.auth.profile'))
   async function logout () {
-    if (!window.dispatchEvent(new Event('before-logout', { cancelable: true }))) return
+    if (!await confirmUnsavedChanges()) return
     if (!await logoutRequest()) notifyError(t('common.logoutError'))
   }
   watch(() => props.active, () => {

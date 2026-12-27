@@ -39,13 +39,16 @@
           @click="mark()"
         >{{ copy.readAll }}</v-btn>
       </div>
-      <v-progress-linear v-if="busy" color="primary" indeterminate />
+      <v-progress-linear v-if="busy && items.length" color="primary" indeterminate />
       <v-card-text class="pa-2">
         <v-alert v-if="failed" density="compact" type="error" variant="tonal">
           {{ copy.error }}
           <v-btn variant="text" @click="load()">{{ t('map.retry') }}</v-btn>
         </v-alert>
-        <p v-else-if="!busy && items.length === 0" class="pa-6 text-center">{{ copy.empty }}</p>
+        <ContentSkeleton v-else-if="busy && items.length === 0" />
+        <EmptyState v-else-if="items.length === 0" icon="mdi-bell-outline" :title="copy.empty" :description="admin ? undefined : t('ux.noNoticesHint')">
+          <v-btn v-if="!admin" variant="text" @click="settings">{{ copy.settings }}</v-btn>
+        </EmptyState>
         <article v-for="item in items" :key="item.id" :class="{ unread: !item.read }">
           <button class="item" :disabled="busy" type="button" @click="visit(item)">
             <v-icon :icon="icons[item.target]" size="21" />
@@ -83,6 +86,8 @@
   import { useRouter } from 'vue-router'
   import { ADMIN_ROUTE, PROFILE_ROUTE } from '@/router/paths'
   import { useLocale } from '@/stores/locale'
+  import ContentSkeleton from './ContentSkeleton.vue'
+  import EmptyState from './EmptyState.vue'
   import { read } from './handover/api'
   import { actTime } from './handover/return'
 

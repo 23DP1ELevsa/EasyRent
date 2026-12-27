@@ -7,7 +7,7 @@
     :style="viewportStyle"
     :title="t(owner ? 'calendar.owner' : 'calendar.public')"
     width="1040"
-    @update:model-value="emit('close')"
+    @update:model-value="close"
   >
     <div class="schedule" @touchmove.stop @wheel.stop>
       <header class="identity">
@@ -101,7 +101,7 @@
               @click="date = today"
             >{{ t('calendar.today') }}</v-btn>
           </nav>
-          <v-progress-linear v-if="!data && !failed" color="primary" indeterminate />
+          <ContentSkeleton v-if="!data && !failed && mode === 'month'" class="calendar-status-skeleton" :count="1" />
           <div v-if="mode === 'month'" class="month-grid">
             <small v-for="weekday in weekdays" :key="weekday" :title="weekday">{{ mobile ? weekday.slice(0, 3) : weekday }}</small>
             <button
@@ -141,8 +141,9 @@
           </div>
         </section>
 
+        <ContentSkeleton v-if="!owner && !data && !failed" class="calendar-selection-skeleton" :count="2" />
         <CalendarSelection
-          v-if="!owner"
+          v-else-if="!owner"
           ref="selection"
           v-model="fields[target]"
           :active="active"
@@ -164,6 +165,7 @@
         <section v-else-if="mode === 'week'" class="week">
           <div v-for="day in cells" :key="day.date">
             <button class="week-heading" type="button" @click="date = day.date; mode = 'day'">{{ label(day.date) }}</button>
+            <ContentSkeleton v-if="!data && !failed" :count="1" kind="card" />
             <button
               v-for="(entry,i) in day.events"
               :key="i"
@@ -197,7 +199,8 @@
               <span v-for="tick in dayTicks" :key="tick" :style="{ left: percent(tick) }">{{ clock(tick).slice(0,5) }}</span>
             </div>
           </template>
-          <p v-if="data && agenda.length === 0" class="empty">{{ t('calendar.empty') }}</p>
+          <ContentSkeleton v-if="!data && !failed" :count="2" />
+          <EmptyState v-else-if="data && agenda.length === 0" icon="mdi-calendar-blank-outline" :title="t('calendar.empty')" />
           <button
             v-for="(entry,i) in agenda"
             :key="i"
@@ -241,7 +244,7 @@
           class="apply"
           color="primary"
           :disabled="!valid || !quote"
-          @click="emit('apply', fields)"
+          @click="apply"
         >{{ t(guest ? 'map.login' : 'calendar.nextStep') }}</v-btn>
       </div>
     </template>
@@ -260,6 +263,9 @@
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { clock, dateRange, durationLabel, formatDate, formatDateTime, instant, localFields, midnight, mondayIndex, shift, zone } from '@/utils/calendar'
+  import ContentSkeleton from './ContentSkeleton.vue'
+  import EmptyState from './EmptyState.vue'
+  import { useUnsavedChanges } from './useUnsavedChanges'
   import CalendarEvent from './CalendarEvent.vue'
   import CalendarSelection from './CalendarSelection.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
@@ -299,6 +305,18 @@
   const selection = ref(null)
   const { fields, target, active, start, end, earliest, valid, ready, quote, loading, checking, hint, problem, retry,
           choices, focusField, select, confirmPickup, reset, suggest } = useRentalPeriod({ initial: props.initial, conflict: props.conflict, data, now, date, today, id, refresh })
+
+  const originalPeriod = ref(JSON.stringify(fields.value))
+  const dirtyPeriod = computed(() => !owner && JSON.stringify(fields.value) !== originalPeriod.value)
+  const confirmDiscard = useUnsavedChanges(() => dirtyPeriod.value)
+  async function close () {
+    const changed = dirtyPeriod.value
+    if (await confirmDiscard()) emit('close', changed)
+  }
+  function apply () {
+    originalPeriod.value = JSON.stringify(fields.value)
+    emit('apply', fields.value)
+  }
 
   // The server sample continues to advance even if the device clock is changed.
   let sample
@@ -557,7 +575,8 @@ nav .v-btn { min-height: 40px; min-width: 40px; }
 .day-axis button { position: absolute; inset-block: 0; min-width: 2px; background: var(--accent); border-inline-end: 1px solid var(--er-surface); }
 .day-ticks { position: relative; margin: 4px 18px 0; height: 28px; font-size: .78rem; }
 .day-ticks span { position: absolute; transform: translateX(-50%); }
-.empty { padding-block: 24px; text-align: center; color: var(--er-text-muted); }
+.calendar-status-skeleton { margin-block: 6px; }
+.calendar-selection-skeleton { align-content: start; }
 .entry { display: grid; text-align: start; width: 100%; gap: 4px; border-radius: 10px; margin-block: 6px; padding: 12px; background: var(--er-surface); border-inline-start: 4px solid var(--accent); overflow-wrap: anywhere; }
 .entry b { font-size: .82rem; font-weight: 600; }
 .entry:hover, .week-heading:hover { box-shadow: var(--er-shadow-md); }

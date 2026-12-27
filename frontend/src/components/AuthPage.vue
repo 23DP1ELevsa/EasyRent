@@ -352,6 +352,7 @@
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
   import { emailVerificationRoute, FORGOT_PASSWORD_ROUTE } from '@/router/paths'
   import { useLoadingState } from '@/stores/loading'
+  import { useUnsavedChanges } from './useUnsavedChanges'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
 
@@ -431,6 +432,7 @@
       }
       setAuthSession({ token: null, persona: result.persona })
       linkPassword.value = ''
+      initialFormState.value = formState()
       emit('auth-success', { google: true })
     } catch {
       errorText.value = t('common.networkError')
@@ -440,6 +442,7 @@
   }
 
   async function cancelLink () {
+    if (!await confirmLinkDiscard()) return
     loading.value = true
     try {
       const response = await apiFetch('/oauth/google/cancel', { method: 'POST' })
@@ -485,6 +488,11 @@
     pilseta: '',
     pasta_indekss: '',
   })
+
+  const formState = () => JSON.stringify([login.value, reg.value])
+  const initialFormState = ref(formState())
+  useUnsavedChanges(() => formState() !== initialFormState.value)
+  const confirmLinkDiscard = useUnsavedChanges(() => Boolean(linkPassword.value))
 
   const lomas = computed(() => [
     { title: copy.value.roles.client, value: 'klients' },
@@ -661,6 +669,7 @@
         throw new Error(data?.message || copy.value.messages.registerFailed)
       }
 
+      initialFormState.value = formState()
       clearAuthSession({ emitLogout: false })
       await router.replace(emailVerificationRoute(data.email || payload.email, data))
     } catch (error) {
@@ -693,6 +702,7 @@
           return
         }
         if (data.code === 'email_not_verified') {
+          initialFormState.value = formState()
           await router.replace(emailVerificationRoute(login.value.email.trim()))
           return
         }
@@ -707,6 +717,7 @@
 
       // Notīrīt formu
       login.value = { email: '', password: '' }
+      initialFormState.value = formState()
 
       emit('auth-success')
     } catch (error) {

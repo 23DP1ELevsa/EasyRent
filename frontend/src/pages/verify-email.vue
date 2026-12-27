@@ -91,6 +91,7 @@
   import { accountHome, AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, PROFILE_ROUTE, VERIFY_EMAIL_ROUTE } from '@/router/paths'
   import { apiFetch, hasAuthSession, setAuthSession } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
+  import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import { useLocale } from '@/stores/locale'
 
   const route = useRoute()
@@ -100,7 +101,9 @@
   const captchaError = ref('')
   const receipt = window.history.state?.emailVerification
   const email = ref(receipt?.email || '')
+  const originalEmail = ref(email.value)
   const status = ref({ sent: 'sent', unavailable: 'mailUnavailable' }[receipt?.mailStatus] || 'ready')
+  useUnsavedChanges(() => !['verified', 'checking', 'interactionRequired'].includes(status.value) && email.value !== originalEmail.value)
   const emailError = ref('')
   const resending = ref(false)
   const signedIn = ref(false)
@@ -224,6 +227,7 @@
       captchaError.value = captchaErrorKey(result)
       if (captchaError.value) return
       if (response.ok) {
+        originalEmail.value = email.value
         link = null
         status.value = result.code === 'verification_mail_sent' ? 'resentConfirmed' : 'resent'
         cooldown(Number(result.retry_after) || 60)

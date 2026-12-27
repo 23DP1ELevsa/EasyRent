@@ -144,7 +144,7 @@
         <div
           id="rental-results"
           ref="resultsScroll"
-          class="results-scroll"
+          class="results-scroll" tabindex="-1"
           :inert="isMap && isMobile && visibleSheet === 'collapsed'"
         >
           <div class="results-content">
@@ -162,17 +162,19 @@
                 {{ t('availability.otherPeriods') }}
               </v-btn>
             </div>
-            <div v-if="filterChips.length > 0" :aria-label="copy.activeFilters" class="active-filters" role="group">
-              <button
-                v-for="chip in filterChips"
-                :key="chip.id"
-                :aria-label="t('map.removeFilter', { filter: chip.label })"
-                class="filter-chip"
-                type="button"
-                @click="removeFilter(chip)"
-              >
-                <span>{{ chip.label }}</span><v-icon icon="mdi-close" size="16" />
-              </button>
+            <div v-if="filterChips.length > 0" :aria-label="copy.activeFilters" class="applied-filters" role="group">
+              <div class="active-filters">
+                <button
+                  v-for="chip in filterChips"
+                  :key="chip.id"
+                  :aria-label="t('map.removeFilter', { filter: chip.label })"
+                  class="filter-chip"
+                  type="button"
+                  @click="removeFilter(chip)"
+                >
+                  <span>{{ chip.label }}</span><v-icon icon="mdi-close" size="16" />
+                </button>
+              </div>
               <v-btn
                 :aria-label="copy.resetFilters"
                 class="clear-filters"
@@ -205,7 +207,7 @@
                     <AddressNavigation v-bind="activePoint.pickupLocation">{{ activePoint.address }} · {{ activePoint.city }}</AddressNavigation>
                   </div>
                   <p aria-live="polite"><v-icon aria-hidden="true" icon="mdi-car-multiple" size="20" />{{ t('map.popupVehicles', { count: catalogVehicles.length, available: activePoint.availableCount }) }}</p>
-                  <RouterLink class="location-profile" :to="buildCompanyRoute(activePoint.id)">
+                  <RouterLink class="location-profile" :to="companyFromCatalog(activePoint.id)">
                     {{ copy.viewProvider }} <v-icon icon="mdi-arrow-top-right" size="17" />
                   </RouterLink>
                 </div>
@@ -215,9 +217,10 @@
                   {{ isMap ? copy.rentalPoints : copy.catalogTitle }}
                   <span v-if="isMap && !isWorkspaceLoading && !errorText" class="point-count">({{ visibleMapPoints.length }})</span>
                 </component>
-                <p v-if="!isWorkspaceLoading && !errorText" aria-live="polite">
+                <p v-if="!isWorkspaceLoading && !periodBusy && !errorText && !periodFailed" aria-live="polite">
                   {{ catalogVehicles.length === 1 ? copy.singleResult : t('map.resultCount', { count: catalogVehicles.length }) }}
                 </p>
+                <p v-else-if="isWorkspaceLoading || periodBusy" aria-hidden="true" class="results-count-placeholder">&nbsp;</p>
               </div>
               <v-btn
                 v-if="isProvider"
@@ -231,22 +234,29 @@
             </div>
 
             <div v-if="isMap && isMobile && visibleSheet === 'collapsed'" hidden />
-            <div v-else-if="isWorkspaceLoading || periodBusy" class="dialog-state" role="status">
-              <v-progress-circular color="primary" indeterminate size="22" />{{ copy.loading }}
-            </div>
+            <ContentSkeleton
+              v-else-if="isWorkspaceLoading || periodBusy"
+              :class="isMap ? 'catalog-skeleton--compact' : 'catalog-skeleton'"
+              :count="isMap && !selectedPointId ? 5 : 4"
+              :kind="isMap && !selectedPointId ? 'row' : 'vehicle'"
+              :label="copy.loading"
+            />
             <div v-else-if="errorText" class="dialog-state" role="alert">
               {{ errorText }}<v-btn variant="text" @click="loadTransport">{{ copy.retry }}</v-btn>
             </div>
             <div v-else-if="periodFailed" class="dialog-state" role="alert">
               {{ t('availability.error') }}<v-btn variant="text" @click="refreshPeriod()">{{ copy.retry }}</v-btn>
             </div>
-            <div v-else-if="filteredPoints.length === 0" class="dialog-state">
-              <v-icon icon="mdi-magnify-close" />{{ copy.noResults }}<v-btn variant="text" @click="resetFilters">{{ copy.resetFilters }}</v-btn>
-            </div>
-            <div v-else-if="isMap && visibleMapPoints.length === 0" aria-live="polite" class="dialog-state">
-              <v-icon icon="mdi-map-search-outline" />{{ copy.noVehiclesInArea }}
+            <EmptyState v-else-if="points.length === 0" icon="mdi-car-outline" :title="t('ux.noListings')" :description="t('ux.noListingsHint')">
+              <v-btn v-if="isProvider" color="primary" variant="tonal" @click="providerDialog = true">{{ copy.addVehicle }}</v-btn>
+              <v-btn v-else variant="text" @click="loadTransport()">{{ copy.retry }}</v-btn>
+            </EmptyState>
+            <EmptyState v-else-if="filteredPoints.length === 0" icon="mdi-magnify-close" :title="copy.noResults" :description="t('ux.noMatchesHint')">
+              <v-btn color="primary" variant="tonal" @click="resetFilters">{{ copy.resetFilters }}</v-btn>
+            </EmptyState>
+            <EmptyState v-else-if="isMap && visibleMapPoints.length === 0" icon="mdi-map-search-outline" :title="copy.noVehiclesInArea">
               <v-btn variant="text" @click="resetMap">{{ copy.showAllPoints }}</v-btn>
-            </div>
+            </EmptyState>
             <RentalPointList v-else-if="isMap && !activePoint" :points="orderedMapPoints" @select="id => selectPoint(id, { focusResults: true })" />
 
             <template v-else>
@@ -301,10 +311,14 @@
             </template>
           </div>
         </div>
+        <BackToTop
+          v-if="resultsScroll"
+          class="results-back-to-top"
+          :target="resultsScroll"
+          :visible="showBrowseControls && (!isMap || !isMobile || visibleSheet !== 'collapsed')"
+        />
       </section>
     </div>
-
-    <DiscardChanges ref="discardChanges" />
     <RentalDialog
       v-model="filtersOpen"
       :is-mobile="isMobile"
@@ -430,7 +444,8 @@
             {{ copy.reviewProviderBlocked }}
           </v-alert>
 
-          <v-card v-if="canReview" class="mb-4" variant="outlined">
+          <ContentSkeleton v-if="canReview && reviewLoading" aria-hidden="true" class="mb-4" :count="1" kind="form" />
+          <v-card v-else-if="canReview && !reviewLoadFailed" class="mb-4" variant="outlined">
             <v-card-text class="pa-4 d-flex flex-column ga-3">
               <div class="text-subtitle-2 font-weight-bold">
                 {{ ownReview ? copy.reviewEditOwn : copy.reviewAdd }}
@@ -461,8 +476,11 @@
           </v-card>
 
           <div class="text-subtitle-2 font-weight-bold mb-2">{{ copy.reviewAll }}</div>
-          <div v-if="reviewLoading" class="dialog-state" role="status"><v-progress-circular color="primary" indeterminate size="22" />{{ copy.reviewLoading }}</div>
-          <div v-else-if="vehicleReviews.length === 0" class="dialog-state"><v-icon>mdi-comment-outline</v-icon>{{ copy.reviewEmpty }}</div>
+          <ContentSkeleton v-if="reviewLoading" :count="2" :label="copy.reviewLoading" />
+          <v-alert v-else-if="reviewLoadFailed" type="error" variant="tonal">
+            {{ reviewError }} <v-btn variant="text" @click="loadVehicleReviews(reviewVehicle.transportlidzeklis_id)">{{ copy.retry }}</v-btn>
+          </v-alert>
+          <EmptyState v-else-if="vehicleReviews.length === 0" icon="mdi-comment-outline" :title="copy.reviewEmpty" />
           <div v-else class="d-flex flex-column ga-3">
             <v-card v-for="review in vehicleReviews" :key="review.atsauksme_id" variant="outlined">
               <v-card-text class="pa-3">
@@ -507,7 +525,10 @@
   import { useRoute, useRouter } from 'vue-router'
   import AddressNavigation from '@/components/AddressNavigation.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
-  import DiscardChanges from '@/components/DiscardChanges.vue'
+  import BackToTop from '@/components/BackToTop.vue'
+  import ContentSkeleton from '@/components/ContentSkeleton.vue'
+  import EmptyState from '@/components/EmptyState.vue'
+  import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import MapViewSwitch from '@/components/MapViewSwitch.vue'
   import NextRentalPeriod from '@/components/NextRentalPeriod.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
@@ -518,10 +539,10 @@
   import ReportButton from '@/components/ReportButton.vue'
   import { useAvailabilitySearch } from '@/components/useAvailabilitySearch'
   import VehicleManager from '@/components/VehicleManager.vue'
-  import { AUTH_ROUTE, buildCompanyRoute, MAP_ROUTE } from '@/router/paths'
+  import { catalogEntry, companyFromCatalog } from '@/router/catalogHistory'
+  import { AUTH_ROUTE, MAP_ROUTE } from '@/router/paths'
   import { apiFetch, getStoredUser } from '@/services/auth'
   import { fetchVehicleTypes } from '@/services/vehicleTypes'
-  import { useLoadingState } from '@/stores/loading'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { comparisonPeriod } from '@/stores/vehicleSelection'
@@ -533,6 +554,10 @@
 
   const router = useRouter()
   const route = useRoute()
+  const entry = catalogEntry()
+  const restored = entry.snapshot
+  const restoring = ref(Boolean(restored))
+  const mapReady = ref(false)
   const { t, getIntlLocale, formatPrice, formatRating } = useLocale()
   const { buildVehicleDetails, attributeLabel, typeLabel, licenceLabel } = useVehicleLabels()
   const { notifyError, notifySuccess, notifyWarning, notifyInfo } = useNotifications()
@@ -547,16 +572,16 @@
   const initialLoading = ref(true)
   const isWorkspaceLoading = computed(() => initialLoading.value || loading.value)
   const errorText = ref('')
-  const viewMode = ref('map')
+  const viewMode = ref(restored?.mode ?? 'map')
   const isMap = computed(() => viewMode.value === 'map')
   const mobileQuery = window.matchMedia('(max-width: 767px), (max-width: 959px) and (max-height: 500px)')
   const isMobile = ref(mobileQuery.matches)
-  const sidebarOpen = ref(true)
+  const sidebarOpen = ref(restored?.sidebarOpen ?? true)
   const showBrowseControls = computed(() => !isMap.value || isMobile.value || sidebarOpen.value)
   const filtersOpen = ref(false)
   const providerDialog = ref(false)
   const sheetPositions = ['collapsed', 'half', 'expanded']
-  const sheetPosition = ref('collapsed')
+  const sheetPosition = ref(restored?.sheet ?? 'collapsed')
   const visualViewport = window.visualViewport
   const keyboardViewport = shallowRef(null)
   const visibleSheet = computed(() => keyboardViewport.value && !filtersOpen.value && !providerDialog.value ? 'collapsed' : sheetPosition.value)
@@ -581,9 +606,9 @@
     return { '--rental-dialog-top': `${top}px`, '--rental-dialog-height': `${height}px` }
   })
 
-  const draftFilters = ref(createRentalFilters())
-  const sortOrder = ref('default')
-  const userPosition = ref(null)
+  const draftFilters = ref(restored?.draftFilters ?? createRentalFilters())
+  const sortOrder = ref(restored?.sort ?? 'default')
+  const userPosition = ref(restored?.userPosition ?? null)
   const locating = ref(false)
   const mapViewport = ref(null)
   const markerPopup = shallowRef(null)
@@ -595,7 +620,9 @@
   } = useAvailabilitySearch(loadTransport)
   watch(searchPeriod, period => { comparisonPeriod.value = period })
 
-  const filters = ref(createRentalFilters())
+  if (restored?.period) searchPeriod.value = restored.period
+
+  const filters = ref(restored?.filters ?? createRentalFilters())
   const filterChips = computed(() => activeRentalFilters(filters.value).flatMap(key => key === 'licenceCategories'
     ? filters.value.licenceCategories.map(category => ({ id: category, key, category, label: licenceLabel(category) }))
     : [{ id: key, key, label: filterChipLabel(key) }]))
@@ -633,6 +660,7 @@
   const reviewLoading = ref(false)
   const reviewSaving = ref(false)
   const reviewError = ref('')
+  const reviewLoadFailed = ref(false)
   const reviewSuccess = ref('')
   const reviewVehicle = ref(null)
   const vehicleReviews = ref([])
@@ -642,9 +670,8 @@
   })
 
   const snackbar = ref({ show: false, text: '', color: 'error' })
-  useLoadingState(isWorkspaceLoading, reviewLoading, reviewSaving)
   watch(reviewError, value => {
-    if (value) notifyError(value)
+    if (value && !reviewLoadFailed.value) notifyError(value)
   })
 
   watch(reviewSuccess, value => {
@@ -681,23 +708,14 @@
     },
   )
 
-  const discardChanges = ref(null)
-  let originalReview
+  const originalReview = ref('')
+  let reviewRequest = 0
+  const confirmReviewDiscard = useUnsavedChanges(() => reviewDialog.value && JSON.stringify(reviewForm.value) !== originalReview.value)
 
-  function closeForm (dialog, form, original, busy) {
-    if (busy.value) return
-    if (JSON.stringify(form.value) === original) {
-      dialog.value = false
-      return
-    }
-    discardChanges.value.request(() => {
-      form.value = JSON.parse(original)
-      dialog.value = false
-    })
-  }
-
-  function closeReview () {
-    closeForm(reviewDialog, reviewForm, originalReview, reviewSaving)
+  async function closeReview () {
+    if (reviewSaving.value || !await confirmReviewDiscard()) return
+    reviewRequest++
+    reviewDialog.value = false
   }
 
   const isClient = computed(() => user.value?.loma === 'klients')
@@ -814,7 +832,7 @@
   })
   const vehicleProviders = computed(() => new Map(points.value.flatMap(point => point.vehicles.map(vehicle => [vehicle.transportlidzeklis_id, point]))))
 
-  const selectedPointId = ref(null)
+  const selectedPointId = ref(restored?.pointId ?? null)
   const selectedPoint = computed(() => filteredPoints.value.find(point => point.id === selectedPointId.value) || null)
   const mapBounds = shallowRef(null)
   const visibleMapPoints = computed(previous => {
@@ -844,8 +862,8 @@
     const orderedIds = new Set(catalogVehicles.value.map(vehicle => vehicleProviders.value.get(vehicle.transportlidzeklis_id).id))
     return Array.from(orderedIds, id => byId.get(id))
   })
-  const selectedPointVehiclePage = ref(1)
-  const pointCoordsOverride = ref({})
+  const selectedPointVehiclePage = ref(restored?.page ?? 1)
+  const pointCoordsOverride = ref(restored?.pointCoords ?? {})
   const vehicleGrid = ref(null)
   const vehiclesPerPage = computed(() => activePoint.value ? 6 : 12)
   const pageStart = computed(() => (selectedPointVehiclePage.value - 1) * vehiclesPerPage.value)
@@ -1021,6 +1039,8 @@
     draftFilters.value = createRentalFilters()
     searchPeriod.value = null
     clearPointSelection()
+    restoring.value = false
+    if (resultsScroll.value) resultsScroll.value.scrollTop = 0
     focusFiltersButton()
   }
 
@@ -1077,7 +1097,7 @@
   }
 
   function openCompany (companyId) {
-    router.push(buildCompanyRoute(companyId))
+    if (companyId != null) router.push(companyFromCatalog(companyId))
   }
 
   function isOwnVehicle (vehicle) {
@@ -1107,14 +1127,18 @@
   }
 
   async function loadVehicleReviews (transportlidzeklisId) {
+    const request = ++reviewRequest
     reviewLoading.value = true
+    reviewLoadFailed.value = false
     reviewError.value = ''
 
     try {
       const response = await apiFetch(`/api/atsauksmes?transportlidzeklis_id=${transportlidzeklisId}`)
       const result = await response.json()
 
+      if (request !== reviewRequest) return
       if (!response.ok) {
+        reviewLoadFailed.value = true
         reviewError.value = result?.message || copy.value.messages.reviewLoadFailed
         vehicleReviews.value = []
         return
@@ -1122,12 +1146,14 @@
 
       vehicleReviews.value = Array.isArray(result?.atsauksmes) ? result.atsauksmes : []
       resetReviewForm()
-      originalReview = JSON.stringify(reviewForm.value)
+      originalReview.value = JSON.stringify(reviewForm.value)
     } catch {
+      if (request !== reviewRequest) return
+      reviewLoadFailed.value = true
       reviewError.value = copy.value.messages.reviewLoadError
       vehicleReviews.value = []
     } finally {
-      reviewLoading.value = false
+      if (request === reviewRequest) reviewLoading.value = false
     }
   }
 
@@ -1137,7 +1163,7 @@
     reviewError.value = ''
     vehicleReviews.value = []
     resetReviewForm()
-    originalReview = JSON.stringify(reviewForm.value)
+    originalReview.value = JSON.stringify(reviewForm.value)
     reviewDialog.value = true
     await loadVehicleReviews(vehicle.transportlidzeklis_id)
   }
@@ -1188,8 +1214,9 @@
       }
 
       reviewSuccess.value = result?.message || copy.value.messages.reviewSaved
+      originalReview.value = JSON.stringify(reviewForm.value)
       await loadVehicleReviews(reviewVehicle.value.transportlidzeklis_id)
-      await loadTransport()
+      await loadTransport({ quiet: true })
     } catch {
       reviewError.value = copy.value.messages.reviewSaveError
     } finally {
@@ -1226,10 +1253,11 @@
 
   // Datu ielāde no API.
   async function loadTransport ({ quiet = false } = {}) {
+    const background = quiet && !isWorkspaceLoading.value && !errorText.value
     catalogRequest?.abort()
     const controller = new AbortController()
     catalogRequest = controller
-    if (!quiet) {
+    if (!background) {
       loading.value = true
       errorText.value = ''
     }
@@ -1238,7 +1266,7 @@
       const data = await response.json()
       if (controller.signal.aborted) return
       if (!response.ok) {
-        if (!quiet) errorText.value = data?.message || copy.value.messages.loadTransportFailed
+        if (!background) errorText.value = data?.message || copy.value.messages.loadTransportFailed
         return
       }
       // Older API deployments return the existing flat catalogue.
@@ -1253,7 +1281,7 @@
         detailVehicle.value = transportItems.value.find(vehicle => vehicle.transportlidzeklis_id === id) || null
       }
     } catch {
-      if (!controller.signal.aborted && !quiet) errorText.value = copy.value.messages.loadTransportError
+      if (!controller.signal.aborted && !background) errorText.value = copy.value.messages.loadTransportError
     } finally {
       if (catalogRequest === controller) {
         catalogRequest = null
@@ -1308,7 +1336,10 @@
   }
 
   function initMap () {
-    mapInstance = L.map('map', { zoomControl: false, trackResize: false }).setView([56.8796, 24.6032], 7)
+    mapInstance = L.map('map', { zoomControl: false, trackResize: false }).setView(
+      restoring.value && restored?.center ? restored.center : [56.8796, 24.6032],
+      restoring.value ? restored.zoom ?? 7 : 7,
+    )
     markerIcon = L.divIcon({ className: 'marker-point', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] })
     L.control.zoom({
       position: 'bottomright',
@@ -1481,12 +1512,34 @@
     visualViewport?.addEventListener('scroll', updateVisualViewport)
     updateVisualViewport()
     window.addEventListener('user-updated', handleUserUpdated)
-    void ensureMap()
+    if (isMap.value) {
+      Promise.resolve(ensureMap()).finally(() => { mapReady.value = true })
+    }
     void loadTransport()
     void loadTypes()
   })
 
   onBeforeUnmount(() => {
+    if (!restoring.value) {
+      const center = mapInstance?.getCenter()
+      entry.save({
+        filters: { ...filters.value, licenceCategories: [...filters.value.licenceCategories] },
+        draftFilters: { ...draftFilters.value, licenceCategories: [...draftFilters.value.licenceCategories] },
+        sort: sortOrder.value,
+        mode: viewMode.value,
+        period: searchPeriod.value?.slice(),
+        pointId: selectedPointId.value,
+        pointCoords: { ...pointCoordsOverride.value },
+        page: selectedPointVehiclePage.value,
+        scrollTop: resultsScroll.value?.scrollTop ?? 0,
+        sidebarOpen: sidebarOpen.value,
+        sheet: sheetPosition.value,
+        userPosition: userPosition.value,
+        center: center && [center.lat, center.lng],
+        zoom: mapInstance?.getZoom(),
+      })
+    }
+    reviewRequest++
     disposed = true
     mobileQuery.removeEventListener('change', handleViewportChange)
     visualViewport?.removeEventListener('resize', updateVisualViewport)
@@ -1524,9 +1577,10 @@
   })
 
   watch(filteredPoints, () => {
-    if (!periodBusy.value && !periodFailed.value && selectedPointId.value !== null && !selectedPoint.value) selectedPointId.value = null
+    if (!restoring.value && !periodBusy.value && !periodFailed.value && selectedPointId.value !== null && !selectedPoint.value) selectedPointId.value = null
   })
   watch([filters, sortOrder, searchPeriod], () => {
+    restoring.value = false
     selectedPointVehiclePage.value = 1
     if (resultsScroll.value) resultsScroll.value.scrollTop = 0
   }, { deep: true })
@@ -1546,6 +1600,7 @@
     if (!selectedPoint.value) mapInstance?.closePopup()
   })
   watch(viewMode, async mode => {
+    restoring.value = false
     filtersOpen.value = false
     if (mode === 'map' && isMobile.value && sheetPosition.value === 'expanded') {
       sheetPosition.value = selectedPoint.value ? 'half' : 'collapsed'
@@ -1570,9 +1625,23 @@
   })
 
   watch([selectedPointVehiclePageCount, isMap, activePoint], ([pageCount, mapMode, point]) => {
-    if ((!mapMode || point) && selectedPointVehiclePage.value > pageCount) {
+    if (!restoring.value && (!mapMode || point) && selectedPointVehiclePage.value > pageCount) {
       selectedPointVehiclePage.value = pageCount
     }
+  })
+
+  watch([isWorkspaceLoading, periodBusy, periodFailed, errorText, mapReady, showBrowseControls, visibleSheet], async () => {
+    if (!restoring.value || isWorkspaceLoading.value || periodBusy.value || periodFailed.value || errorText.value || (isMap.value && !mapReady.value)) return
+    if (!selectedPoint.value) selectedPointId.value = null
+    await nextTick()
+    if (!restoring.value || disposed) return
+    selectedPointVehiclePage.value = Math.min(selectedPointVehiclePage.value, selectedPointVehiclePageCount.value)
+    await nextTick()
+    if (!restoring.value || disposed || !resultsScroll.value) return
+    if (showBrowseControls.value && (!isMap.value || !isMobile.value || visibleSheet.value !== 'collapsed')) {
+      resultsScroll.value.scrollTop = restored.scrollTop
+    }
+    restoring.value = false
   })
 
 </script>
@@ -1751,6 +1820,9 @@
 
 .map-workspace { grid-area: 2 / 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--er-stroke); background: var(--er-surface); }
 .results-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.results-back-to-top { margin: 4px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) 12px; }
+.catalog-skeleton { --er-skeleton-tracks: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); --er-skeleton-gap: clamp(12px, 1.65vw, 24px); }
+.catalog-skeleton--compact { --er-skeleton-image-height: clamp(150px, 42vw, 190px); }
 .results-content { display: grid; align-content: start; gap: 14px; padding: 16px 16px 24px; }
 .results-overview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
 .results-heading { min-width: 0; }
@@ -1758,6 +1830,9 @@
 .results-heading h2, .location-summary h2 { font-size: 1.22rem; line-height: 1.25; font-weight: 800; }
 .results-heading p { margin-top: 4px; color: var(--er-text-muted); font-size: .84rem; }
 .point-count { color: var(--er-text-muted); font-size: .8em; font-weight: 650; }
+.applied-filters { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.applied-filters .active-filters { min-width: 0; }
+.applied-filters .clear-filters { flex: 0 0 auto; min-height: 44px; }
 .active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: start; }
 .filter-chip {
   display: inline-flex;
@@ -1839,6 +1914,7 @@
 .vehicle-pagination__info { color: var(--er-text-muted); font-size: .875rem; }
 @media (min-width: 1280px) {
   .list-catalog .vehicle-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .catalog-skeleton { --er-skeleton-tracks: repeat(4, minmax(0, 1fr)); }
 }
 
 .browse-layout.is-mobile { grid-template-columns: minmax(0, 1fr); }
@@ -1904,6 +1980,7 @@
 .is-mobile[data-sheet] .results-scroll { overscroll-behavior: none; }
 .is-mobile[data-sheet] .results-heading h2 { font-size: 1.1rem; }
 .is-mobile .active-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.is-mobile .applied-filters .active-filters { flex: 1 1 auto; padding: 3px; margin: -3px; }
 .is-mobile .active-filters > * { flex: none; }
 .is-mobile .clear-filters { width: 44px; height: 44px; }
 .is-mobile .filter-chip { max-width: calc(100% - 52px); }

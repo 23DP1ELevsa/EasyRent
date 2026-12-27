@@ -18,11 +18,12 @@ import reservationExtras from '@/lang/reservationExtras'
 import ru from '@/lang/ru'
 import signing from '@/lang/signing'
 import turnstile from '@/lang/turnstile'
+import ux from '@/lang/ux'
 import vehicleListing from '@/lang/vehicleListing'
 import selection from '@/lang/vehicleSelection'
 
 export const messages = {
-  lv: { ...lv, listing: listing.lv, availability: availability.lv, notices: notices.lv, claims: claims.lv, documents: documents.lv, signing: signing.lv, deposit: deposit.lv, identity: identity.lv, dashboard: dashboard.lv, calendar: calendar.lv, rental: rental.lv, payment: payment.lv, ...vehicleListing.lv, admin: admin.lv, turnstile: turnstile.lv, pwa: pwa.lv, selection: selection.lv, ...reservationExtras.lv },
-  ru: { ...ru, listing: listing.ru, availability: availability.ru, notices: notices.ru, claims: claims.ru, documents: documents.ru, signing: signing.ru, deposit: deposit.ru, identity: identity.ru, dashboard: dashboard.ru, calendar: calendar.ru, rental: rental.ru, payment: payment.ru, ...vehicleListing.ru, admin: admin.ru, turnstile: turnstile.ru, pwa: pwa.ru, selection: selection.ru, ...reservationExtras.ru },
-  en: { ...en, listing: listing.en, availability: availability.en, notices: notices.en, claims: claims.en, documents: documents.en, signing: signing.en, deposit: deposit.en, identity: identity.en, dashboard: dashboard.en, calendar: calendar.en, rental: rental.en, payment: payment.en, ...vehicleListing.en, admin: admin.en, turnstile: turnstile.en, pwa: pwa.en, selection: selection.en, ...reservationExtras.en },
+  lv: { ...lv, ux: ux.lv, listing: listing.lv, availability: availability.lv, notices: notices.lv, claims: claims.lv, documents: documents.lv, signing: signing.lv, deposit: deposit.lv, identity: identity.lv, dashboard: dashboard.lv, calendar: calendar.lv, rental: rental.lv, payment: payment.lv, ...vehicleListing.lv, admin: admin.lv, turnstile: turnstile.lv, pwa: pwa.lv, selection: selection.lv, ...reservationExtras.lv },
+  ru: { ...ru, ux: ux.ru, listing: listing.ru, availability: availability.ru, notices: notices.ru, claims: claims.ru, documents: documents.ru, signing: signing.ru, deposit: deposit.ru, identity: identity.ru, dashboard: dashboard.ru, calendar: calendar.ru, rental: rental.ru, payment: payment.ru, ...vehicleListing.ru, admin: admin.ru, turnstile: turnstile.ru, pwa: pwa.ru, selection: selection.ru, ...reservationExtras.ru },
+  en: { ...en, ux: ux.en, listing: listing.en, availability: availability.en, notices: notices.en, claims: claims.en, documents: documents.en, signing: signing.en, deposit: deposit.en, identity: identity.en, dashboard: dashboard.en, calendar: calendar.en, rental: rental.en, payment: payment.en, ...vehicleListing.en, admin: admin.en, turnstile: turnstile.en, pwa: pwa.en, selection: selection.en, ...reservationExtras.en },
 }

@@ -1,6 +1,8 @@
 <template>
   <section aria-labelledby="account-title" class="history">
-    <p v-if="items.length === 0" class="surface account-panel text-center">{{ t('payment.empty') }}</p>
+    <EmptyState v-if="items.length === 0" icon="mdi-receipt-text-outline" :title="t('payment.empty')">
+      <v-btn variant="text" :to="{ query: { section: 'reservations' } }">{{ t('profile.reservations.title') }}</v-btn>
+    </EmptyState>
     <article v-for="{ payment, vehicle, booking } in pageItems" :key="payment.maksajums_id">
       <div class="summary">
         <strong>#{{ payment.rezervacija_id }} · {{ vehicle }}</strong>
@@ -38,6 +40,7 @@
 
 <script setup>
   import { computed, ref, watch } from 'vue'
+  import EmptyState from './EmptyState.vue'
   import { useLocale } from '@/stores/locale'
   import { claimStatus } from './claims/claims'
   import DepositSummary from './DepositSummary.vue'

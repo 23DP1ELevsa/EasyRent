@@ -401,6 +401,7 @@
 <script setup>
   import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
   import { useDisplay } from 'vuetify'
+  import { useUnsavedChanges } from '../useUnsavedChanges'
   import { useNotifications } from '@/stores/notifications'
   import ContractPreview from '../ContractPreview.vue'
   import DocumentSigning from '../DocumentSigning.vue'
@@ -468,8 +469,10 @@
     extra.value = ''
   }
 
-  function close () {
-    if (!busy.value && (!dirty.value || window.confirm(h.value.discard))) emit('close')
+  const confirmDiscard = useUnsavedChanges(() => Boolean(dirty.value || reason.value))
+
+  async function close () {
+    if (!busy.value && await confirmDiscard()) emit('close')
   }
 
   async function request (operation) {
@@ -488,8 +491,8 @@
     }
   }
 
-  function reload () {
-    if (dirty.value && !window.confirm(h.value.discard)) return
+  async function reload () {
+    if (busy.value || !await confirmDiscard()) return
     return request(async signal => {
       const result = await read(props.base, { signal })
       if (!result.schema) return emit('close')
@@ -498,6 +501,7 @@
       proof.value = null
       early.value = false
       extra.value = ''
+      reason.value = ''
     })
   }
 

@@ -7,6 +7,7 @@
 // Composables
 import { createRouter, createWebHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
+import { confirmUnsavedChanges } from '@/components/useUnsavedChanges'
 import { loadFailure, reportLoadFailure } from '@/pwa/state'
 import { googlePending, syncCurrentUser } from '@/services/auth'
 import { startLoading } from '@/stores/loading'
@@ -24,9 +25,13 @@ if (returned.searchParams.has('payment_intent_client_secret')) {
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
+  scrollBehavior (to, from, savedPosition) {
+    return savedPosition ?? (to.path !== from.path ? { top: 0 } : false)
+  },
 })
 
 const navigationTasks = new WeakMap()
+router.beforeEach((to, from) => confirmUnsavedChanges(to, from))
 router.beforeEach(async to => {
   if ([FORGOT_PASSWORD_ROUTE, RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE, SUPPORT_ROUTE].includes(to.path)) {
     return

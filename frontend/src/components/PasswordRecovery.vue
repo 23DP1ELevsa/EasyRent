@@ -95,6 +95,7 @@
   import { AUTH_ROUTE, FORGOT_PASSWORD_ROUTE, RESET_PASSWORD_ROUTE } from '@/router/paths'
   import { apiFetch, syncCurrentUser } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
+  import { useUnsavedChanges } from './useUnsavedChanges'
   import { useLocale } from '@/stores/locale'
   import { passwordError } from '@/utils/password'
 
@@ -109,6 +110,7 @@
   const confirmation = ref('')
   const pending = ref(false)
   const complete = ref(false)
+  useUnsavedChanges(() => !complete.value && Boolean(props.reset ? password.value || confirmation.value : email.value))
   const attempted = ref(false)
   const requestError = ref('')
   const serverField = ref('')

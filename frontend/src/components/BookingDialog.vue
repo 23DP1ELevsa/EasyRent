@@ -22,7 +22,7 @@
           <span><v-icon icon="mdi-calendar-edit-outline" size="18" /> {{ t('calendar.edit') }}</span>
         </button>
         <div aria-live="polite">
-          <v-progress-linear v-if="loading" color="primary" indeterminate />
+          <ContentSkeleton v-if="loading" :count="1" kind="card" />
           <v-alert v-if="problem || (error && !quote)" density="compact" type="error" variant="tonal">
             {{ problem || error }}
             <v-btn v-if="error && !quote && !pendingId" size="small" variant="text" @click="retry++">{{ t('rental.retry') }}</v-btn>
@@ -51,7 +51,7 @@
       <v-card-actions class="px-4 pb-4">
         <v-spacer />
         <v-btn :disabled="saving" @click="close">{{ t('map.cancel') }}</v-btn>
-        <v-btn v-if="pendingId" color="primary" variant="flat" @click="emit('booked', pendingId)">
+        <v-btn v-if="pendingId" color="primary" variant="flat" @click="openBooking(pendingId)">
           {{ t('payment.resume') }}
         </v-btn>
         <v-btn
@@ -72,16 +72,18 @@
     :initial="fields"
     :vehicle="vehicle"
     @apply="fields = $event; conflict = false; calendar = false"
-    @close="conflict ? close() : calendar = false"
+    @close="closeCalendar"
   />
 
 </template>
 
 <script setup>
   import { computed, ref, watch } from 'vue'
+  import { useUnsavedChanges } from './useUnsavedChanges'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { durationLabel, formatDateTime, instant, zone as timezone } from '@/utils/calendar'
+  import ContentSkeleton from './ContentSkeleton.vue'
   import DepositSummary from './DepositSummary.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
   import IdentityDialog from './IdentityDialog.vue'
@@ -101,6 +103,8 @@
   const error = ref('')
   const retry = ref(0)
   const fields = ref(props.initial)
+  const initialFields = ref(JSON.stringify(fields.value))
+  const confirmDiscard = useUnsavedChanges(() => JSON.stringify(fields.value) !== initialFields.value)
   const start = computed(() => instant(fields.value[0]))
   const end = computed(() => instant(fields.value[1]))
   const problem = computed(() => {
@@ -108,8 +112,18 @@
     return end.value <= start.value ? t('booking.endAfterStart') : ''
   })
   const duration = computed(() => durationLabel(quote.value.duration_seconds, t))
-  function close () {
-    if (!saving.value) emit('close')
+  function openBooking (id) {
+    initialFields.value = JSON.stringify(fields.value)
+    emit('booked', id)
+  }
+  async function close () {
+    if (!saving.value && await confirmDiscard()) emit('close')
+  }
+
+  function closeCalendar (discarded) {
+    if (!conflict.value) calendar.value = false
+    else if (discarded) emit('close')
+    else void close()
   }
 
   function request (confirm, signal) {
@@ -167,7 +181,7 @@
     try {
       const response = await request(true)
       const result = await response.json()
-      if (response.ok) emit('booked', result.rezervacija_id)
+      if (response.ok) openBooking(result.rezervacija_id)
       else if (result.code === 'identity_required') identityOpen.value = true
       else handleFailure(response, result)
     } catch {

@@ -1,6 +1,11 @@
 <template>
   <template v-if="section !== 'overview'">
-    <p v-if="vehicles.length === 0 || (section === 'calendar' && choices.length === 0)" class="surface account-panel">{{ t('dashboard.noFleet') }}</p>
+    <EmptyState v-if="vehicles.length === 0" icon="mdi-car-outline" :title="t('dashboard.noFleet')" :description="t('ux.noFleetHint')">
+      <v-btn color="primary" variant="tonal" :loading="loading" @click="manage()">{{ t('map.addVehicle') }}</v-btn>
+    </EmptyState>
+    <EmptyState v-else-if="section === 'calendar' && choices.length === 0" icon="mdi-calendar-blank-outline" :title="t('dashboard.noFleet')">
+      <v-btn variant="text" :to="{ query: { section: 'vehicles' } }">{{ t('dashboard.vehicles') }}</v-btn>
+    </EmptyState>
     <template v-else-if="section === 'calendar'">
       <p>{{ t('dashboard.choose') }}</p>
       <v-autocomplete
@@ -48,8 +53,10 @@
           variant="outlined"
         />
       </div>
-      <p v-if="filtered.length === 0" class="surface account-panel">{{ t('listing.noResults') }}</p>
-      <div class="fleet-grid">
+      <EmptyState v-if="filtered.length === 0" icon="mdi-filter-outline" :title="t('listing.noResults')">
+        <v-btn variant="text" @click="status = 'all'">{{ t('map.resetFilters') }}</v-btn>
+      </EmptyState>
+      <div v-else class="fleet-grid">
         <RentalVehicleCard
           v-for="item in filtered.slice((page - 1) * 6, page * 6)"
           :key="item.transportlidzeklis_id"
@@ -96,6 +103,7 @@
 <script setup>
   import { computed, ref, watch } from 'vue'
   import { useDisplay } from 'vuetify'
+  import EmptyState from '@/components/EmptyState.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
   import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
@@ -174,18 +182,18 @@
     selectedId.value = item.transportlidzeklis_id
     emit('calendar', item)
   }
-  let loading = false
+  const loading = ref(false)
   async function manage (item) {
-    if (loading) return
+    if (loading.value) return
     if (types.value.length === 0) {
-      loading = true
+      loading.value = true
       try {
         types.value = await fetchVehicleTypes()
       } catch {
         notifyError(t('map.messages.loadTransportError'))
         return
       } finally {
-        loading = false
+        loading.value = false
       }
     }
     detailId.value = null

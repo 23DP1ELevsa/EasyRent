@@ -1,13 +1,17 @@
 <template>
   <section class="vehicle-photos">
     <h3>{{ t('vehiclePhotos.title') }}</h3>
-    <v-progress-linear v-if="loading || (saving && uploadProgress === null)" :aria-label="t('map.loading')" color="primary" indeterminate />
+    <v-progress-linear v-if="saving && uploadProgress === null" :aria-label="t('map.loading')" color="primary" indeterminate />
     <div v-if="uploadProgress !== null" role="status">
       <p class="photo-hint">{{ t(uploadProgress < 100 ? 'vehiclePhotos.uploading' : 'vehiclePhotos.savingUpload', { percent: uploadProgress }) }}</p>
       <v-progress-linear :aria-label="t('vehiclePhotos.uploadLabel')" color="primary" :indeterminate="uploadProgress === 100" :model-value="uploadProgress" />
     </div>
-    <v-alert v-if="error" density="compact" type="error" variant="tonal">{{ error }}</v-alert>
-    <VehiclePhoto v-if="!loading && photos.length === 0" class="vehicle-photos__empty" />
+    <v-alert v-if="error" density="compact" type="error" variant="tonal">
+      {{ error }}
+      <v-btn v-if="loadFailed" :disabled="loading" variant="text" @click="load()">{{ t('map.retry') }}</v-btn>
+    </v-alert>
+    <ContentSkeleton v-if="loading && !photos.length && !saving" class="photos-skeleton" :count="2" kind="image" />
+    <VehiclePhoto v-else-if="!loading && !loadFailed && photos.length === 0" class="vehicle-photos__empty" />
     <template v-else>
       <p v-if="!admin && photos.length > 1" class="photo-hint">{{ t('vehiclePhotos.reorderHint') }}</p>
       <VehiclePhotoGrid :disabled="busy" :photos="photos" :sortable="!admin" @reorder="reorder">
@@ -60,7 +64,7 @@
       <h4>{{ t('vehiclePhotos.replace') }}</h4>
       <VehiclePhotoPicker v-model="replacement" v-model:processing="processingReplacement" :disabled="saving" :limit="1" />
       <div class="photo-actions">
-        <v-btn :disabled="saving || processingReplacement" size="small" variant="text" @click="replacementId = null">{{ t('map.cancel') }}</v-btn>
+        <v-btn :disabled="saving || processingReplacement" size="small" variant="text" @click="cancelReplacement">{{ t('map.cancel') }}</v-btn>
         <v-btn
           color="primary"
           :disabled="busy || replacement.length === 0"
@@ -97,6 +101,8 @@
   import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
   import VehiclePhotoGrid from '@/components/VehiclePhotoGrid.vue'
+  import ContentSkeleton from './ContentSkeleton.vue'
+  import { useUnsavedChanges } from './useUnsavedChanges'
   import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
   import { loadComponent } from '@/pwa/state'
   import { apiFetch } from '@/services/auth'
@@ -110,12 +116,16 @@
   const files = ref([])
   const replacement = ref([])
   const replacementId = ref(null)
-  const loading = ref(false)
+  const loading = ref(true)
+  const loadFailed = ref(false)
   const saving = ref(false)
   const uploadProgress = ref(null)
   const processingFiles = ref(false)
   const processingReplacement = ref(false)
   const error = ref('')
+  const dirty = computed(() => Boolean(files.value.length || replacement.value.length))
+  const confirmDiscard = useUnsavedChanges(() => dirty.value)
+  defineExpose({ dirty, confirmDiscard })
   const pendingDelete = ref(null)
   const galleryOpen = ref(false)
   const galleryIndex = ref(0)
@@ -152,6 +162,7 @@
 
   async function load () {
     loading.value = true
+    loadFailed.value = false
     error.value = ''
     try {
       const list = await (await checked(endpoint, {}, 'vehiclePhotos.loadFailed')).json()
@@ -165,9 +176,15 @@
       releaseImages()
       photos.value = images.map(({ id, blob }) => ({ id, url: blob ? URL.createObjectURL(blob) : null }))
       emit('loaded', photos.value)
-      if (images.some(image => !image.blob)) error.value = t('vehiclePhotos.loadFailed')
+      if (images.some(image => !image.blob)) {
+        loadFailed.value = true
+        error.value = t('vehiclePhotos.loadFailed')
+      }
     } catch (error_) {
-      if (!controller.signal.aborted) error.value = error_ instanceof TypeError ? t('vehiclePhotos.loadFailed') : error_.message
+      if (!controller.signal.aborted) {
+        loadFailed.value = true
+        error.value = error_ instanceof TypeError ? t('vehiclePhotos.loadFailed') : error_.message
+      }
     } finally {
       loading.value = false
     }
@@ -178,9 +195,16 @@
     galleryOpen.value = true
   }
 
-  function startReplacement (id) {
+  async function startReplacement (id) {
+    if (replacementId.value === id || (replacement.value.length && !await confirmDiscard())) return
     replacement.value = []
     replacementId.value = id
+  }
+
+  async function cancelReplacement () {
+    if (replacement.value.length && !await confirmDiscard()) return
+    replacement.value = []
+    replacementId.value = null
   }
 
   async function change (url, options, onSaved, reload = true) {
@@ -251,6 +275,7 @@
 </script>
 
 <style scoped>
+.photos-skeleton { --er-skeleton-tracks: repeat(2, minmax(0, 1fr)); --er-skeleton-gap: 8px; }
 .vehicle-photos { margin-top: 16px; display: grid; gap: 10px; min-width: 0; }
 .vehicle-photos h3 { font: 700 1rem/1.3 var(--er-display-font); }
 .vehicle-photos__empty { --vehicle-photo-height: 100px; border-radius: 8px; }

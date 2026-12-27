@@ -6,7 +6,7 @@
       <v-alert v-if="error || sent" class="mb-4" :type="error ? 'error' : 'success'" variant="tonal" role="status">
         {{ error || label('supportSent') }}
       </v-alert>
-      <v-form @submit.prevent="send">
+      <v-form :disabled="sending" @submit.prevent="send">
         <v-text-field v-model="form.name" :label="label('name')" autocomplete="name" minlength="2" maxlength="80" required variant="outlined" />
         <v-text-field v-model="form.email" :label="label('email')" autocomplete="email" type="email" maxlength="120" required variant="outlined" />
         <v-textarea v-model="form.comment" :label="label('reportDescription')" minlength="10" maxlength="2000" required variant="outlined" />
@@ -17,7 +17,7 @@
     <v-card class="pa-5 mt-4" variant="outlined">
       <h2 class="mb-3">{{ label('invoiceRecovery') }}</h2>
       <v-alert v-if="invoiceFeedback" class="mb-4" :type="invoiceError ? 'error' : 'info'" variant="tonal" role="status">{{ invoiceFeedback }}</v-alert>
-      <v-form @submit.prevent="recoverInvoice">
+      <v-form :disabled="recovering" @submit.prevent="recoverInvoice">
         <v-text-field v-model="invoice.booking_id" :label="label('bookingId')" min="1" type="number" required variant="outlined" />
         <v-text-field v-model="invoice.email" :label="label('email')" autocomplete="email" type="email" maxlength="255" required variant="outlined" />
         <TurnstileCaptcha v-if="captchaEnabled" ref="invoiceCaptcha" v-model="invoiceToken" action="invoice_recovery" />
@@ -31,6 +31,7 @@
   import { reactive, ref } from 'vue'
   import { useAdminFormat } from '@/admin/format'
   import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
+  import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import { getStoredUser } from '@/services/auth'
   import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
   import { useLocale } from '@/stores/locale'
@@ -52,6 +53,9 @@
   const recovering = ref(false)
   const invoiceError = ref(false)
   const invoiceFeedback = ref('')
+  const savedContact = ref(JSON.stringify(form))
+  const savedInvoice = ref(JSON.stringify(invoice))
+  useUnsavedChanges(() => JSON.stringify(form) !== savedContact.value || JSON.stringify(invoice) !== savedInvoice.value)
 
   async function send () {
     if (sending.value || !contactReady.value) return
@@ -67,6 +71,7 @@
       }
       sent.value = true
       form.comment = ''
+      savedContact.value = JSON.stringify(form)
     } catch (error_) {
       const key = captchaErrorKey(error_)
       error.value = key ? t(key) : label('saveError')
@@ -83,6 +88,7 @@
       const response = await postInvoice('/api/support/invoice', invoice)
       const data = await response.json()
       invoiceError.value = !response.ok
+      if (response.ok) savedInvoice.value = JSON.stringify(invoice)
       invoiceFeedback.value = Object.values(data.errors ?? {})[0]?.[0] || data.message || label('saveError')
     } catch (error_) {
       const key = captchaErrorKey(error_)

@@ -41,7 +41,7 @@
         @change="choose"
       >
       <p v-if="failure" class="text-error" role="alert">{{ failure }}</p>
-      <v-btn v-if="replace" :disabled="busy" variant="text" @click="reset">{{ t('identity.cancel') }}</v-btn>
+      <v-btn v-if="replace" :disabled="busy" variant="text" @click="closePreview">{{ t('identity.cancel') }}</v-btn>
     </div>
 
     <small>{{ h.unverified }}</small>
@@ -112,7 +112,7 @@
       model-value
       :persistent="busy"
       scrollable
-      @update:model-value="reset"
+      @update:model-value="closePreview"
     >
       <v-card class="photo-preview">
         <v-card-text>
@@ -143,7 +143,7 @@
           </div>
         </v-card-text>
         <v-card-actions>
-          <v-btn :disabled="busy" variant="text" @click="reset">{{ t('identity.cancel') }}</v-btn>
+          <v-btn :disabled="busy" variant="text" @click="closePreview">{{ t('identity.cancel') }}</v-btn>
           <v-btn
             color="primary"
             :disabled="incomplete"
@@ -160,6 +160,7 @@
 <script setup>
   import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
   import { prepareVehiclePhoto, VEHICLE_PHOTO_ACCEPT } from '@/utils/vehiclePhotoUpload'
+  import { useUnsavedChanges } from '../useUnsavedChanges'
   import { privateFile } from './api'
   import { useHandoverLocale } from './locale'
 
@@ -181,6 +182,10 @@
   const description = ref('')
   const progress = ref(null)
   const preview = ref('')
+  const confirmDiscard = useUnsavedChanges(() => Boolean(preview.value))
+  async function closePreview () {
+    if (!props.busy && await confirmDiscard()) reset()
+  }
   const replace = ref(null)
   const zoom = ref(null)
   const enlarged = ref(false)

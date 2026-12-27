@@ -1,6 +1,5 @@
 <template>
   <IdentityDialog v-if="identityOpen" context="listing" @close="identityOpen = false" />
-  <DiscardChanges ref="discardChanges" />
   <RentalDialog
     :is-mobile="isMobile"
     :model-value="isOpen"
@@ -32,6 +31,7 @@
       <VehicleFields v-model="form" :type-options="typeOptions" />
       <section class="editor-photos">
         <VehiclePhotos
+          ref="photoEditor"
           v-if="editing"
           :key="editing.transportlidzeklis_id"
           :draft="isDraft"
@@ -103,7 +103,7 @@
 
 <script setup>
   import { computed, onBeforeUnmount, ref } from 'vue'
-  import DiscardChanges from '@/components/DiscardChanges.vue'
+  import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import IdentityDialog from '@/components/IdentityDialog.vue'
   import RentalDialog from '@/components/RentalDialog.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
@@ -143,13 +143,14 @@
   const newPhotos = ref([])
   const primaryPhoto = ref(0)
   const savedPhotos = ref(null)
+  const photoEditor = ref(null)
   const localPhotos = ref([])
-  const discardChanges = ref(null)
   const confirmDelete = ref(false)
   const form = ref(vehicleForm())
-  let originalForm = JSON.stringify(form.value)
+  const originalForm = ref(JSON.stringify(form.value))
 
   const isOpen = computed(() => providerDialog.value || !!editing.value)
+  const confirmDiscard = useUnsavedChanges(() => isOpen.value && (newPhotos.value.length > 0 || photoEditor.value?.dirty || JSON.stringify(form.value) !== originalForm.value))
   const currentStatus = computed(() => editing.value?.statuss || 'draft')
   const isDraft = computed(() => currentStatus.value === 'draft')
   const isPublished = computed(() => currentStatus.value === 'pieejams')
@@ -187,7 +188,7 @@
     if (Number(vehicle.sniedzejs_id) !== Number(props.providerId) || isOpen.value) return
     editing.value = vehicle
     form.value = vehicleForm(vehicle)
-    originalForm = JSON.stringify(form.value)
+    originalForm.value = JSON.stringify(form.value)
   }
 
   function releasePreviewPhotos () {
@@ -262,7 +263,7 @@
     providerDialog.value = false
     editing.value = null
     form.value = vehicleForm()
-    originalForm = JSON.stringify(form.value)
+    originalForm.value = JSON.stringify(form.value)
     newPhotos.value = []
     savedPhotos.value = null
     primaryPhoto.value = 0
@@ -271,15 +272,13 @@
     confirmDelete.value = false
   }
 
-  function close (open) {
+  async function close (open) {
     if (open || busy.value) return
     if (previewing.value) {
       backToEdit()
       return
     }
-    if (newPhotos.value.length > 0 || JSON.stringify(form.value) !== originalForm) {
-      discardChanges.value.request(reset)
-    } else reset()
+    if (await confirmDiscard()) reset()
   }
 
   function payload (status, publishing) {
@@ -311,6 +310,8 @@
 
   async function save (status, { visibilityOnly = false, publishing = false } = {}) {
     if (busy.value) return
+    if (visibilityOnly && !await confirmDiscard()) return
+    if (!visibilityOnly && photoEditor.value?.dirty && !await photoEditor.value.confirmDiscard()) return
     saving.value = true
     error.value = ''
     try {

@@ -32,7 +32,12 @@
         {{ t(error) }} <v-btn variant="text" @click="retry">{{ t('map.retry') }}</v-btn>
       </v-alert>
       <v-alert v-else-if="provider && !providerId" type="error" variant="tonal">{{ t('map.messages.providerMissing') }}</v-alert>
-      <v-skeleton-loader v-else-if="loading || paying" type="article, list-item-two-line" />
+      <ContentSkeleton
+        v-else-if="loading || paying"
+        :class="{ 'profile-fleet-skeleton': section === 'vehicles' }"
+        :kind="section === 'vehicles' ? 'vehicle' : 'card'"
+        :count="paying ? 1 : 3"
+      />
       <template v-else>
         <v-alert
           v-for="notice in notices"
@@ -95,6 +100,7 @@
 <script setup>
   import { computed, onUnmounted, ref, watch } from 'vue'
   import { useRoute } from 'vue-router'
+  import ContentSkeleton from '@/components/ContentSkeleton.vue'
   import BookingFlow from '@/components/BookingFlow.vue'
   import { claimStatus } from '@/components/claims/claims'
   import FavoritesSection from '@/components/FavoritesSection.vue'
@@ -170,3 +176,7 @@
     persona.value = getStoredUser()
   })
 </script>
+
+<style scoped>
+.profile-fleet-skeleton { --er-skeleton-tracks: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); --er-skeleton-gap: 18px; }
+</style>

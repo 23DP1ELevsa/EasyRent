@@ -2,8 +2,8 @@
   <div class="company-page">
     <section class="company-banner">
       <v-container>
-        <v-btn class="company-back-btn" variant="text" @click="router.push(MAP_ROUTE)">
-          <v-icon start>mdi-arrow-left</v-icon>{{ copy.backToMap }}
+        <v-btn class="company-back-btn" variant="text" @click="returnToCatalog(router)">
+          <v-icon start>mdi-arrow-left</v-icon>{{ t('ux.backToCatalog') }}
         </v-btn>
         <template v-if="company && !loading && !errorText">
           <div class="company-hero">
@@ -36,16 +36,22 @@
           </div>
 
         </template>
-        <h1 v-else class="company-banner__title">{{ loading ? copy.loadingCompany : copy.vehiclesTitle }}</h1>
+        <ContentSkeleton v-else-if="loading" class="company-banner-skeleton" :count="1" kind="card" :label="copy.loadingCompany" />
+        <h1 v-else class="company-banner__title">{{ copy.vehiclesTitle }}</h1>
       </v-container>
     </section>
     <v-container class="company-content">
-      <div v-if="loading" class="company-loading" role="status">
-        <v-progress-circular color="primary" indeterminate size="32" />
-        <p>{{ copy.loadingCompany }}</p>
+      <div v-if="loading" class="company-catalog">
+        <ContentSkeleton :count="1" kind="form" />
+        <ContentSkeleton class="company-card-skeleton" kind="vehicle" :label="copy.loadingCompany" />
       </div>
-      <v-alert v-else-if="errorText" type="error" variant="tonal">{{ errorText }}</v-alert>
-      <div v-else-if="company" class="company-catalog">
+      <v-alert v-else-if="errorText" type="error" variant="tonal">
+        {{ errorText }} <v-btn variant="text" v-if="Number.isFinite(companyId) && companyId > 0" @click="loadTransport()">{{ t('map.retry') }}</v-btn>
+      </v-alert>
+      <EmptyState v-else-if="!company" icon="mdi-car-outline" :title="copy.noVehicles">
+        <v-btn variant="text" @click="returnToCatalog(router)">{{ t('ux.backToCatalog') }}</v-btn>
+      </EmptyState>
+      <div v-else class="company-catalog">
         <aside :aria-label="copy.filters" class="company-controls">
           <div class="company-toolbar d-flex justify-end flex-wrap ga-2 mb-3">
             <RentalSearchPeriod v-model="searchPeriod" />
@@ -193,13 +199,17 @@
               {{ t('availability.otherPeriods') }}
             </v-btn>
           </div>
-          <v-progress-linear v-if="periodBusy" color="primary" indeterminate />
+          <ContentSkeleton v-if="periodBusy" class="company-card-skeleton" kind="vehicle" />
           <v-alert v-else-if="periodFailed" type="error" variant="tonal">
             {{ t('availability.error') }} <v-btn variant="text" @click="refreshPeriod()">{{ t('map.retry') }}</v-btn>
           </v-alert>
-          <v-alert v-else-if="vehicles.length === 0" type="info" variant="tonal">{{ copy.noVehicles }}</v-alert>
-          <v-alert v-else-if="filteredSortedVehicles.length === 0" type="info" variant="tonal">{{ copy.noVehiclesByFilter }}</v-alert>
-          <div v-if="filteredSortedVehicles.length > 0" class="vehicles-grid">
+          <EmptyState v-else-if="vehicles.length === 0" icon="mdi-car-outline" :title="copy.noVehicles">
+            <v-btn variant="text" @click="returnToCatalog(router)">{{ t('ux.backToCatalog') }}</v-btn>
+          </EmptyState>
+          <EmptyState v-else-if="filteredSortedVehicles.length === 0" icon="mdi-magnify-close" :title="copy.noVehiclesByFilter" :description="t('ux.noMatchesHint')">
+            <v-btn color="primary" variant="tonal" @click="resetVehicleFilters(); searchPeriod = null">{{ copy.clear }}</v-btn>
+          </EmptyState>
+          <div v-else class="vehicles-grid">
             <v-card
               v-for="vehicle in filteredSortedVehicles"
               :key="vehicle.transportlidzeklis_id"
@@ -342,7 +352,7 @@
         />
       </RentalDialog>
 
-      <v-dialog v-model="reviewDialog" max-width="760">
+      <v-dialog :model-value="reviewDialog" max-width="760" @update:model-value="closeReview">
         <v-card class="rental-dialog__card">
           <v-card-title class="font-weight-bold d-flex align-center justify-space-between">
             <div>
@@ -376,7 +386,8 @@
               {{ copy.reviewProviderBlocked }}
             </v-alert>
 
-            <v-card v-if="canReview" class="mb-4" variant="outlined">
+            <ContentSkeleton v-if="canReview && reviewLoading" aria-hidden="true" class="mb-4" :count="1" kind="form" />
+            <v-card v-else-if="canReview && !reviewLoadFailed" class="mb-4" variant="outlined">
               <v-card-text class="pa-4 d-flex flex-column ga-3">
                 <div class="text-subtitle-2 font-weight-bold">
                   {{ ownReview ? copy.reviewEditOwn : copy.reviewAdd }}
@@ -407,8 +418,11 @@
             </v-card>
 
             <div class="text-subtitle-2 font-weight-bold mb-2">{{ copy.reviewAll }}</div>
-            <div v-if="reviewLoading" class="dialog-state" role="status"><v-progress-circular color="primary" indeterminate size="22" />{{ copy.reviewLoading }}</div>
-            <div v-else-if="vehicleReviews.length === 0" class="dialog-state"><v-icon>mdi-comment-outline</v-icon>{{ copy.reviewEmpty }}</div>
+            <ContentSkeleton v-if="reviewLoading" :count="2" :label="copy.reviewLoading" />
+            <v-alert v-else-if="reviewLoadFailed" type="error" variant="tonal">
+              {{ reviewError }} <v-btn variant="text" @click="loadVehicleReviews(reviewVehicle.transportlidzeklis_id)">{{ t('map.retry') }}</v-btn>
+            </v-alert>
+            <EmptyState v-else-if="vehicleReviews.length === 0" icon="mdi-comment-outline" :title="copy.reviewEmpty" />
             <div v-else class="d-flex flex-column ga-3">
               <v-card v-for="review in vehicleReviews" :key="review.atsauksme_id" variant="outlined">
                 <v-card-text class="pa-3">
@@ -440,7 +454,7 @@
           <v-card-actions class="px-4 pb-4">
             <v-spacer />
             <v-btn v-if="!user" variant="text" @click="router.push(AUTH_ROUTE)">{{ copy.login }}</v-btn>
-            <v-btn color="primary" variant="text" @click="reviewDialog = false">{{ copy.close }}</v-btn>
+            <v-btn color="primary" variant="text" @click="closeReview">{{ copy.close }}</v-btn>
           </v-card-actions>
         </v-card>
       </v-dialog>
@@ -453,6 +467,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
+import ContentSkeleton from '@/components/ContentSkeleton.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import { useUnsavedChanges } from '@/components/useUnsavedChanges'
+import { returnToCatalog } from '@/router/catalogHistory'
 import AddressNavigation from '@/components/AddressNavigation.vue'
 import BookingFlow from '@/components/BookingFlow.vue'
 import CompareVehicleButton from '@/components/CompareVehicleButton.vue'
@@ -468,10 +486,9 @@ import VehicleManager from '@/components/VehicleManager.vue'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ReportButton from '@/components/ReportButton.vue'
 import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
-import { AUTH_ROUTE, MAP_ROUTE } from '@/router/paths'
+import { AUTH_ROUTE } from '@/router/paths'
 import { apiFetch, getStoredUser } from '@/services/auth'
 import { fetchVehicleTypes } from '@/services/vehicleTypes'
-import { useLoadingState } from '@/stores/loading'
 import { useLocale } from '@/stores/locale'
 import { comparisonPeriod } from '@/stores/vehicleSelection'
 import { formatDate as formatReviewDate, formatDateTime, localFields } from '@/utils/calendar'
@@ -491,8 +508,7 @@ const intlLocale = computed(() => getIntlLocale())
 
 // Lapas pamatstāvoklis: kompānija, transports un rezervācijas dialogi.
 const user = ref(getStoredUser())
-const loading = ref(false)
-const transportTypesLoading = ref(false)
+const loading = ref(true)
 const errorText = ref('')
 const transportItems = ref([])
 const transportTypes = ref([])
@@ -503,6 +519,7 @@ const reviewDialog = ref(false)
 const reviewLoading = ref(false)
 const reviewSaving = ref(false)
 const reviewError = ref('')
+const reviewLoadFailed = ref(false)
 const reviewSuccess = ref('')
 const reviewVehicle = ref(null)
 const vehicleReviews = ref([])
@@ -511,11 +528,20 @@ const reviewForm = ref({
   komentars: '',
 })
 
+const originalReview = ref('')
+let reviewRequest = 0
+const confirmReviewDiscard = useUnsavedChanges(() => reviewDialog.value && JSON.stringify(reviewForm.value) !== originalReview.value)
+
+async function closeReview () {
+  if (reviewSaving.value || !await confirmReviewDiscard()) return
+  reviewRequest++
+  reviewDialog.value = false
+}
+
 const snackbar = ref({ show: false, text: '', color: 'error' })
-useLoadingState(loading, transportTypesLoading, reviewLoading, reviewSaving)
 
 watch(reviewError, value => {
-  if (value) notifyError(value)
+  if (value && !reviewLoadFailed.value) notifyError(value)
 })
 
 watch(reviewSuccess, value => {
@@ -792,14 +818,18 @@ function availabilityLabel (vehicle) {
 }
 
 async function loadVehicleReviews(transportlidzeklisId) {
+  const request = ++reviewRequest
   reviewLoading.value = true
+  reviewLoadFailed.value = false
   reviewError.value = ''
 
   try {
     const response = await apiFetch(`/api/atsauksmes?transportlidzeklis_id=${transportlidzeklisId}`)
     const result = await response.json()
 
+    if (request !== reviewRequest) return
     if (!response.ok) {
+      reviewLoadFailed.value = true
       reviewError.value = result?.message || copy.value.messages.reviewLoadFailed
       vehicleReviews.value = []
       return
@@ -807,11 +837,14 @@ async function loadVehicleReviews(transportlidzeklisId) {
 
     vehicleReviews.value = Array.isArray(result?.atsauksmes) ? result.atsauksmes : []
     resetReviewForm()
+    originalReview.value = JSON.stringify(reviewForm.value)
   } catch {
+    if (request !== reviewRequest) return
+    reviewLoadFailed.value = true
     reviewError.value = copy.value.messages.reviewLoadError
     vehicleReviews.value = []
   } finally {
-    reviewLoading.value = false
+    if (request === reviewRequest) reviewLoading.value = false
   }
 }
 
@@ -819,6 +852,9 @@ async function openReviews(vehicle) {
   reviewVehicle.value = vehicle
   reviewSuccess.value = ''
   reviewError.value = ''
+  vehicleReviews.value = []
+  resetReviewForm()
+  originalReview.value = JSON.stringify(reviewForm.value)
   reviewDialog.value = true
   await loadVehicleReviews(vehicle.transportlidzeklis_id)
 }
@@ -869,8 +905,9 @@ async function submitReview() {
     }
 
     reviewSuccess.value = result?.message || copy.value.messages.reviewSaved
+    originalReview.value = JSON.stringify(reviewForm.value)
     await loadVehicleReviews(reviewVehicle.value.transportlidzeklis_id)
-    await loadTransport()
+    await loadTransport({ quiet: true })
   } catch {
     reviewError.value = copy.value.messages.reviewSaveError
   } finally {
@@ -892,6 +929,7 @@ function resetVehicleSorting() {
 let transportRequest
 
 async function loadTransport({ quiet = false } = {}) {
+  const background = quiet && !loading.value && !errorText.value
   transportRequest?.abort()
   if (!Number.isFinite(companyId.value) || companyId.value <= 0) {
     loading.value = false
@@ -899,7 +937,7 @@ async function loadTransport({ quiet = false } = {}) {
     return
   }
 
-  if (!quiet) {
+  if (!background) {
     loading.value = true
     errorText.value = ''
   }
@@ -916,34 +954,30 @@ async function loadTransport({ quiet = false } = {}) {
     if (controller.signal.aborted) return
 
     if (!response.ok) {
-      if (!quiet) errorText.value = data?.message || t('map.messages.loadTransportFailed')
+      if (!background) errorText.value = data?.message || t('map.messages.loadTransportFailed')
       return
     }
 
     transportItems.value = data
 
-    if (!quiet && !vehicles.value.length) {
-      errorText.value = copy.value.notFound
-    }
   } catch {
-    if (!controller.signal.aborted && !quiet) errorText.value = t('map.messages.loadTransportError')
+    if (!controller.signal.aborted && !background) errorText.value = t('map.messages.loadTransportError')
   } finally {
     if (transportRequest === controller) loading.value = false
   }
 }
 
 async function loadTransportTypes() {
-  transportTypesLoading.value = true
   try {
     transportTypes.value = await fetchVehicleTypes()
   } catch {
     transportTypes.value = []
-  } finally {
-    transportTypesLoading.value = false
   }
 }
 
 watch(companyId, () => {
+  reviewRequest++
+  reviewDialog.value = false
   detailVehicle.value = null
   transportItems.value = []
   void loadTransport()
@@ -956,6 +990,7 @@ function handleUserUpdated (event) {
 
 onMounted(() => window.addEventListener('user-updated', handleUserUpdated))
 onBeforeUnmount(() => {
+  reviewRequest++
   transportRequest?.abort()
   window.removeEventListener('user-updated', handleUserUpdated)
 })
@@ -978,7 +1013,13 @@ onBeforeUnmount(() => {
 .metric-pill strong { color: var(--er-primary); font-family: var(--er-display-font); font-size: clamp(1.35rem, 2.8vw, 1.875rem); font-weight: 900; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere; }
 .metric-pill span { font-size: .75rem; color: var(--er-night-muted); line-height: 1.4; }
 .company-content { padding-block: 48px 72px; }
-.company-loading { display: grid; justify-items: center; gap: 16px; padding: 72px 20px; color: var(--er-text-muted); background: var(--er-surface-strong); border-radius: 26px; }
+.company-banner-skeleton { max-width: 600px; min-height: 124px; }
+.company-banner-skeleton :deep(.v-skeleton-loader) { background: var(--er-night); border-color: var(--er-night-border); }
+.company-banner-skeleton :deep(.v-skeleton-loader__bone) { background: var(--er-night-border); }
+.company-card-skeleton { --er-skeleton-columns: 2; --er-skeleton-gap: 24px; }
+@media (min-width: 1500px) { .company-card-skeleton { --er-skeleton-columns: 3; } }
+@media (max-width: 959px) { .company-card-skeleton { --er-skeleton-columns: 1; } }
+@media (max-width: 699px) { .company-card-skeleton { --er-skeleton-image-ratio: 16 / 10; } }
 .company-catalog { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); align-items: start; gap: 32px; }
 .company-controls { background: var(--er-surface-strong); border: 1px solid var(--er-stroke); border-radius: 26px; padding: 24px; box-shadow: var(--er-shadow-sm); min-width: 0; }
 .company-toolbar { justify-content: flex-start !important; gap: 8px !important; margin-bottom: 20px !important; }
@@ -1046,8 +1087,6 @@ onBeforeUnmount(() => {
 .rental-dialog__card :deep(.v-card-actions .v-spacer) { min-width: 0; }
 .rental-dialog__card :deep(.v-card--variant-outlined) { border: 1px solid var(--er-stroke); border-radius: 18px; background: var(--er-surface-strong); box-shadow: none; }
 .rental-dialog__card :deep(.v-card--variant-outlined .v-card-text) { padding: 18px !important; }
-.dialog-state { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; padding: 28px 20px; border: 1px dashed var(--er-stroke); border-radius: 18px; background: var(--er-panel-soft); color: var(--er-text-muted); font-size: .875rem; line-height: 1.6; text-align: center; }
-.dialog-state .v-icon { color: var(--er-primary); }
 @media (max-width: 599px) {
  .rental-dialog__card :deep(.v-card-actions) { gap: 8px; }
  .rental-dialog__card :deep(.v-card-actions .v-btn) { font-size: .75rem; min-height: 40px; flex: 1 1 auto; }

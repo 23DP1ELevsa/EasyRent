@@ -46,14 +46,13 @@
       >
         {{ profileIncomplete ? copy.setup.saveAndContinue : copy.actions.save }}
       </v-btn>
-      <v-btn v-if="!profileIncomplete" :disabled="busy || !dirty" variant="text" @click="reset">{{ t('common.cancel') }}</v-btn>
+      <v-btn v-if="!profileIncomplete" :disabled="busy || !dirty" variant="text" @click="cancel">{{ t('common.cancel') }}</v-btn>
     </div>
   </v-form>
 </template>
 <script setup>
-  import { computed, onBeforeUnmount, ref } from 'vue'
-  import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-  import { getStoredUser } from '@/services/auth'
+  import { computed, ref } from 'vue'
+  import { useUnsavedChanges } from '@/components/useUnsavedChanges'
   import { useLocale } from '@/stores/locale'
   import { useProfileUpdate } from './useProfileUpdate'
 
@@ -115,26 +114,10 @@
   }
   reset()
 
-  function confirmLeave () {
-    return profileIncomplete.value || !dirty.value || !getStoredUser() || window.confirm(t('app.discardPrompt'))
+  const confirmDiscard = useUnsavedChanges(() => dirty.value)
+  async function cancel () {
+    if (await confirmDiscard()) reset()
   }
-  function beforeUnload (event) {
-    if (dirty.value && !profileIncomplete.value) {
-      event.preventDefault()
-      event.returnValue = true
-    }
-  }
-  function beforeLogout (event) {
-    if (!confirmLeave()) event.preventDefault()
-  }
-  onBeforeRouteLeave(confirmLeave)
-  onBeforeRouteUpdate((to, from) => to.query.section === from.query.section || confirmLeave())
-  window.addEventListener('beforeunload', beforeUnload)
-  window.addEventListener('before-logout', beforeLogout)
-  onBeforeUnmount(() => {
-    window.removeEventListener('beforeunload', beforeUnload)
-    window.removeEventListener('before-logout', beforeLogout)
-  })
 
   const labelKeys = {
     vards: 'firstName',
@@ -334,7 +317,7 @@
       if (form.value.latitude !== '') updateData.latitude = Number(form.value.latitude)
       if (form.value.longitude !== '') updateData.longitude = Number(form.value.longitude)
     }
-    if (await save(updateData)) reset()
+    if (await save(updateData, () => { original.value = JSON.stringify(form.value) })) reset()
   }
 </script>
 

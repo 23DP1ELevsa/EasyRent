@@ -115,6 +115,7 @@
             <p v-if="!admin">{{ c.actionHint }}</p>
           </v-alert>
           <ClaimForm
+            ref="claimForm"
             v-if="action"
             :key="action"
             :action="action"
@@ -145,7 +146,7 @@
         variant="tonal"
       >
         {{ error }}
-        <v-btn :disabled="busy" variant="text" @click="load">{{ c.refresh }}</v-btn>
+        <v-btn :disabled="busy" variant="text" @click="refresh">{{ c.refresh }}</v-btn>
       </v-alert>
     </template>
   </section>
@@ -182,6 +183,7 @@
   const error = ref('')
   const state = ref(null)
   const action = ref('')
+  const claimForm = ref(null)
   const photos = reactive({ before: false, after: false })
   const claim = computed(() => state.value?.claim)
   const summary = computed(() => claim.value || props.booking.claim)
@@ -242,12 +244,17 @@
       else load()
     }
   })
-  function toggle (initial) {
+  async function toggle (initial) {
+    if (busy.value || (open.value && claimForm.value && !await claimForm.value.confirmDiscard())) return
     if (busy.value) return
     open.value = !open.value
     if (open.value) load(initial)
     else state.value = null
   }
+  async function refresh () {
+    if (!claimForm.value || await claimForm.value.confirmDiscard()) await load()
+  }
+
   async function load (initial) {
     if (busy.value) return
     state.value = null

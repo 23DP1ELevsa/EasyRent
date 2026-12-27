@@ -46,7 +46,7 @@
       <v-btn :aria-label="t('app.auth.logout')" icon="mdi-logout" size="small" @click="logout" />
     </v-app-bar>
 
-    <v-main class="admin-main">
+    <v-main id="page-start" class="admin-main" tabindex="-1">
       <div class="admin-content">
         <header class="admin-content__header">
           <div class="d-flex align-center ga-2">
@@ -178,7 +178,7 @@
               @click="sortBy(sortKey || definition.id)"
             />
           </div>
-          <v-progress-linear v-if="loading" :aria-label="label('loading')" color="primary" indeterminate />
+          <v-progress-linear v-if="loading && rows.length" :aria-label="label('loading')" color="primary" indeterminate />
           <v-table
             v-if="rows.length > 0 || loading"
             :aria-busy="loading"
@@ -199,6 +199,9 @@
               </tr>
             </thead>
             <tbody>
+              <tr v-if="loading && !rows.length">
+                <td :colspan="definition.columns.length + 1" class="pa-2"><ContentSkeleton :count="5" :label="label('loading')" /></td>
+              </tr>
               <tr v-for="row in rows" :key="row[definition.id]">
                 <td v-for="column in definition.columns" :key="column.key" :data-label="label(column.label)">
                   <v-chip v-if="section === 'claims' && row.priority_at && column.key === 'rezervacija_id'" color="warning" size="small">{{ t('claims.urgent') }}</v-chip>
@@ -217,7 +220,9 @@
               </tr>
             </tbody>
           </v-table>
-          <div v-else-if="!error" class="table-empty"><v-icon icon="mdi-inbox-outline" size="24" />{{ label('empty') }}</div>
+          <EmptyState v-else-if="!error" :title="label('empty')">
+            <v-btn v-if="Object.values(filters).some(Boolean)" variant="text" @click="clearFilters()">{{ label('reset') }}</v-btn>
+          </EmptyState>
           <div class="admin-pagination">
             <v-select
               v-model="perPage"
@@ -234,7 +239,7 @@
       </div>
     </v-main>
 
-    <v-dialog v-model="detailOpen" :fullscreen="xs" :max-width="820" scrollable>
+    <v-dialog :model-value="detailOpen" :fullscreen="xs" :max-width="820" scrollable @update:model-value="closeDetail">
       <v-card v-if="selected">
         <v-card-title>{{ label('details') }} · #{{ selected[definition.id] }}</v-card-title>
         <v-card-text>
@@ -257,12 +262,12 @@
           <v-btn v-if="section === 'vehicles' || section === 'reviews'" color="warning" variant="tonal" @click="openVisibility">{{ label(selected.moderation_hidden_at ? 'restore' : 'hide') }}</v-btn>
           <v-btn v-if="section === 'reports' && openReport" color="primary" variant="tonal" @click="openDecision">{{ label('decide') }}</v-btn>
           <v-spacer />
-          <v-btn @click="detailOpen = false">{{ label('close') }}</v-btn>
+          <v-btn @click="closeDetail()">{{ label('close') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog :max-width="540" :model-value="Boolean(change)" :persistent="saving" @update:model-value="value => { if (!value) change = null }">
+    <v-dialog :max-width="540" :model-value="Boolean(change)" :persistent="saving" @update:model-value="closeChange">
       <v-card v-if="change">
         <v-form @submit.prevent="submitChange">
           <v-card-title>{{ label(change.title) }}<span v-if="change.id"> · #{{ change.id }}</span></v-card-title>
@@ -311,7 +316,7 @@
             />
           </v-card-text>
           <v-card-actions class="justify-end">
-            <v-btn :disabled="saving" variant="text" @click="change = null">{{ label('cancel') }}</v-btn>
+            <v-btn :disabled="saving" variant="text" @click="closeChange()">{{ label('cancel') }}</v-btn>
             <v-btn
               color="primary"
               :disabled="!change.data.iemesls.trim()"
@@ -336,6 +341,9 @@
   import { durations, reportReasons, restrictionTypes, sectionPath, sections } from '@/admin/sections'
   import AppPreferences from '@/components/AppPreferences.vue'
   import BrandLogo from '@/components/BrandLogo.vue'
+  import ContentSkeleton from '@/components/ContentSkeleton.vue'
+  import EmptyState from '@/components/EmptyState.vue'
+  import { confirmUnsavedChanges, finishLogoutNavigation, useUnsavedChanges } from '@/components/useUnsavedChanges'
   import DateField from '@/components/DateField.vue'
   import NotificationCenter from '@/components/NotificationCenter.vue'
   import TimeField from '@/components/TimeField.vue'
@@ -377,6 +385,19 @@
   const change = ref(null)
   const saving = ref(false)
   const changeError = ref('')
+  const savedChange = ref('')
+  const changeFields = () => JSON.stringify([change.value?.data, change.value?.date, change.value?.time, change.value?.late])
+  const confirmChangeDiscard = useUnsavedChanges(() => Boolean(change.value) && changeFields() !== savedChange.value, {
+    leaves: (to, from) => to.fullPath !== from.fullPath,
+  })
+
+  async function closeDetail (open) {
+    if (!open && await confirmUnsavedChanges()) detailOpen.value = false
+  }
+
+  async function closeChange (open) {
+    if (!open && !saving.value && await confirmChangeDiscard()) change.value = null
+  }
   let listRequest, detailRequest, timer
   let linkedRecord
 
@@ -500,7 +521,8 @@
   }
 
   async function logout () {
-    if (await logoutRequest()) await router.replace(AUTH_ROUTE)
+    if (!await confirmUnsavedChanges()) return
+    if (await logoutRequest()) await finishLogoutNavigation(router, AUTH_ROUTE, true)
   }
 
   function depositChanged (record) {
@@ -541,6 +563,7 @@
   function prepareChange (title, kind, path, method, data = {}, id = selected.value?.[definition.value.id]) {
     changeError.value = ''
     change.value = { title, kind, path, method, data: { iemesls: '', ...data }, id }
+    savedChange.value = changeFields()
   }
 
   function openRestriction () {
@@ -630,7 +653,6 @@ h1 { font: 760 clamp(1.25rem, 2.5vw, 1.9rem)/1.1 var(--er-display-font); letter-
 .record-cell { display: block; min-width: max-content; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .record-cell[title] { min-width: 0; }
 .sort-button { display: flex; align-items: center; gap: 5px; min-height: 40px; font: inherit; color: inherit; }
-.table-empty { display: grid; gap: 8px; place-content: center; justify-items: center; min-height: 126px; color: var(--er-text-muted); border-block: 1px solid var(--er-stroke); }
 .table-tools { display: flex; align-items: center; gap: 12px; padding: 0 14px 12px; color: var(--er-text-muted); font-size: .79rem; }
 .table-tools .v-input { min-width: 0; }
 .admin-filters > .v-input { min-width: 0; }

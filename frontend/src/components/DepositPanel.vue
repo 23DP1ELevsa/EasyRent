@@ -94,7 +94,7 @@
         <span>{{ copy.toReturn }} <b>{{ money(record.amount_cents - deduction) }}</b></span>
       </div>
       <div class="actions">
-        <v-btn :disabled="busy" type="button" variant="text" @click="begin('')">{{ t('map.cancel') }}</v-btn>
+        <v-btn :disabled="busy" type="button" variant="text" @click="cancel">{{ t('map.cancel') }}</v-btn>
         <v-btn color="primary" :disabled="!valid" :loading="busy" type="submit">{{ copy.confirm }}</v-btn>
       </div>
     </form>
@@ -104,6 +104,7 @@
 <script setup>
   import { computed, ref, watch } from 'vue'
   import { apiFetch } from '@/services/auth'
+  import { useUnsavedChanges } from './useUnsavedChanges'
   import { useLocale } from '@/stores/locale'
   import { depositActions, inputCents } from '@/utils/deposit'
   import { actTime as formatDateTime } from './handover/return'
@@ -129,6 +130,12 @@
   const files = ref([])
   const busy = ref(false)
   const error = ref('')
+  const confirmDiscard = useUnsavedChanges(() => Boolean(action.value && (amount.value || reason.value || files.value.length)), {
+    leaves: (to, from) => to.fullPath !== from.fullPath,
+  })
+  async function cancel () {
+    if (!busy.value && await confirmDiscard()) begin('')
+  }
   const enterAmount = computed(() => ['request', 'resolve'].includes(action.value))
   const deduction = computed(() => {
     if (enterAmount.value) return inputCents(amount.value)
