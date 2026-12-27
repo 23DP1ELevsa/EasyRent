@@ -513,7 +513,7 @@ class AccountConcurrencyTest extends TestCase
     private function assertConcurrentRequest(array $request, \Closure $whileBlocked, int $status): void
     {
         $worker = $this->worker($request, ['APP_ENV' => 'testing', 'APP_KEY' => config('app.key'),
-            'IDENTITY_VERIFICATION_MODE' => config('identity.mode'), 'DOCUMENT_SIGNING_MODE' => config('signing.mode'),
+            'EASYRENT_DEMO_MODE' => config('identity.mode') === 'demo' || config('signing.mode') === 'demo' ? 'true' : 'false',
             'HANDOVER_EARLY_MINUTES' => config('signing.early_minutes'), 'MAIL_MAILER' => 'array']);
         try {
             DB::transaction(fn () => $whileBlocked($worker));

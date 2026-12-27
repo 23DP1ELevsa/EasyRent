@@ -26,6 +26,15 @@ final class IdentityVerification
         return self::available($user) && $user->identity()->whereNotNull('verified_at')->where('statuss', 'verified')->exists();
     }
 
+    public static function hasDemoOnlyVerification(Persona $user): bool
+    {
+        $verified = Verification::where('persona_id', $user->getKey())
+            ->where('statuss', 'verified')->whereNotNull('verified_at');
+
+        return (clone $verified)->where('is_demo', true)->exists()
+            && ! $verified->where('is_demo', false)->exists();
+    }
+
     private function provider(string $method): IdentityProvider
     {
         abort_unless(self::demoEnabled(), 404);

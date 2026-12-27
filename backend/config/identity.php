@@ -1,5 +1,5 @@
 <?php
 
 return [
-    'mode' => env('IDENTITY_VERIFICATION_MODE', 'off'),
+    'mode' => env('EASYRENT_DEMO_MODE', false) === true ? 'demo' : 'off',
 ];

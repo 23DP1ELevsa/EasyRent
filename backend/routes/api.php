@@ -128,7 +128,8 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
         Route::post('/quote', [RezervacijaController::class, 'quote'])->middleware('throttle:60,1,quotes');
         Route::post('/', [RezervacijaController::class, 'store'])->middleware([RequireIdentity::class.':klients', 'throttle:reservation-holds']);
         Route::get('/{id}', [RezervacijaController::class, 'show'])->whereNumber('id');
-        Route::post('/{id}/payment-intent', [RezervacijaController::class, 'paymentIntent'])->whereNumber('id')->middleware('throttle:30,1,pay');
+        Route::post('/{id}/payment-intent', [RezervacijaController::class, 'paymentIntent'])->whereNumber('id')
+            ->middleware([RequireIdentity::class.':klients,resume', 'throttle:30,1,pay']);
         Route::get('/{id}/invoice', [RezervacijaController::class, 'invoice'])->whereNumber('id');
         Route::delete('/{id}', [RezervacijaController::class, 'destroy'])->whereNumber('id');
     });

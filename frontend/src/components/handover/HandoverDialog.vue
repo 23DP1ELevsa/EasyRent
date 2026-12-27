@@ -339,7 +339,7 @@
               </v-btn>
               <code>SHA-256 · {{ version.pdf_sha256 }}</code>
               <p v-for="(attempt, index) in state.previous?.[version.versija]" :key="index">
-                {{ actTime(attempt.time) }} · {{ t('signing.' + attempt.role) }} · {{ t('signing.' + attempt.status) }}
+                DEMO · {{ actTime(attempt.time) }} · {{ t('signing.' + attempt.role) }} · {{ t('signing.' + attempt.status) }}
               </p>
             </div>
             <div v-for="(event, i) in state.history" :key="i" class="event">

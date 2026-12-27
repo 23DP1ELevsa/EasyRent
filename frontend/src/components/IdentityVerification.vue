@@ -2,7 +2,7 @@
   <section aria-live="polite" class="identity-panel">
     <div class="d-flex align-center ga-2 flex-wrap">
       <v-chip color="primary" prepend-icon="mdi-flask-outline" size="small" variant="tonal">DEMO · {{ copy.mode }}</v-chip>
-      <strong v-if="state">{{ copy[state.status] }}</strong>
+      <strong v-if="state && !error">{{ copy[state.status] }}</strong>
     </div>
     <p v-if="context && !verified">{{ copy[context] }}</p>
     <p class="notice">{{ copy.notice }}</p>
@@ -122,10 +122,17 @@
         }
         : options)
       if (payload && [404, 409].includes(response.status)) response = await apiFetch(base, options)
+      const user = getStoredUser()
+      if (response.status === 404 && user && user.persona_id === owner && !controller.signal.aborted) {
+        state.value = null
+        setAuthSession({ persona: { ...user, identity: null } })
+        emit('back')
+        return
+      }
       if (!response.ok) throw new Error('Identity request failed')
       const data = await response.json()
-      const user = getStoredUser()
-      if (!user || owner !== user.persona_id || !data.is_demo || controller.signal.aborted) throw new Error('Invalid identity response')
+      const current = getStoredUser()
+      if (!current || owner !== current.persona_id || !data.is_demo || controller.signal.aborted) throw new Error('Invalid identity response')
       state.value = data
       error.value = false
       connecting.value = payload?.method === 'eid' && data.status === 'pending'
@@ -135,9 +142,9 @@
       if (data.status === 'pending') startTimer(data)
       // Keep session IDs and challenges out of the stored account.
       const { method, status, verified_at, is_demo, expires_at, server_time } = data
-      setAuthSession({ persona: { ...user, identity: { method, status, verified_at, is_demo, expires_at, server_time } } })
+      setAuthSession({ persona: { ...current, identity: { method, status, verified_at, is_demo, expires_at, server_time } } })
     } catch {
-      error.value = true
+      if (!controller.signal.aborted) error.value = true
     } finally {
       busy.value = false
     }

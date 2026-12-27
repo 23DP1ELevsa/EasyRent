@@ -13,6 +13,13 @@
     <v-progress-linear v-else-if="!state" color="primary" indeterminate />
     <template v-else>
       <div aria-live="polite" class="progress-label">
+        <v-chip
+          v-if="state.is_demo && (state.enabled || state.history.length)"
+          color="warning"
+          prepend-icon="mdi-flask-outline"
+          size="small"
+          variant="tonal"
+        >DEMO · {{ t('identity.mode') }}</v-chip>
         <strong>{{ t('signing.' + state.status) }}</strong>
         <b>{{ state.count }}/2</b>
       </div>
@@ -60,7 +67,6 @@
         >
           {{ t('signing.final') }}
         </v-btn>
-        <small>{{ t('identity.mode') }}</small>
       </div>
       <details>
         <summary>{{ t('signing.history') }}</summary>
@@ -144,6 +150,10 @@
     emit('state', next)
     error.value = ''
     if (!active.value) return
+    if (!next.enabled) {
+      close()
+      return
+    }
     if (ended || (!next.can_sign && !next.session)) {
       close()
       const result = next.status === 'completed' ? 'completed' : next.parties[next.role]
@@ -229,7 +239,7 @@
 .signers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; }
 .signers > div { background: var(--er-bg-soft); padding: 10px 12px; border-radius: var(--er-radius-md); }
 .signers b, code { display: block; }
-.signers span, .signers div div div, li span, small, p { color: var(--er-text-muted); }
+.signers span, .signers div div div, li span, p { color: var(--er-text-muted); }
 .sign-actions .v-btn { max-width: 100%; min-height: 40px; height: auto; padding: 10px 12px; }
 .sign-actions :deep(.v-btn__content) { white-space: normal; }
 summary { cursor: pointer; font-weight: 600; }

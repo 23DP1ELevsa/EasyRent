@@ -10,7 +10,7 @@
     <v-card class="sign-dialog">
       <v-card-text>
         <div class="heading">
-          <strong>{{ t('identity.mode') }} · {{ session ? (smart ? 'Smart-ID' : 'eID') : 'LV' }}</strong>
+          <strong>DEMO · {{ t('identity.mode') }}<template v-if="session"> · {{ smart ? 'Smart-ID' : 'eID' }}</template></strong>
           <v-btn
             :aria-label="t('map.close')"
             :disabled="busy"

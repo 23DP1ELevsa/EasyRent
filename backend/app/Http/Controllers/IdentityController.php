@@ -47,6 +47,6 @@ class IdentityController extends Controller
             $data['failure_reason'] = $session->expired() ? 'expired' : $session->failure_reason;
         }
 
-        return response()->json($data, $code);
+        return response()->json($data, $code)->header('Cache-Control', 'private, no-store');
     }
 }

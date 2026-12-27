@@ -2,6 +2,7 @@
 
 return [
     'identityRequired' => 'Lai turpinātu, verificējiet testa identitāti.',
+    'demoIdentityOnly' => 'Demonstrācijas identitātes verifikācija ir derīga tikai demonstrācijas režīmā.',
     'authenticationRequired' => 'Nepieciešama autentifikācija.',
     'notFound' => 'Nav atrasts',
     'retryLater' => 'Pārāk daudz mēģinājumu. Lūdzu, uzgaidiet un mēģiniet vēlreiz.',

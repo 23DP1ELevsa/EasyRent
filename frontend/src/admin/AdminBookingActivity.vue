@@ -68,7 +68,7 @@
       case 'contract': { return t('documents.contract') + ' · ' + label('created') }
       case 'payment': { return label('payments') + ' · ' + format(event, 'state') }
       case 'refund': { return t('payment.refund') + ' · ' + format(event, 'refund') }
-      case 'signing': { return handover.value.sign + ' · ' + t('signing.' + event) }
+      case 'signing': { return 'DEMO · ' + handover.value.sign + ' · ' + t('signing.' + event) }
       case 'handover': { return t('claims.before') + ' · ' + (handover.value.activity[event] || handover.value[event]) }
       case 'return': { return t('claims.after') + ' · ' + (returned.value.activity[event] || returned.value[event]) }
       case 'deposit': { return t('deposit.title') + ' · ' + t('deposit.' + ({ accept: 'agreed', retry: 'retried' }[event] || event)) }
@@ -87,7 +87,7 @@
     try {
       const link = document.createElement('a')
       link.href = await privateFile('/api/rezervacijas/' + props.booking.rezervacija_id + '/' + act.path + '/paraksti/pdf', 'application/pdf', null, controller.signal)
-      link.download = act.data.numurs + '.pdf'
+      link.download = act.data.numurs + '-lv-demo.pdf'
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
     } catch {
