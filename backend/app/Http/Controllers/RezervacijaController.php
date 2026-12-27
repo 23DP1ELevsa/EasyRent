@@ -144,6 +144,7 @@ class RezervacijaController extends Controller
             $vehicle = $publicVehicles->get($reservation->transportlidzeklis_id);
             if ($vehicle?->isPublished()) {
                 $reservation->transportlidzeklis?->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
+                $reservation->transportlidzeklis?->setAttribute('photos_count', $vehicle->photos_count);
             }
             if ($persona->loma !== 'klients' || $reservation->apmaksas_statuss !== 'apmaksata' || $reservation->cancelled_at) {
                 continue;
@@ -183,14 +184,15 @@ class RezervacijaController extends Controller
         $reservation->load([
             'ligums',
             'claim', 'deposit.history', 'deposit.evidence:id,rezervacija_id,mime_type',
-            'transportlidzeklis' => fn ($vehicle) => $vehicle->withPhotoSummary(),
             'transportlidzeklis.veids',
             'transportlidzeklis.sniedzejs:sniedzejs_id,persona_id',
             'transportlidzeklis.sniedzejs.persona:persona_id,vards,uzvards',
         ]);
         $vehicle = $reservation->transportlidzeklis;
-        $vehicle->setAttribute('primary_photo_url', $vehicle->primaryPhoto?->publicUrl());
-        $vehicle->unsetRelation('primaryPhoto')->makeHidden(['adrese', 'deposit_cents', 'deposit_terms', 'deductible_cents']);
+        $publicVehicle = Transportlidzeklis::listed()->published()->withPhotoSummary()->find($vehicle->getKey());
+        $vehicle->setAttribute('primary_photo_url', $publicVehicle?->primaryPhoto?->publicUrl());
+        $vehicle->setAttribute('photos_count', $publicVehicle?->photos_count ?? 0);
+        $vehicle->makeHidden(['adrese', 'deposit_cents', 'deposit_terms', 'deductible_cents']);
         $reservation->setAttribute('server_time', now()->toISOString());
         $reservation->showDepositStatus();
 

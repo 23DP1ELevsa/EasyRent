@@ -1,51 +1,60 @@
 <template>
   <section class="vehicle-photos">
     <h3>{{ t('vehiclePhotos.title') }}</h3>
-    <v-progress-linear v-if="loading || saving" :aria-label="t('map.loading')" color="primary" indeterminate />
+    <v-progress-linear v-if="loading || (saving && uploadProgress === null)" :aria-label="t('map.loading')" color="primary" indeterminate />
+    <div v-if="uploadProgress !== null" role="status">
+      <p class="photo-hint">{{ t(uploadProgress < 100 ? 'vehiclePhotos.uploading' : 'vehiclePhotos.savingUpload', { percent: uploadProgress }) }}</p>
+      <v-progress-linear :aria-label="t('vehiclePhotos.uploadLabel')" color="primary" :indeterminate="uploadProgress === 100" :model-value="uploadProgress" />
+    </div>
     <v-alert v-if="error" density="compact" type="error" variant="tonal">{{ error }}</v-alert>
     <VehiclePhoto v-if="!loading && photos.length === 0" class="vehicle-photos__empty" />
-    <div v-else class="vehicle-photos__grid">
-      <figure v-for="(photo, index) in photos" :key="photo.id">
-        <v-chip
-          v-if="index === 0"
-          class="main-photo"
-          color="primary"
-          prepend-icon="mdi-star"
-          size="small"
-          variant="tonal"
-        >{{ t('vehiclePhotos.main') }}</v-chip>
-        <button :aria-label="t('vehiclePhotos.open')" class="photo-preview" type="button" @click="view(index)">
-          <VehiclePhoto :src="photo.url" />
-        </button>
-        <div v-if="!admin" class="photo-actions">
-          <v-btn
-            v-if="index > 0"
-            :aria-label="t('vehiclePhotos.setMain')"
-            :disabled="busy"
-            icon="mdi-star-outline"
+    <template v-else>
+      <p v-if="!admin && photos.length > 1" class="photo-hint">{{ t('vehiclePhotos.reorderHint') }}</p>
+      <VehiclePhotoGrid :disabled="busy" :photos="photos" :sortable="!admin" @reorder="reorder">
+        <template #default="{ photo, index }">
+          <v-chip
+            v-if="index === 0"
+            class="main-photo"
+            :class="{ 'main-photo--sortable': !admin && photos.length > 1 }"
+            color="primary"
+            prepend-icon="mdi-star"
             size="small"
-            variant="text"
-            @click="makePrimary(photo.id)"
-          />
-          <v-btn
-            :aria-label="t('vehiclePhotos.replace')"
-            :disabled="busy"
-            icon="mdi-image-edit-outline"
-            size="small"
-            variant="text"
-            @click="startReplacement(photo.id)"
-          />
-          <v-btn
-            :aria-label="t('vehiclePhotos.remove')"
-            :disabled="busy || (!draft && photos.length <= 1)"
-            icon="mdi-delete-outline"
-            size="small"
-            variant="text"
-            @click="pendingDelete = photo.id"
-          />
-        </div>
-      </figure>
-    </div>
+            :title="t('vehiclePhotos.main')"
+            variant="tonal"
+          ><span>{{ t('vehiclePhotos.main') }}</span></v-chip>
+          <button :aria-label="t('vehiclePhotos.open')" class="photo-preview" type="button" @click="view(index)">
+            <VehiclePhoto :src="photo.url" />
+          </button>
+          <div v-if="!admin" class="photo-actions">
+            <v-btn
+              v-if="index > 0"
+              :aria-label="t('vehiclePhotos.setMain')"
+              :disabled="busy"
+              icon="mdi-star-outline"
+              size="small"
+              variant="text"
+              @click="makePrimary(photo.id)"
+            />
+            <v-btn
+              :aria-label="t('vehiclePhotos.replace')"
+              :disabled="busy"
+              icon="mdi-image-edit-outline"
+              size="small"
+              variant="text"
+              @click="startReplacement(photo.id)"
+            />
+            <v-btn
+              :aria-label="t('vehiclePhotos.remove')"
+              :disabled="busy || (!draft && photos.length <= 1)"
+              icon="mdi-delete-outline"
+              size="small"
+              variant="text"
+              @click="pendingDelete = photo.id"
+            />
+          </div>
+        </template>
+      </VehiclePhotoGrid>
+    </template>
     <p v-if="!admin && !draft && photos.length === 1" class="photo-hint">{{ t('vehiclePhotos.lastPhoto') }}</p>
     <div v-if="!admin && replacementId !== null" class="photo-form">
       <h4>{{ t('vehiclePhotos.replace') }}</h4>
@@ -87,6 +96,7 @@
 <script setup>
   import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
+  import VehiclePhotoGrid from '@/components/VehiclePhotoGrid.vue'
   import VehiclePhotoPicker from '@/components/VehiclePhotoPicker.vue'
   import { loadComponent } from '@/pwa/state'
   import { apiFetch } from '@/services/auth'
@@ -102,6 +112,7 @@
   const replacementId = ref(null)
   const loading = ref(false)
   const saving = ref(false)
+  const uploadProgress = ref(null)
   const processingFiles = ref(false)
   const processingReplacement = ref(false)
   const error = ref('')
@@ -129,7 +140,9 @@
   }
 
   async function checked (url, options, fallback) {
-    const response = await apiFetch(url, { ...options, signal: controller.signal })
+    const response = await apiFetch(url, { ...options, signal: controller.signal }).catch(() => {
+      throw new Error(t(fallback))
+    })
     if (!response.ok) {
       const result = await response.json().catch(() => null)
       throw new Error(response.status < 500 && result?.message ? result.message : t(fallback))
@@ -170,20 +183,27 @@
     replacementId.value = id
   }
 
-  async function change (url, options, onSaved) {
+  async function change (url, options, onSaved, reload = true) {
     if (busy.value) return
     saving.value = true
     error.value = ''
+    if (options.body instanceof FormData) {
+      uploadProgress.value = 0
+      options = { ...options, onUploadProgress: percent => {
+        uploadProgress.value = percent
+      } }
+    }
     try {
       await checked(url, options, 'vehiclePhotos.saveFailed')
       if (controller.signal.aborted) return
       onSaved?.()
       emit('changed')
-      await load()
+      if (reload) await load()
     } catch (error_) {
       if (!controller.signal.aborted) error.value = error_ instanceof TypeError ? t('vehiclePhotos.saveFailed') : error_.message
     } finally {
       saving.value = false
+      uploadProgress.value = null
     }
   }
 
@@ -210,6 +230,19 @@
     return change(`${endpoint}/${id}/primary`, { method: 'PATCH' })
   }
 
+  function reorder (from, to) {
+    const ordered = [...photos.value]
+    ordered.splice(to, 0, ordered.splice(from, 1)[0])
+    return change(`${endpoint}/order`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ photo_ids: ordered.map(photo => photo.id) }),
+    }, () => {
+      photos.value = ordered
+      emit('loaded', photos.value)
+    }, false)
+  }
+
   async function remove () {
     if (pendingDelete.value === null) return
     await change(`${endpoint}/${pendingDelete.value}`, { method: 'DELETE' })
@@ -220,14 +253,17 @@
 <style scoped>
 .vehicle-photos { margin-top: 16px; display: grid; gap: 10px; min-width: 0; }
 .vehicle-photos h3 { font: 700 1rem/1.3 var(--er-display-font); }
-.vehicle-photos__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .vehicle-photos__empty { --vehicle-photo-height: 100px; border-radius: 8px; }
-figure { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--er-stroke); border-radius: 8px; }
 .main-photo { position: absolute; left: 4px; top: 4px; z-index: 1; background: var(--er-surface); }
+.main-photo--sortable { max-width: calc(100% - 56px); }
+.main-photo span { overflow: hidden; text-overflow: ellipsis; }
 .photo-preview { display: block; width: 100%; cursor: zoom-in; }
 .photo-preview:focus-visible { outline: 2px solid var(--er-primary-strong); outline-offset: -2px; }
-.photo-form { display: grid; gap: 8px; justify-items: start; }
+.photo-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; }
 .photo-form > .photo-picker { width: 100%; }
 .photo-hint { color: var(--er-text-muted); font-size: .78rem; }
 .photo-actions { display: flex; flex-wrap: wrap; justify-content: center; }
+@media (pointer: coarse) {
+  .photo-actions :deep(.v-btn) { min-width: 44px; min-height: 44px; }
+}
 </style>

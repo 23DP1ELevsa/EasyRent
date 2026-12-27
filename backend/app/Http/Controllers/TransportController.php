@@ -345,7 +345,7 @@ class TransportController extends Controller
         $this->saveListing($request, $transport, $data, $draft);
         foreach ($photos as $index => $file) {
             $photo = $transport->photos()->make(TransportlidzeklaFoto::attributesFromUpload($file));
-            $photo->position = $index === $primaryIndex ? 0 : 1;
+            $photo->position = $index === $primaryIndex ? 0 : ($index < $primaryIndex ? $index + 1 : $index);
             if (! $photo->save()) {
                 throw ValidationException::withMessages(['photos' => __('vehicle.photo_save_failed')]);
             }

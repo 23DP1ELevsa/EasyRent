@@ -1,7 +1,13 @@
 <template>
   <article class="surface reservation-card" :class="{ 'reservation-card-unpaid': pending, 'reservation-card-history': history, archived: history && !paid }">
     <div class="summary">
-      <VehiclePhoto v-if="photo" :alt="name" class="photo" :src="photo" />
+      <VehicleListingPhoto
+        v-if="photo"
+        :alt="name"
+        class="photo"
+        compact
+        :vehicle="item.transportlidzeklis"
+      />
       <div v-else class="fallback"><v-icon icon="mdi-car-outline" size="32" /></div>
       <div>
         <small>#{{ item.rezervacija_id }} · {{ reservationCounterpartyName(item) }}</small>
@@ -85,6 +91,7 @@
   import PaymentTimer from '@/components/PaymentTimer.vue'
   import ReportButton from '@/components/ReportButton.vue'
   import ReservationDocuments from '@/components/ReservationDocuments.vue'
+  import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
   import { apiFetch } from '@/services/auth'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
@@ -174,7 +181,7 @@
 .archived { border-style: dashed !important; background: var(--er-bg-soft) !important; }
 .summary, dl, .reservation-card-actions { display: flex; align-items: center; gap: 14px; }
 .summary { display: grid; grid-template-columns: auto 1fr auto; }
-.photo, .fallback { width: clamp(88px, 10vw, 136px); aspect-ratio: 1.55; border-radius: 12px; }
+.photo, .fallback { width: clamp(88px, 10vw, 136px); aspect-ratio: 1.55; --vehicle-photo-ratio: 1.55; border-radius: 12px; }
 .fallback { display: grid; place-items: center; background: var(--er-primary-soft); color: var(--er-primary-strong); }
 h3, .amount { font-size: 1.2rem; font-weight: 800; }
 small, dt, .details, .state { font-size: .85rem; color: var(--er-text-muted); }

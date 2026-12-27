@@ -17,6 +17,10 @@
       type="error"
       variant="tonal"
     >{{ error }}</v-alert>
+    <div v-if="uploadProgress !== null" class="mb-3" role="status">
+      <p class="text-caption">{{ t(uploadProgress < 100 ? 'vehiclePhotos.uploading' : 'vehiclePhotos.savingUpload', { percent: uploadProgress }) }}</p>
+      <v-progress-linear :aria-label="t('vehiclePhotos.uploadLabel')" color="primary" :indeterminate="uploadProgress === 100" :model-value="uploadProgress" />
+    </div>
     <div v-if="isOpen" v-show="!previewing" class="vehicle-editor">
       <v-alert
         v-if="notice"
@@ -132,6 +136,7 @@
   const identityOpen = ref(false)
   const previewing = ref(false)
   const saving = ref(false)
+  const uploadProgress = ref(null)
   const photosBusy = ref(false)
   const error = ref('')
   const editing = ref(null)
@@ -311,9 +316,15 @@
     try {
       const data = visibilityOnly ? { statuss: status } : payload(status, publishing)
       const id = editing.value?.transportlidzeklis_id
+      const onUploadProgress = !id && newPhotos.value.length > 0
+        ? percent => {
+          uploadProgress.value = percent
+        }
+        : undefined
+      if (onUploadProgress) uploadProgress.value = 0
       const response = await apiFetch(id ? '/api/transport/' + id : '/api/transport', id
         ? { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
-        : { method: 'POST', body: multipart(data) })
+        : { method: 'POST', body: multipart(data), onUploadProgress })
       if (!response.ok) {
         const result = await response.json().catch(() => null)
         if (result?.code === 'identity_required') {
@@ -334,6 +345,7 @@
       error.value = copy.value.messages.saveError
     } finally {
       saving.value = false
+      uploadProgress.value = null
     }
   }
 

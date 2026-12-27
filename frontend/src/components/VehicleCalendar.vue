@@ -11,7 +11,7 @@
   >
     <div class="schedule" @touchmove.stop @wheel.stop>
       <header class="identity">
-        <VehiclePhoto :alt="name(item)" :src="item.primary_photo_url" />
+        <VehicleListingPhoto :alt="name(item)" compact :vehicle="item" />
         <v-select
           v-if="owner && fleet.length > 1"
           v-model="item"
@@ -265,7 +265,7 @@
   import DiscountBreakdown from './DiscountBreakdown.vue'
   import RentalDialog from './RentalDialog.vue'
   import { useRentalPeriod } from './useRentalPeriod'
-  import VehiclePhoto from './VehiclePhoto.vue'
+  import VehicleListingPhoto from './VehicleListingPhoto.vue'
 
   const props = defineProps({
     vehicle: { type: Object, required: true }, fleet: { type: Array, default: () => [] }, guest: Boolean, initial: Array, conflict: Boolean,
@@ -464,7 +464,7 @@
 .identity, .tools, nav, .legend, .stats { display: flex; align-items: center; gap: 12px; }
 .identity, .tools, .legend, .stats { flex-wrap: wrap; }
 .identity { margin-bottom: 16px; }
-.identity .vehicle-photo { width: 64px; --vehicle-photo-height: 46px; border-radius: 10px; }
+.identity .listing-photo { width: 64px; --vehicle-photo-height: 46px; border-radius: 10px; }
 .identity :deep(.vehicle-photo__placeholder span) { display: none; }
 .identity strong, .identity .v-select { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 1rem; }
 .identity small { color: var(--er-text-muted); }
@@ -573,7 +573,7 @@ nav .v-btn { min-height: 40px; min-width: 40px; }
   .month-grid { gap: 3px; }
   .month-grid button { height: 44px; border-radius: 9px; }
   .identity { gap: 6px; margin-bottom: 10px; }
-  .identity .vehicle-photo { width: 48px; --vehicle-photo-height: 38px; }
+  .identity .listing-photo { width: 48px; --vehicle-photo-height: 38px; }
   .identity small { font-size: .66rem; }
   .identity .v-select + small { flex: 1 0 100%; text-align: end; }
   .modes button { padding: 6px 3px; font-size: .8rem; }
@@ -590,7 +590,7 @@ nav .v-btn { min-height: 40px; min-width: 40px; }
 @media (min-width: 960px) and (max-height: 820px) {
   .rental-picker .rental-panel-header { padding-block: 5px; }
   .rental-picker .identity { margin-bottom: 6px; }
-  .rental-picker .identity .vehicle-photo { --vehicle-photo-height: 36px; width: 52px; }
+  .rental-picker .identity .listing-photo { --vehicle-photo-height: 36px; width: 52px; }
   .rental-picker .workspace { margin-top: 6px; }
   .rental-picker .month-grid button { height: 42px; }
   .rental-picker .month-grid { gap: 4px; }

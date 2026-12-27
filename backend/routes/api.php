@@ -92,6 +92,7 @@ Route::middleware(['auth:sanctum', RequireActiveAccount::class, RequireVerifiedE
         Route::get('/{id}/photos/{photo}', [VehiclePhotoController::class, 'show'])->whereNumber(['id', 'photo'])->name('transport.owner-photos.show');
         Route::post('/{id}/photos', [VehiclePhotoController::class, 'store'])->middleware('throttle:10,1')->whereNumber('id');
         Route::post('/{id}/photos/{photo}', [VehiclePhotoController::class, 'replace'])->middleware('throttle:10,1')->whereNumber(['id', 'photo']);
+        Route::patch('/{id}/photos/order', [VehiclePhotoController::class, 'reorder'])->whereNumber('id');
         Route::patch('/{id}/photos/{photo}/primary', [VehiclePhotoController::class, 'makePrimary'])->whereNumber(['id', 'photo']);
         Route::delete('/{id}/photos/{photo}', [VehiclePhotoController::class, 'destroy'])->whereNumber(['id', 'photo']);
     });

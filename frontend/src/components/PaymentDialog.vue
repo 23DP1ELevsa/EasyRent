@@ -25,7 +25,7 @@
       <v-card-text class="checkout-body">
         <div v-if="booking" class="summary">
           <div class="vehicle">
-            <VehiclePhoto :alt="name" eager :src="getVehicleImage(booking.transportlidzeklis)" />
+            <VehicleListingPhoto :alt="name" compact eager :vehicle="booking.transportlidzeklis || {}" />
             <div>
               <h3>{{ name }}</h3>
               <span>{{ provider }}</span>
@@ -139,14 +139,13 @@
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
   import { paymentDeadline } from '@/utils/paymentTime'
-  import { getVehicleImage } from '@/utils/vehicleVisuals'
   import DepositSummary from './DepositSummary.vue'
   import DiscountBreakdown from './DiscountBreakdown.vue'
   import { actTime as date } from './handover/return'
   import PaymentTimer from './PaymentTimer.vue'
   import ReservationDocuments from './ReservationDocuments.vue'
   import StripePaymentForm from './StripePaymentForm.vue'
-  import VehiclePhoto from './VehiclePhoto.vue'
+  import VehicleListingPhoto from './VehicleListingPhoto.vue'
 
   const props = defineProps({ paymentId: { type: Number, required: true }, cancelFirst: Boolean })
   const emit = defineEmits(['close', 'choose', 'bookings'])
@@ -306,7 +305,7 @@ header { display: flex; flex: none; align-items: center; justify-content: space-
 header .v-card-title { white-space: normal; font-size: 1.28rem; font-weight: 800; padding: 0; }
 .checkout .checkout-body { display: grid; align-content: start; gap: 16px; padding: 18px 22px; color: var(--er-text); }
 .vehicle { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 16px; }
-.vehicle-photo { border-radius: 12px; }
+.listing-photo { border-radius: 12px; }
 .vehicle span, dt { color: var(--er-text-muted); }
 .hold { background: var(--er-primary-soft); border-radius: 14px; padding: 12px 16px; }
 .hold p { font-size: .82rem; }

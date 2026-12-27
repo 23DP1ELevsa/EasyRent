@@ -12,12 +12,14 @@
         :label="t('calendar.vehicle')"
         variant="outlined"
       />
-      <button v-if="selected" class="surface calendar-choice" type="button" @click="calendar(selected)">
-        <VehiclePhoto v-if="selected.primary_photo_url" :src="selected.primary_photo_url" />
-        <v-icon v-else color="primary" icon="mdi-calendar-month-outline" size="38" />
-        <span>{{ selected.marka }} {{ selected.modelis }}<strong>{{ t('dashboard.open') }}</strong></span>
-        <v-icon icon="mdi-chevron-right" />
-      </button>
+      <div v-if="selected" class="surface calendar-choice">
+        <VehicleListingPhoto v-if="selected.primary_photo_url || selected.owner_photo_url" compact :vehicle="selected" />
+        <button class="calendar-choice__link" type="button" @click="calendar(selected)">
+          <v-icon v-if="!selected.primary_photo_url && !selected.owner_photo_url" color="primary" icon="mdi-calendar-month-outline" size="38" />
+          <span>{{ selected.marka }} {{ selected.modelis }}<strong>{{ t('dashboard.open') }}</strong></span>
+          <v-icon icon="mdi-chevron-right" />
+        </button>
+      </div>
     </template>
     <template v-else>
       <div class="fleet-filters">
@@ -96,8 +98,8 @@
   import { useDisplay } from 'vuetify'
   import RentalDialog from '@/components/RentalDialog.vue'
   import RentalVehicleCard from '@/components/RentalVehicleCard.vue'
+  import VehicleListingPhoto from '@/components/VehicleListingPhoto.vue'
   import VehicleManager from '@/components/VehicleManager.vue'
-  import VehiclePhoto from '@/components/VehiclePhoto.vue'
   import { fetchVehicleTypes } from '@/services/vehicleTypes'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
@@ -196,7 +198,8 @@
 .fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 18px; }
 .fleet-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 12px; margin-bottom: 16px; }
 .calendar-choice { display: flex; align-items: center; padding: 16px; text-align: start; gap: 14px; }
-.calendar-choice span { flex: 1; }
+.calendar-choice__link { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 14px; text-align: start; }
+.calendar-choice span { flex: 1; overflow-wrap: anywhere; }
 .calendar-choice strong { display: block; color: var(--er-primary-strong); }
-.calendar-choice .vehicle-photo { width: 22%; border-radius: 12px; }
+.calendar-choice .listing-photo { flex: 0 0 22%; border-radius: 12px; }
 </style>

@@ -8,24 +8,22 @@
       @dragover.prevent="dragging = !unavailable"
       @drop.prevent="onDrop"
     >
-      <div>{{ t('vehiclePhotos.drop') }}</div>
+      <div class="photo-picker__drop-hint">{{ t('vehiclePhotos.drop') }}</div>
       <div class="photo-picker__buttons">
         <v-btn
           :disabled="unavailable"
           prepend-icon="mdi-image-plus-outline"
-          size="small"
           type="button"
           variant="tonal"
           @click="fileInput.click()"
         >
-          {{ t('vehiclePhotos.choose') }}
+          {{ t(limit === 1 ? 'vehiclePhotos.chooseSingle' : 'vehiclePhotos.choose') }}
         </v-btn>
         <v-btn
           :aria-label="t('vehiclePhotos.camera')"
           class="photo-picker__camera"
           :disabled="unavailable"
           icon="mdi-camera-outline"
-          size="small"
           type="button"
           variant="tonal"
           @click="cameraInput.click()"
@@ -48,11 +46,24 @@
         @change="onInput"
       >
     </div>
-    <v-progress-linear v-if="processing" :aria-label="t('vehiclePhotos.processing')" color="primary" indeterminate />
+    <div v-if="processing" role="status">
+      <p class="photo-picker__hint">{{ t('vehiclePhotos.processingItem', progress) }}</p>
+      <v-progress-linear :aria-label="t('vehiclePhotos.processing')" color="primary" indeterminate />
+    </div>
+    <p v-else-if="limit > 1" class="photo-picker__hint">{{ t('vehiclePhotos.selected', { current: files.length, total: limit }) }}</p>
     <v-alert v-if="error" density="compact" type="error" variant="tonal">{{ error }}</v-alert>
-    <div v-if="previews.length > 0" class="photo-picker__grid">
-      <figure v-for="(photo, index) in previews" :key="photo.url">
-        <VehiclePhoto :alt="photo.file.name" eager :src="photo.url" />
+    <p v-if="previews.length > 1" class="photo-picker__hint">{{ t(selectPrimary ? 'vehiclePhotos.reorderHint' : 'vehiclePhotos.dragHint') }}</p>
+    <VehiclePhotoGrid
+      v-if="previews.length > 0"
+      :disabled="disabled || processing"
+      :photos="previews"
+      sortable
+      @reorder="reorder"
+    >
+      <template #default="{ photo, index }">
+        <button :aria-label="t('vehiclePhotos.open')" class="photo-picker__preview" type="button" @click="view(index)">
+          <VehiclePhoto :alt="photo.file.name" :src="photo.url" />
+        </button>
         <div class="photo-picker__buttons">
           <v-btn
             v-if="selectPrimary"
@@ -64,7 +75,7 @@
             size="small"
             type="button"
             variant="text"
-            @click="primary = index"
+            @click="reorder(index, 0)"
           />
           <v-btn
             :aria-label="t('vehiclePhotos.remove')"
@@ -76,14 +87,17 @@
             @click="remove(index)"
           />
         </div>
-      </figure>
-    </div>
+      </template>
+    </VehiclePhotoGrid>
+    <VehiclePhotoGallery v-if="previews.length > 0" v-model="galleryOpen" v-model:index="galleryIndex" :photos="previews" />
   </div>
 </template>
 
 <script setup>
   import { computed, onUnmounted, ref, watch } from 'vue'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
+  import VehiclePhotoGrid from '@/components/VehiclePhotoGrid.vue'
+  import { loadComponent } from '@/pwa/state'
   import { useLocale } from '@/stores/locale'
   import { MAX_VEHICLE_PHOTOS, prepareVehiclePhoto, VEHICLE_PHOTO_ACCEPT } from '@/utils/vehiclePhotoUpload'
 
@@ -101,6 +115,12 @@
   const dragging = ref(false)
   const error = ref('')
   const previews = ref([])
+  const progress = ref({ current: 0, total: 0 })
+  const galleryOpen = ref(false)
+  const galleryIndex = ref(0)
+  const VehiclePhotoGallery = loadComponent(() => import('@/components/VehiclePhotoGallery.vue'), () => {
+    galleryOpen.value = false
+  })
   const unavailable = computed(() => props.disabled || processing.value || files.value.length >= props.limit)
   let disposed = false
 
@@ -130,6 +150,19 @@
     void add(Array.from(event.dataTransfer.files))
   }
 
+  function view (index) {
+    galleryIndex.value = index
+    galleryOpen.value = true
+  }
+
+  function reorder (from, to) {
+    if (from === to) return
+    const ordered = [...files.value]
+    ordered.splice(to, 0, ordered.splice(from, 1)[0])
+    files.value = ordered
+    primary.value = 0
+  }
+
   async function add (list) {
     if (list.length === 0 || props.disabled || processing.value) return
     if (list.length + files.value.length > props.limit) {
@@ -138,11 +171,13 @@
     }
 
     processing.value = true
+    progress.value = { current: 0, total: list.length }
     error.value = ''
     const prepared = []
     let failure = ''
     try {
       for (const file of list) {
+        progress.value.current += 1
         try {
           prepared.push(await prepareVehiclePhoto(file))
         } catch (error) {
@@ -165,12 +200,18 @@
 </script>
 
 <style scoped>
-.photo-picker { display: grid; gap: 8px; }
+.photo-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .photo-picker__drop { display: grid; gap: 8px; justify-items: center; padding: 12px; border: 1px dashed var(--er-stroke); border-radius: 12px; color: var(--er-text-muted); text-align: center; font-size: .8rem; }
 .photo-picker__drop.is-dragging { border-color: var(--er-primary-strong); background: var(--er-primary-soft); }
 .photo-picker__buttons { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 4px; }
-.photo-picker__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-figure { display: grid; overflow: hidden; border: 1px solid var(--er-stroke); border-radius: 8px; }
+.photo-picker__preview { display: block; width: 100%; cursor: zoom-in; }
+.photo-picker__preview:focus-visible { outline: 2px solid var(--er-primary-strong); outline-offset: -2px; }
+.photo-picker__hint { color: var(--er-text-muted); font-size: .78rem; }
 .photo-picker__camera { display: none; }
-@media (pointer: coarse) { .photo-picker__camera { display: inline-flex; } }
+@media (pointer: coarse) {
+  .photo-picker__camera { display: inline-flex; }
+  .photo-picker__drop-hint { display: none; }
+  .photo-picker__buttons :deep(.v-btn) { min-width: 44px; min-height: 44px; }
+  .photo-picker__buttons :deep(.v-btn__content) { white-space: normal; }
+}
 </style>

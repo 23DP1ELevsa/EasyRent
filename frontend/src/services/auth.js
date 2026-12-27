@@ -62,7 +62,7 @@ function uploadWithProgress (path, { method, body, signal }, headers, progress) 
     const interrupted = () => reject(new Error('Upload interrupted'))
     request.addEventListener('error', interrupted)
     request.addEventListener('abort', interrupted)
-    request.addEventListener('load', () => resolve(new Response(request.responseText, {
+    request.addEventListener('load', () => resolve(new Response([204, 205, 304].includes(request.status) ? null : request.responseText, {
       status: request.status, headers: { 'Content-Type': request.getResponseHeader('Content-Type') || '' },
     })))
     request.send(body)

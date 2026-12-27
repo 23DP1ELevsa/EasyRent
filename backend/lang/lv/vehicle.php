@@ -9,6 +9,7 @@ return [
     'photo_invalid' => 'Izmantojiet derīgu JPEG, PNG vai WebP attēlu.',
     'photo_too_large' => 'Katra fotoattēla izmērs nedrīkst pārsniegt 1536 KB.',
     'photo_save_failed' => 'Fotoattēlu neizdevās saglabāt. Mēģiniet vēlreiz.',
+    'photo_order_invalid' => 'Lai saglabātu secību, norādiet katru pašreizējo fotoattēlu tieši vienu reizi.',
     'primary_invalid' => 'Izvēlieties vienu no augšupielādētajiem fotoattēliem kā galveno.',
     'last_photo' => 'Pirms dzēšanas aizstājiet fotoattēlu vai pievienojiet vēl vienu.',
     'request_too_large' => 'Augšupielādējamie fotoattēli ir pārāk lieli.',

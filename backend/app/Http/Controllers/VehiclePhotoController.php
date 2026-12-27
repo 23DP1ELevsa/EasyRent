@@ -85,8 +85,10 @@ class VehiclePhotoController extends Controller
                 throw ValidationException::withMessages(['photos' => __('admin.photo_limit')]);
             }
 
-            $photos = array_map(function ($file) use ($vehicle) {
+            $position = ($vehicle->photos()->max('position') ?? -1) + 1;
+            $photos = array_map(function ($file) use ($vehicle, &$position) {
                 $image = $vehicle->photos()->make(TransportlidzeklaFoto::attributesFromUpload($file));
+                $image->position = $position++;
                 $this->save($image);
 
                 return ['foto_id' => $image->getKey()];
@@ -110,10 +112,30 @@ class VehiclePhotoController extends Controller
     public function makePrimary(Request $request, int $id, int $photo): Response
     {
         return $this->write($request, $id, function (Transportlidzeklis $vehicle) use ($photo) {
-            $image = $vehicle->photos()->select('foto_id', 'position')->findOrFail($photo);
-            $vehicle->photos()->whereKeyNot($photo)->where('position', 0)->update(['position' => 1]);
-            $image->position = 0;
-            $this->save($image);
+            $ids = $this->orderedIds($vehicle);
+            abort_unless(in_array($photo, $ids, true), 404);
+            $this->saveOrder($vehicle, [$photo, ...array_diff($ids, [$photo])]);
+
+            return response()->noContent();
+        });
+    }
+
+    public function reorder(Request $request, int $id): Response
+    {
+        return $this->write($request, $id, function (Transportlidzeklis $vehicle) use ($request) {
+            $data = $request->validate([
+                'photo_ids' => ['required', 'array', 'list', 'max:'.TransportlidzeklaFoto::LIMIT],
+                'photo_ids.*' => ['required', 'integer', 'distinct'],
+            ], [
+                'photo_ids.*' => __('vehicle.photo_order_invalid'),
+                'photo_ids.*.*' => __('vehicle.photo_order_invalid'),
+            ]);
+            $ids = array_map('intval', $data['photo_ids']);
+            $current = $this->orderedIds($vehicle);
+            if (count($ids) !== count($current) || array_diff($ids, $current)) {
+                throw ValidationException::withMessages(['photo_ids' => __('vehicle.photo_order_invalid')]);
+            }
+            $this->saveOrder($vehicle, $ids);
 
             return response()->noContent();
         });
@@ -127,9 +149,22 @@ class VehiclePhotoController extends Controller
                 throw ValidationException::withMessages(['photos' => __('vehicle.last_photo')]);
             }
             $image->delete();
+            $this->saveOrder($vehicle, $this->orderedIds($vehicle));
 
             return response()->noContent();
         });
+    }
+
+    private function orderedIds(Transportlidzeklis $vehicle): array
+    {
+        return $vehicle->photos()->galleryOrder()->pluck('foto_id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    private function saveOrder(Transportlidzeklis $vehicle, array $ids): void
+    {
+        foreach (array_values($ids) as $position => $id) {
+            $vehicle->photos()->whereKey($id)->update(['position' => $position]);
+        }
     }
 
     private function write(Request $request, int $id, Closure $operation): Response|JsonResponse
