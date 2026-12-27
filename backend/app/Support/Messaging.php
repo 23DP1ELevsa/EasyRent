@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Claims\RentalNotices;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
+use App\Models\LietotajaIerobezojums as Restriction;
 use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Models\Transportlidzeklis;
@@ -113,7 +114,7 @@ final class Messaging
         $accounts = Persona::lockActiveAccounts($clientId, $providerId);
         $lockedActor = $accounts[$actor->getKey()];
         AccountRestrictions::assertCurrent($actor, $lockedActor);
-        AccountRestrictions::assertUnblocked($lockedActor);
+        AccountRestrictions::assertAllowed($lockedActor, Restriction::MESSAGING);
         $recipient = $accounts[$actor->getKey() === $clientId ? $providerId : $clientId];
         abort_unless($accounts[$clientId]->loma === 'klients' && $accounts[$providerId]->loma === 'pakalpojumu_sniedzejs'
             && $lockedActor->profile_completed && $lockedActor->hasVerifiedEmail()

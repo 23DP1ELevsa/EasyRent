@@ -2,10 +2,13 @@ import { claimStates, claimStatus } from '../components/claims/claims.js'
 import { depositStates } from '../utils/deposit.js'
 
 export const roles = ['klients', 'pakalpojumu_sniedzejs', 'administrators']
-export const reportTargets = ['user', 'vehicle', 'review']
+export const reportTargets = ['user', 'vehicle', 'review', 'message']
 export const reportReasons = ['fraud', 'misinformation', 'abuse', 'rental_terms', 'suspicious', 'other']
+export const messageReportReasons = ['spam', 'fraud', 'abuse', 'inappropriate_content', 'other']
+export const allReportReasons = [...new Set([...reportReasons, ...messageReportReasons])]
 export const reportStates = ['jauns', 'izskatisana', 'atrisinats', 'noraidits']
-export const restrictionTypes = ['bridinajums', 'rezervaciju_aizliegums', 'publikaciju_aizliegums', 'atsauksmju_aizliegums', 'konta_blokesana']
+export const messagingRestriction = 'zinu_sutisanas_aizliegums'
+export const restrictionTypes = ['bridinajums', 'rezervaciju_aizliegums', 'publikaciju_aizliegums', 'atsauksmju_aizliegums', messagingRestriction, 'konta_blokesana']
 export const durations = ['24h', '3d', '7d', '14d', '30d', '90d', 'custom', 'indefinite']
 
 const publication = ['pieejams', 'neaktivs']
@@ -167,7 +170,7 @@ export const sections = {
   },
   reports: {
     icon: 'mdi-flag-outline', id: 'zinojums_id',
-    filters: [select('status', 'status', ['open', ...reportStates]), select('target', 'target', reportTargets), select('reason', 'reason', reportReasons), number('persona_id', 'userId')],
+    filters: [select('status', 'status', ['open', ...reportStates]), select('target', 'target', reportTargets), select('reason', 'reason', allReportReasons), number('persona_id', 'userId')],
     columns: [
       id('zinojums_id'), party('reporter', 'reporter', row => row.reporter), column('target', 'target', 'target', null, row => row),
       state('iemesls', 'reason', null), state('statuss', 'status', 'statuss'), date('created_at', 'created'),
@@ -176,7 +179,7 @@ export const sections = {
   },
   audit: {
     icon: 'mdi-history', id: 'darbiba_id',
-    filters: [select('target', 'target', [...reportTargets, 'category', 'report', 'deposit', 'claim']), number('administrator_id', 'administratorId'), number('persona_id', 'userId'), ...dates],
+    filters: [select('target', 'target', ['user', 'vehicle', 'review', 'category', 'report', 'deposit', 'claim']), number('administrator_id', 'administratorId'), number('persona_id', 'userId'), ...dates],
     columns: [
       id('darbiba_id'), party('administrator', 'administrator', row => row.administrator), state('darbiba', 'action', 'darbiba'),
       column('target', 'target', 'target', null, row => row), column('iemesls', 'reason'), date('created_at', 'created'),

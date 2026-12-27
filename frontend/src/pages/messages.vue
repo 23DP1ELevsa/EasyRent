@@ -151,6 +151,24 @@
                     size="16"
                     :title="t(message.read ? 'chat.read' : 'chat.sent')"
                   />
+                  <ReportButton v-else target="message" :target-id="message.id">
+                    <template #activator="{ open, title }">
+                      <v-menu location="bottom end">
+                        <template #activator="{ props: menu }">
+                          <v-btn
+                            v-bind="menu"
+                            :aria-label="t('chat.messageActions')"
+                            icon="mdi-dots-horizontal"
+                            size="small"
+                            variant="text"
+                          />
+                        </template>
+                        <v-list density="compact">
+                          <v-list-item prepend-icon="mdi-flag-outline" :title="title" @click="open" />
+                        </v-list>
+                      </v-menu>
+                    </template>
+                  </ReportButton>
                 </div>
               </article>
             </template>
@@ -221,7 +239,7 @@
                 />
               </div>
             </form>
-            <p v-else class="unavailable">{{ t('chat.unavailable') }}</p>
+            <p v-else class="unavailable">{{ t(conversation.send_restricted ? 'chat.sendRestricted' : 'chat.unavailable') }}</p>
           </div>
         </template>
       </div>
@@ -237,6 +255,7 @@
   import EmptyState from '@/components/EmptyState.vue'
   import { read } from '@/components/handover/api'
   import ProviderAvatar from '@/components/ProviderAvatar.vue'
+  import ReportButton from '@/components/ReportButton.vue'
   import { useChatThread } from '@/components/useChatThread'
   import VehiclePhoto from '@/components/VehiclePhoto.vue'
   import { conversationRoute, PROFILE_ROUTE, vehicleActionRoute } from '@/router/paths'

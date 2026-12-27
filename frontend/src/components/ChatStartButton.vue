@@ -30,7 +30,7 @@
   import { read } from '@/components/handover/api'
   import { AUTH_ROUTE, conversationRoute } from '@/router/paths'
   import { getStoredUser } from '@/services/auth'
-  import { chatError, conversationsUrl } from '@/stores/chat'
+  import { chatSendError, conversationsUrl } from '@/stores/chat'
   import { useLocale } from '@/stores/locale'
   import { useNotifications } from '@/stores/notifications'
 
@@ -70,7 +70,7 @@
       chooser.value = false
       await router.push(conversationRoute(id))
     } catch (error) {
-      notifyError(t('chat.' + chatError(error)))
+      notifyError(t('chat.' + await chatSendError(error)))
     } finally {
       busy.value = false
     }

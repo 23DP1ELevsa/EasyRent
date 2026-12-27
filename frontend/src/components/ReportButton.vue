@@ -1,11 +1,13 @@
 <template>
-  <v-btn v-if="targetId" size="small" variant="text" prepend-icon="mdi-flag-outline" @click="open">{{ label('reportAction') }}</v-btn>
+  <slot v-if="targetId || providerId" name="activator" :open="open" :title="title">
+    <v-btn prepend-icon="mdi-flag-outline" size="small" variant="text" @click="open">{{ title }}</v-btn>
+  </slot>
   <v-dialog :model-value="dialog" :persistent="saving" max-width="500" @update:model-value="closeReport">
     <v-card>
       <v-form @submit.prevent="submit">
-        <v-card-title>{{ label('reportAction') }}</v-card-title>
+        <v-card-title>{{ title }}</v-card-title>
         <v-card-text>
-          <p class="mb-3">{{ status(target) }} #{{ targetId }}</p>
+          <p class="mb-3">{{ providerId ? label('provider') : status(target) }} #{{ providerId || targetId }}</p>
           <v-alert v-if="error" type="error" variant="tonal" class="mb-3">{{ error }}</v-alert>
           <v-select v-model="reason" :label="label('reason')" :items="reasons" variant="outlined" />
           <v-textarea v-model="description" :label="label('reportDescription')" minlength="10" maxlength="2000" rows="4" required variant="outlined" />
@@ -23,19 +25,25 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useAdminFormat } from '@/admin/format'
-import { reportReasons } from '@/admin/sections'
+import { messageReportReasons, reportReasons } from '@/admin/sections'
 import TurnstileCaptcha from '@/components/TurnstileCaptcha.vue'
 import { useUnsavedChanges } from '@/components/useUnsavedChanges'
 import { captchaErrorKey, useTurnstile } from '@/services/turnstile'
 import { useLocale } from '@/stores/locale'
 import { useNotifications } from '@/stores/notifications'
 
-const props = defineProps({ target: { type: String, required: true }, targetId: { type: [Number, String], default: null } })
+const props = defineProps({
+  target: { type: String, required: true },
+  targetId: { type: [Number, String], default: null },
+  providerId: { type: [Number, String], default: null },
+})
 const { label, status } = useAdminFormat()
 const { t } = useLocale()
 const { enabled: captchaEnabled, token: captchaToken, widget: captcha, ready: captchaReady, post: postReport } = useTurnstile()
 const { notifySuccess } = useNotifications()
-const reasons = computed(() => reportReasons.map(value => ({ value, title: status(value) })))
+const title = computed(() => label(props.target === 'message' ? 'reportMessageAction' : 'reportAction'))
+const reasons = computed(() => (props.target === 'message' ? messageReportReasons : reportReasons)
+  .map(value => ({ value, title: status(value) })))
 const dialog = ref(false)
 const description = ref('')
 const reason = ref('other')
@@ -62,13 +70,14 @@ async function submit () {
   try {
     const response = await postReport('/api/reports', {
       objekta_veids: props.target,
-      objekta_id: props.targetId,
+      ...(props.providerId ? { provider_id: props.providerId } : { objekta_id: props.targetId }),
       iemesls: reason.value,
       apraksts: description.value.trim(),
     }, { auth: true })
     const data = await response.json()
     if (!response.ok) {
-      error.value = Object.values(data.errors ?? {})[0]?.[0] || data.message || label('saveError')
+      const key = captchaErrorKey(data)
+      error.value = key ? t(key) : Object.values(data.errors ?? {})[0]?.[0] || data.message || label('saveError')
       return
     }
     dialog.value = false

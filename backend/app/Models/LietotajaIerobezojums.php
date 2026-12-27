@@ -11,8 +11,9 @@ class LietotajaIerobezojums extends Model
     public const BOOKING = 'rezervaciju_aizliegums';
     public const LISTING = 'publikaciju_aizliegums';
     public const REVIEW = 'atsauksmju_aizliegums';
+    public const MESSAGING = 'zinu_sutisanas_aizliegums';
     public const BLOCK = 'konta_blokesana';
-    public const TYPES = [self::WARNING, self::BOOKING, self::LISTING, self::REVIEW, self::BLOCK];
+    public const TYPES = [self::WARNING, self::BOOKING, self::LISTING, self::REVIEW, self::MESSAGING, self::BLOCK];
 
     protected $table = 'lietotaja_ierobezojums';
     protected $primaryKey = 'ierobezojums_id';

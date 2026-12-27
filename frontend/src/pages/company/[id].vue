@@ -13,7 +13,7 @@
                 <h1>{{ company.name }}</h1>
                 <div class="d-flex flex-wrap ga-2 align-center">
                   <ProviderVerificationBadge show-unverified :status="company.verification_status" />
-                  <ReportButton v-if="user && vehicles[0] && !isOwnVehicle(vehicles[0])" target="user" :target-id="vehicles[0]?.sniedzejs?.persona?.persona_id" />
+                  <ReportButton v-if="user && Number(providerId) !== companyId" target="user" :provider-id="companyId" />
                 </div>
                 <AddressNavigation v-if="pickupLocation?.address" class="mt-2" v-bind="pickupLocation">
                   {{ [pickupLocation.address, pickupLocation.city].filter(Boolean).join(' · ') }}
@@ -341,6 +341,7 @@
         <RentalVehicleCard
           v-if="detailVehicle"
           :available="isVehicleAvailable(detailVehicle)"
+          :can-report="Boolean(user) && !isOwnVehicle(detailVehicle)"
           :can-reserve="isClient || !user"
           :dated="!!searchPeriod"
           :details="listingDetails(detailVehicle)"

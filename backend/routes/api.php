@@ -212,6 +212,8 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class, RequireAdministr
         Route::get('/vehicles/{id}/photos', [VehiclePhotoController::class, 'index'])->whereNumber('id')->name('admin.vehicle.photos.index');
         Route::get('/vehicles/{id}/photos/{photo}', [VehiclePhotoController::class, 'show'])->whereNumber(['id', 'photo'])->name('admin.vehicle.photos.show');
         Route::get('/reports/{id}', [AdminDataController::class, 'report'])->whereNumber('id');
+        Route::get('/reports/{id}/photo', [AdminDataController::class, 'reportPhoto'])
+            ->whereNumber('id')->middleware('throttle:90,1,admin-report-photo')->name('admin.reports.photo');
         Route::post('/users/{id}/restrictions', [AdminModerationController::class, 'restrict'])->whereNumber('id');
         Route::patch('/users/{id}/restrictions/{restrictionId}', [AdminModerationController::class, 'revoke'])->whereNumber(['id', 'restrictionId']);
         Route::post('/categories', [TransportVeidsController::class, 'store']);

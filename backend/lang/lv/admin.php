@@ -20,6 +20,7 @@ return [
     'report_decided' => 'Ziņojuma statusu vairs nevar mainīt uz izvēlēto.',
     'report_target_missing' => 'Ziņojuma objekts nav pieejams.',
     'report_duplicate' => 'Jūs jau nosūtījāt ziņojumu par šo objektu ar tādu pašu iemeslu.',
+    'message_report_duplicate' => 'Jūs jau ziņojāt par šo ziņu.',
     'invalid_date_range' => 'Beigu datums nevar būt agrāks par sākuma datumu.',
     'invoice_requested' => 'Ja rezervācija ir apmaksāta un e-pasts pieder tās dalībniekam, rēķins tiks nosūtīts uz šo adresi.',
     'indefinite' => 'Bez termiņa',
@@ -28,6 +29,8 @@ return [
     'support_form' => 'Sazinieties ar EasyRent atbalstu.',
     'photo_limit' => 'Vienam sludinājumam var pievienot ne vairāk kā četrus fotoattēlus.',
     'reasons' => [
+        'spam' => 'Surogātpasts',
+        'inappropriate_content' => 'Nepiemērots saturs',
         'fraud' => 'Krāpšana',
         'misinformation' => 'Nepatiesa informācija',
         'abuse' => 'Apvainojumi',
@@ -40,6 +43,7 @@ return [
         'rezervaciju_aizliegums' => 'Rezervāciju aizliegums',
         'publikaciju_aizliegums' => 'Publicēšanas aizliegums',
         'atsauksmju_aizliegums' => 'Atsauksmju aizliegums',
+        'zinu_sutisanas_aizliegums' => 'Ziņu sūtīšanas aizliegums',
         'konta_blokesana' => 'Konta bloķēšana',
     ],
     'mail' => [
@@ -47,6 +51,7 @@ return [
         'rezervaciju_aizliegums' => 'EasyRent · Rezervāciju aizliegums',
         'publikaciju_aizliegums' => 'EasyRent · Publicēšanas aizliegums',
         'atsauksmju_aizliegums' => 'EasyRent · Atsauksmju aizliegums',
+        'zinu_sutisanas_aizliegums' => 'EasyRent · Ziņu sūtīšanas aizliegums',
         'konta_blokesana' => 'EasyRent · Konta bloķēšana',
         'restriction_revoked' => 'EasyRent · Atcelts ierobežojums',
         'vehicle_hidden' => 'EasyRent · Paslēpts sludinājums',

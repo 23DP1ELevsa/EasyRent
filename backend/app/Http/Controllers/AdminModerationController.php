@@ -27,7 +27,7 @@ class AdminModerationController extends Controller
     {
         $data = $request->validate([
             'veids' => ['required', Rule::in(Restriction::TYPES)],
-            'iemesla_kods' => ['nullable', Rule::in(Report::REASONS)],
+            'iemesla_kods' => ['nullable', Rule::in(Report::ALL_REASONS)],
             'iemesls' => ['required', 'string', 'max:2000'],
             'duration' => ['required', Rule::in([...array_keys(self::DURATIONS), 'custom', 'indefinite'])],
             'beigu_laiks' => ['required_if:duration,custom', 'nullable', 'date_format:Y-m-d\TH:i:sP'],
@@ -71,7 +71,7 @@ class AdminModerationController extends Controller
             ]);
             AdminChanges::record($actor, 'restriction_issued', 'user', $id, $restriction->iemesls, null,
                 ['ierobezojums_id' => $restriction->getKey(), 'veids' => $type, 'beigu_laiks' => $end?->toISOString(), 'iemesla_kods' => $restriction->iemesla_kods]);
-            ModerationNotice::afterCommit($target, $type, $restriction->iemesls, $this->mailDate($end), ongoing: true,
+            ModerationNotice::afterCommit($target, $type, $type === Restriction::MESSAGING ? null : $restriction->iemesls, $this->mailDate($end), ongoing: true,
                 reasonCode: $restriction->iemesla_kods);
 
             return response()->json($restriction, 201);
@@ -95,7 +95,8 @@ class AdminModerationController extends Controller
             $details = ['ierobezojums_id' => $restrictionId, 'veids' => $restriction->veids];
             AdminChanges::record($actor, 'restriction_revoked', 'user', $id, $reason,
                 $details + ['atcelts_at' => null], $details + ['atcelts_at' => $restriction->atcelts_at->toISOString()]);
-            ModerationNotice::afterCommit($target, 'restriction_revoked', $reason, $this->mailDate(now()->toImmutable()));
+            ModerationNotice::afterCommit($target, 'restriction_revoked', $restriction->veids === Restriction::MESSAGING ? null : $reason,
+                $this->mailDate(now()->toImmutable()));
 
             return response()->json($restriction);
         });
@@ -135,7 +136,7 @@ class AdminModerationController extends Controller
             AdminChanges::record($actor, 'report_updated', 'report', $id, $data['iemesls'],
                 ['statuss' => $oldStatus], ['statuss' => $report->statuss]);
             if ($final) {
-                ModerationNotice::afterCommit($report->reporter, 'report_'.$report->statuss, $data['iemesls']);
+                ModerationNotice::afterCommit($report->reporter, 'report_'.$report->statuss);
             }
 
             return response()->json($report);

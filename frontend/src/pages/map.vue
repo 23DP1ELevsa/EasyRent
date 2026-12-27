@@ -380,6 +380,7 @@
         <RentalVehicleCard
           :available="isVehicleAvailable(detailVehicle)"
           :can-edit="isProvider && isOwnVehicle(detailVehicle)"
+          :can-report="Boolean(user) && !isOwnVehicle(detailVehicle)"
           :can-reserve="isClient || !user"
           :dated="!!searchPeriod"
           :details="buildVehicleDetails(detailVehicle)"

@@ -95,6 +95,9 @@
           @click="$emit('edit')"
         >{{ t('map.edit') }}</v-btn>
       </div>
+      <div v-if="!showDetails && publicListing && canReport">
+        <ReportButton target="vehicle" :target-id="vehicle.transportlidzeklis_id" />
+      </div>
     </div>
   </article>
 </template>
@@ -116,6 +119,7 @@
   import FavoriteButton from './FavoriteButton.vue'
   import ProviderTrustCard from './ProviderTrustCard.vue'
   import RentalRates from './RentalRates.vue'
+  import ReportButton from './ReportButton.vue'
 
   const props = defineProps({
     vehicle: { type: Object, required: true },
@@ -126,6 +130,7 @@
     showNext: Boolean,
     canReserve: Boolean,
     canEdit: Boolean,
+    canReport: Boolean,
     ownerListing: Boolean,
     preview: Boolean,
     previewPhotos: { type: Array, default: null },

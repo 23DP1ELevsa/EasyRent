@@ -11,13 +11,13 @@ class ModerationNotice extends Notification
 {
     public function __construct(
         private readonly string $event,
-        private readonly string $reason,
+        private readonly ?string $reason,
         private readonly ?string $endsAt,
         private readonly bool $ongoing,
         private readonly ?string $reasonCode,
     ) {}
 
-    public static function afterCommit(Persona $recipient, string $event, string $reason, ?string $endsAt = null, bool $ongoing = false, ?string $reasonCode = null): void
+    public static function afterCommit(Persona $recipient, string $event, ?string $reason = null, ?string $endsAt = null, bool $ongoing = false, ?string $reasonCode = null): void
     {
         if ($recipient->trashed() || ! $recipient->hasVerifiedEmail() || ! $recipient->epasts) {
             return;
@@ -48,7 +48,10 @@ class ModerationNotice extends Notification
             $this->ongoing => __('admin.indefinite'),
             default => __('admin.not_applicable'),
         };
-        $reason = $this->reasonCode ? __('admin.reasons.'.$this->reasonCode).' — '.$this->reason : $this->reason;
+        $reason = implode(' — ', array_filter([
+            $this->reasonCode ? __('admin.reasons.'.$this->reasonCode) : null,
+            $this->reason,
+        ], fn ($value) => $value !== null));
         $supportEmail = config('app.support_email');
         $support = $supportEmail ? __('admin.support_email', ['email' => $supportEmail]) : __('admin.support_form');
 
@@ -57,7 +60,7 @@ class ModerationNotice extends Notification
             [
                 'locale' => app()->getLocale(),
                 'subject' => $subject,
-                'reason' => __('admin.mail.reason', ['reason' => $reason]),
+                'reason' => $reason !== '' ? __('admin.mail.reason', ['reason' => $reason]) : null,
                 'term' => __('admin.mail.term', ['term' => $ends]),
                 'support' => $support,
                 'supportUrl' => rtrim((string) config('app.frontend_url'), '/').'/support',

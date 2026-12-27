@@ -123,6 +123,37 @@
     <template v-if="section === 'reports' && details">
       <h3 class="mt-3">{{ label('target') }}</h3>
       <p v-if="!details.target" class="text-medium-emphasis">{{ status('unavailable') }}</p>
+      <template v-else-if="row.objekta_veids === 'message'">
+        <dl class="record-fields mt-2">
+          <div>
+            <dt>{{ label('messageSender') }}</dt>
+            <dd>
+              <RouterLink v-if="details.target.sender" :to="recordLink('users', details.target.sender.persona_id)">
+                {{ format(details.target.sender, 'person') }} · #{{ details.target.sender.persona_id }}
+              </RouterLink>
+              <template v-else>—</template>
+            </dd>
+          </div>
+          <div><dt>{{ label('messageSentAt') }}</dt><dd>{{ date(details.target.sent_at) }}</dd></div>
+          <div v-if="details.target.vehicle_name || details.target.vehicle_id">
+            <dt>{{ label('vehicle') }}</dt>
+            <dd>
+              <RouterLink v-if="details.target.vehicle_id" :to="recordLink('vehicles', details.target.vehicle_id)">
+                {{ details.target.vehicle_name || '#' + details.target.vehicle_id }}
+              </RouterLink>
+              <template v-else>{{ details.target.vehicle_name }}</template>
+            </dd>
+          </div>
+          <div v-if="details.target.reservation_id">
+            <dt>{{ label('bookingId') }}</dt>
+            <dd><RouterLink :to="recordLink('bookings', details.target.reservation_id)">#{{ details.target.reservation_id }}</RouterLink></dd>
+          </div>
+          <div v-if="details.target.body" class="message-body">
+            <dt>{{ status('message') }}</dt><dd>{{ details.target.body }}</dd>
+          </div>
+        </dl>
+        <ChatPhoto v-if="details.target.photo_url" :key="details.target.photo_url" :url="details.target.photo_url" />
+      </template>
       <template v-else>
         <p v-if="row.objekta_veids === 'user'">{{ format(details.target, 'person') }} · {{ details.target.epasts || '—' }}</p>
         <p v-if="row.objekta_veids === 'vehicle'">{{ format(details.target, 'vehicle') }} · {{ format(details.target.sniedzejs?.persona, 'person') }}</p>
@@ -138,6 +169,7 @@
 <script setup>
   import { computed } from 'vue'
   import BookingPrice from '@/components/BookingPrice.vue'
+  import ChatPhoto from '@/components/ChatPhoto.vue'
   import ClaimPanel from '@/components/claims/ClaimPanel.vue'
   import { cancellationDeclined, claimStatus } from '@/components/claims/claims'
   import DepositPanel from '@/components/DepositPanel.vue'
@@ -222,6 +254,7 @@
 <style scoped>
 .record-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0 0 16px; }
 .record-fields > div { min-width: 0; padding-bottom: 9px; border-bottom: 1px solid var(--er-stroke); }
+.message-body { grid-column: 1 / -1; }
 dt { color: var(--er-text-muted); font-size: .75rem; font-weight: 750; margin-bottom: 3px; }
 dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 h3 { font: 700 1rem/1.3 var(--er-display-font); margin-bottom: 12px; }

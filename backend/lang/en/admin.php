@@ -20,6 +20,7 @@ return [
     'report_decided' => 'The requested report status is no longer available.',
     'report_target_missing' => 'The reported item is unavailable.',
     'report_duplicate' => 'You have already reported this item for the same reason.',
+    'message_report_duplicate' => 'You have already reported this message.',
     'invalid_date_range' => 'The end date must be on or after the start date.',
     'invoice_requested' => 'If the booking is paid and the email belongs to a participant, the invoice will be sent to that address.',
     'indefinite' => 'Indefinite',
@@ -28,6 +29,8 @@ return [
     'support_form' => 'Contact EasyRent support.',
     'photo_limit' => 'Each listing can have up to four photos.',
     'reasons' => [
+        'spam' => 'Spam',
+        'inappropriate_content' => 'Inappropriate content',
         'fraud' => 'Fraud',
         'misinformation' => 'Misleading information',
         'abuse' => 'Abusive language',
@@ -40,6 +43,7 @@ return [
         'rezervaciju_aizliegums' => 'Booking restriction',
         'publikaciju_aizliegums' => 'Listing restriction',
         'atsauksmju_aizliegums' => 'Review restriction',
+        'zinu_sutisanas_aizliegums' => 'Messaging restriction',
         'konta_blokesana' => 'Account block',
     ],
     'mail' => [
@@ -47,6 +51,7 @@ return [
         'rezervaciju_aizliegums' => 'EasyRent · Booking restriction',
         'publikaciju_aizliegums' => 'EasyRent · Listing restriction',
         'atsauksmju_aizliegums' => 'EasyRent · Review restriction',
+        'zinu_sutisanas_aizliegums' => 'EasyRent · Messaging restriction',
         'konta_blokesana' => 'EasyRent · Account block',
         'restriction_revoked' => 'EasyRent · Restriction lifted',
         'vehicle_hidden' => 'EasyRent · Listing hidden',

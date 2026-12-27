@@ -50,7 +50,7 @@ class AccountRestrictions
         abort(response()->json([
             'code' => 'action_restricted',
             'message' => __('admin.action_restricted', ['type' => __('admin.restrictions.'.$type)]),
-            'reason' => $restriction->iemesls,
+            'reason' => $type === Restriction::MESSAGING ? null : $restriction->iemesls,
             'reason_code' => $restriction->iemesla_kods,
             'ends_at' => $restriction->beigu_laiks?->toISOString(),
             'support_email' => config('app.support_email'),

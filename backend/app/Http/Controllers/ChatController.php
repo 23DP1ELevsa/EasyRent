@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Claims\RentalNotices;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
+use App\Models\LietotajaIerobezojums as Restriction;
 use App\Models\Persona;
 use App\Models\Rezervacija;
 use App\Models\TransportlidzeklaFoto;
@@ -41,9 +42,10 @@ final class ChatController extends Controller
                 ->orWhereHas($counterparty, fn ($peer) => $peer->whereRaw("(vards LIKE ? ESCAPE '!' OR uzvards LIKE ? ESCAPE '!')", [$pattern, $pattern])));
         }
         $page = $query->orderByDesc('last_activity_at')->orderByDesc('id')->cursorPaginate(25);
+        $restricted = $this->sendingRestricted($person);
 
         return $this->json([
-            'items' => $page->getCollection()->map(fn ($thread) => $this->conversationData($thread, $person) + [
+            'items' => $page->getCollection()->map(fn ($thread) => $this->conversationData($thread, $person, $restricted) + [
                 'last_message' => $thread->lastMessage ? $this->messageData($thread->lastMessage, $person) : null,
                 'unread' => $thread->unread,
             ]),
@@ -83,7 +85,7 @@ final class ChatController extends Controller
                     ->whereHas('klients', fn ($q) => $q->where('persona_id', $thread->client_id))
                     ->orderByDesc('rezervacija_id')->first();
             }
-            $data['conversation'] = $this->conversationData($thread, $person) + [
+            $data['conversation'] = $this->conversationData($thread, $person, $this->sendingRestricted($person)) + [
                 'reservation' => $booking ? [
                     'id' => $booking->getKey(),
                     'status' => $this->bookingStatus($booking),
@@ -170,11 +172,7 @@ final class ChatController extends Controller
         $thread = ChatConversation::forParticipant($request->user())->findOrFail($id);
         $file = $thread->messages()->findOrFail($message)->photo()->firstOrFail();
 
-        return response(base64_decode($file->content), 200, [
-            'Content-Type' => 'image/jpeg',
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, no-store',
-        ]);
+        return $file->privateResponse();
     }
 
     private function conversations(Persona $person): Builder
@@ -207,22 +205,28 @@ final class ChatController extends Controller
         };
     }
 
-    private function conversationData(ChatConversation $thread, Persona $person): array
+    private function sendingRestricted(Persona $person): bool
+    {
+        return $person->restrictions()->active()->where('veids', Restriction::MESSAGING)->exists();
+    }
+
+    private function conversationData(ChatConversation $thread, Persona $person, bool $restricted): array
     {
         $peer = $thread->{$this->counterpartyRelation($person)};
         $vehicle = $thread->vehicle;
         $provider = $thread->provider?->pakalpojumuSniedzejs;
-        $canSend = $peer && ! $peer->blocked && $peer->profile_completed && $peer->hasVerifiedEmail();
+        $peerAvailable = $peer && ! $peer->blocked && $peer->profile_completed && $peer->hasVerifiedEmail();
         $listed = $vehicle?->isPublished() && ! $vehicle->archived_at && ! $vehicle->moderation_hidden_at
-            && ($person->loma !== 'klients' || $canSend);
+            && ($person->loma !== 'klients' || $peerAvailable);
 
         return [
             'id' => $thread->getKey(),
             'archived' => $thread->{$thread->archiveColumn($person)} !== null,
-            'can_send' => $canSend,
+            'can_send' => $peerAvailable && ! $restricted,
+            'send_restricted' => $restricted,
             'counterparty' => [
                 'name' => $peer ? trim($peer->vards.' '.$peer->uzvards) : null,
-                'photo_url' => $person->loma === 'klients' && $canSend && $provider?->profile_photo_exists
+                'photo_url' => $person->loma === 'klients' && $peerAvailable && $provider?->profile_photo_exists
                     ? ProviderTrust::photoUrl($provider->getKey()) : null,
             ],
             'vehicle' => [

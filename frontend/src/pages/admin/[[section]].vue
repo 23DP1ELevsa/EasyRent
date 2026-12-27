@@ -256,11 +256,17 @@
           />
         </v-card-text>
         <v-card-actions class="flex-wrap">
-          <v-btn v-if="section === 'users' && !selected.removed_at && !detailError" color="warning" variant="tonal" @click="openRestriction">{{ label('restrict') }}</v-btn>
+          <v-btn v-if="section === 'users' && !selected.removed_at && !detailError" color="warning" variant="tonal" @click="openRestriction()">{{ label('restrict') }}</v-btn>
           <v-btn v-if="section === 'categories'" color="primary" @click="openCategory(selected)">{{ label('editCategory') }}</v-btn>
           <v-btn v-if="section === 'categories'" color="warning" variant="tonal" @click="openAvailability">{{ label(selected.deactivated_at ? 'restore' : 'deactivate') }}</v-btn>
           <v-btn v-if="section === 'vehicles' || section === 'reviews'" color="warning" variant="tonal" @click="openVisibility">{{ label(selected.moderation_hidden_at ? 'restore' : 'hide') }}</v-btn>
-          <v-btn v-if="section === 'reports' && openReport" color="primary" variant="tonal" @click="openDecision">{{ label('decide') }}</v-btn>
+          <v-btn v-if="section === 'reports' && openReport && !detailLoading && !detailError" color="primary" variant="tonal" @click="openDecision">{{ label('decide') }}</v-btn>
+          <v-btn
+            v-if="section === 'reports' && selected.objekta_veids === 'message' && details?.target?.sender && !details.target.sender.deleted_at"
+            color="warning"
+            variant="tonal"
+            @click="openRestriction(details.target.sender.persona_id, messagingRestriction, selected.iemesls)"
+          >{{ label('restrictMessageSender') }}</v-btn>
           <v-spacer />
           <v-btn @click="closeDetail()">{{ label('close') }}</v-btn>
         </v-card-actions>
@@ -278,7 +284,7 @@
               <v-select
                 v-model="change.data.iemesla_kods"
                 clearable
-                :items="choices(reportReasons)"
+                :items="choices(allReportReasons)"
                 :label="label('reasonCategory')"
                 variant="outlined"
               />
@@ -338,7 +344,7 @@
   import AdminDashboard from '@/admin/AdminDashboard.vue'
   import AdminRecordDetails from '@/admin/AdminRecordDetails.vue'
   import { stateColor, useAdminFormat } from '@/admin/format'
-  import { durations, reportReasons, restrictionTypes, sectionPath, sections } from '@/admin/sections'
+  import { allReportReasons, durations, messagingRestriction, restrictionTypes, sectionPath, sections } from '@/admin/sections'
   import AppPreferences from '@/components/AppPreferences.vue'
   import BrandLogo from '@/components/BrandLogo.vue'
   import ContentSkeleton from '@/components/ContentSkeleton.vue'
@@ -566,8 +572,9 @@
     savedChange.value = changeFields()
   }
 
-  function openRestriction () {
-    prepareChange('restrict', 'restriction', `users/${selected.value.persona_id}/restrictions`, 'POST', { veids: restrictionTypes[0], duration: '7d' })
+  function openRestriction (personaId = selected.value.persona_id, type = restrictionTypes[0], reason = null) {
+    prepareChange('restrict', 'restriction', `users/${personaId}/restrictions`, 'POST',
+      { veids: type, iemesla_kods: reason, duration: '7d' }, personaId)
   }
 
   function openRevoke (row) {

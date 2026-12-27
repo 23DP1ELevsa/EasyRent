@@ -300,6 +300,32 @@ class AdministrationTest extends TestCase
         ])])->preventStrayRequests();
     }
 
+    public function test_public_provider_report_works_without_listings_and_decision_email_omits_internal_notes(): void
+    {
+        $admin = $this->account('administrators');
+        $client = $this->account('klients');
+        $owner = $this->account('pakalpojumu_sniedzejs');
+        $providerId = $owner->pakalpojumuSniedzejs->getKey();
+        $this->getJson('/api/providers/'.$providerId)->assertOk()->assertJsonMissingPath('persona_id');
+
+        $payload = ['objekta_veids' => 'user', 'provider_id' => $providerId, 'iemesls' => 'fraud', 'apraksts' => 'Misleading public profile'];
+        $this->api($owner, 'POST', '/api/reports', $payload)->assertNotFound();
+        $id = $this->api($client, 'POST', '/api/reports', $payload)->assertCreated()->json('id');
+        $this->api($client, 'POST', '/api/reports', [
+            ...array_diff_key($payload, ['provider_id' => true]), 'objekta_id' => $owner->getKey(),
+        ])->assertConflict();
+        $this->assertDatabaseHas('parkapuma_zinojums', ['zinojums_id' => $id, 'objekta_veids' => 'user', 'objekta_id' => $owner->getKey()]);
+        $this->api($admin, 'GET', '/api/admin/reports/'.$id.'/photo')->assertNotFound();
+        $reason = 'Confidential workflow and details about another reporter';
+        $this->api($admin, 'PATCH', '/api/admin/reports/'.$id, ['statuss' => 'noraidits', 'iemesls' => $reason])
+            ->assertOk()->assertJsonPath('lemuma_komentars', $reason);
+        $mail = $this->messages()[0]->getOriginalMessage();
+        $this->assertSame($client->epasts, $mail->getTo()[0]->getAddress());
+        $this->assertSame(__('admin.mail.report_noraidits', [], 'lv'), $mail->getSubject());
+        $this->assertStringNotContainsString($reason, $mail->getHtmlBody());
+        $this->assertStringNotContainsString($reason, $mail->getTextBody());
+    }
+
     #[DataProvider('locales')]
     public function test_moderation_email_has_both_localized_parts(string $locale): void
     {

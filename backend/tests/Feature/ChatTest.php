@@ -6,8 +6,10 @@ use App\Claims\RentalNotices;
 use App\Models\ChatMessage;
 use App\Models\LietotajaIerobezojums;
 use App\Models\Persona;
+use App\Support\TurnstileService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -191,5 +193,97 @@ final class ChatTest extends TestCase
         Sanctum::actingAs($this->client);
         $this->getJson($url)->assertOk()->assertJsonPath('conversation.can_send', false)->assertJsonCount(1, 'messages');
         $this->postJson($url, $payload)->assertConflict();
+    }
+
+    public function test_only_the_recipient_can_report_a_message_once_and_moderators_see_only_its_evidence(): void
+    {
+        $id = $this->open();
+        $booking = $this->vehicle->rezervacijas()->create([
+            'klients_id' => $this->client->klients->getKey(), 'sakuma_laiks' => now()->addDay(), 'beigu_laiks' => now()->addDays(2),
+            'rezervacijas_datums' => now(), 'kopa_summa' => 50, 'apmaksas_statuss' => 'apmaksata',
+        ]);
+        $this->postJson(self::BASE, ['reservation_id' => $booking->getKey()])->assertOk()->assertJsonPath('id', $id);
+        $posted = $this->post(self::BASE."/$id/messages", [
+            'client_key' => (string) Str::uuid(), 'body' => '<b>Reported content</b>', 'photo' => VehicleImages::file(),
+        ], ['Accept' => 'application/json'])->assertCreated()->json('message');
+        $unrelated = $this->send($id, 'Private unreported content');
+
+        config(['turnstile.enabled' => true, 'turnstile.secret_key' => 'fixture-secret']);
+        Http::fake([TurnstileService::SITEVERIFY => Http::response([
+            'success' => true, 'action' => 'report', 'hostname' => 'easyrent.vip', 'challenge_ts' => now()->toISOString(),
+        ])])->preventStrayRequests();
+        $report = ['objekta_veids' => 'message', 'objekta_id' => $posted['id'], 'iemesls' => 'spam', 'apraksts' => 'Unsolicited content'];
+        $this->postJson('/api/reports', $report + ['turnstile_token' => 'own-message'])->assertNotFound();
+        Sanctum::actingAs(Persona::forceCreate(['loma' => 'klients', 'epasts' => 'stranger@example.test', 'email_verified_at' => now()]));
+        $this->postJson('/api/reports', $report + ['turnstile_token' => 'private-message'])->assertNotFound();
+
+        Sanctum::actingAs($this->owner);
+        $this->postJson('/api/reports', $report)->assertUnprocessable()->assertJsonPath('code', 'captcha_required');
+        $reportId = $this->postJson('/api/reports', $report + ['turnstile_token' => 'incoming-message'])->assertCreated()->json('id');
+        $this->postJson('/api/reports', array_replace($report, ['iemesls' => 'fraud', 'turnstile_token' => 'duplicate-message']))->assertConflict();
+        $this->assertDatabaseCount('parkapuma_zinojums', 1);
+        $this->assertDatabaseEmpty('lietotaja_ierobezojums');
+        $path = '/api/admin/reports/'.$reportId;
+        $this->getJson($path)->assertForbidden();
+        $this->getJson($path.'/photo')->assertForbidden();
+        $this->assertDatabaseEmpty('administratora_darbiba');
+
+        $admin = Persona::forceCreate(['loma' => 'administrators', 'epasts' => 'admin@example.test', 'email_verified_at' => now()]);
+        Sanctum::actingAs($admin);
+        $this->getJson(self::BASE."/$id/messages")->assertNotFound();
+        $this->getJson($posted['photo_url'])->assertNotFound();
+        $this->getJson('/api/admin/reports/'.$unrelated.'/photo')->assertNotFound();
+        $this->getJson('/api/admin/reports?target=message&persona_id='.$this->client->getKey())->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonMissingPath('data.0.target');
+        $detail = $this->getJson($path)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('report.reporter.persona_id', $this->owner->getKey())
+            ->assertJsonPath('target.sender.persona_id', $this->client->getKey())
+            ->assertJsonPath('target.body', '<b>Reported content</b>')
+            ->assertJsonPath('target.vehicle_id', $this->vehicle->getKey())
+            ->assertJsonPath('target.reservation_id', $booking->getKey())
+            ->assertJsonMissingPath('target.conversation_id')->assertDontSee('Private unreported content');
+        $this->get($detail->json('target.photo_url'))->assertOk()->assertHeader('Content-Type', 'image/jpeg')
+            ->assertHeader('Cache-Control', 'no-store, private');
+        foreach (['report_message_viewed', 'report_photo_viewed'] as $action) {
+            $this->assertDatabaseHas('administratora_darbiba', [
+                'administrators_id' => $admin->getKey(), 'darbiba' => $action,
+                'objekta_veids' => 'report', 'objekta_id' => $reportId, 'jauna_vertiba' => null,
+            ]);
+        }
+        $this->patchJson($path, ['statuss' => 'atrisinats'])->assertUnprocessable();
+        $this->patchJson($path, ['statuss' => 'atrisinats', 'iemesls' => 'Decision recorded'])->assertOk();
+    }
+
+    public function test_messaging_restriction_can_be_applied_and_lifted_without_cutting_off_history_or_incoming_messages(): void
+    {
+        $id = $this->open();
+        $url = self::BASE."/$id/messages";
+        $this->send($id);
+        $admin = Persona::forceCreate(['loma' => 'administrators', 'epasts' => 'admin@example.test', 'email_verified_at' => now()]);
+        Sanctum::actingAs($admin);
+        $path = '/api/admin/users/'.$this->client->getKey().'/restrictions';
+        $restriction = $this->postJson($path, [
+            'veids' => LietotajaIerobezojums::MESSAGING, 'iemesla_kods' => 'spam',
+            'duration' => '7d', 'iemesls' => 'Internal moderation notes',
+        ])->assertCreated()->json('ierobezojums_id');
+
+        Sanctum::actingAs($this->owner);
+        $reply = $this->send($id, 'Still delivered');
+        Sanctum::actingAs($this->client);
+        $this->getJson('/api/auth/me')->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonCount(2, 'messages')
+            ->assertJsonPath('conversation.can_send', false)->assertJsonPath('conversation.send_restricted', true);
+        $this->postJson($url, ['client_key' => (string) Str::uuid(), 'body' => 'Blocked'])
+            ->assertForbidden()->assertJsonPath('code', 'action_restricted')->assertJsonPath('reason', null);
+        $this->postJson(self::BASE, ['vehicle_id' => $this->vehicle->getKey()])->assertForbidden();
+        $this->postJson('/api/reports', [
+            'objekta_veids' => 'message', 'objekta_id' => $reply, 'iemesls' => 'abuse', 'apraksts' => 'Can still report incoming messages',
+        ])->assertCreated();
+
+        Sanctum::actingAs($admin);
+        $this->patchJson($path.'/'.$restriction, ['iemesls' => 'Restriction lifted'])->assertOk();
+        Sanctum::actingAs($this->client);
+        $this->getJson($url)->assertOk()->assertJsonPath('conversation.can_send', true);
+        $this->send($id, 'Allowed again');
     }
 }

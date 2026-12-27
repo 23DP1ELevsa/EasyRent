@@ -1,6 +1,6 @@
 import { nextTick, ref, shallowRef, watch } from 'vue'
 import { read } from '@/components/handover/api'
-import { applyChatRead, chatError, conversationsUrl } from '@/stores/chat'
+import { applyChatRead, chatError, chatSendError, conversationsUrl } from '@/stores/chat'
 
 export function useChatThread (selectedId) {
   const conversation = shallowRef(null)
@@ -213,8 +213,9 @@ export function useChatThread (selectedId) {
       await bottom()
       return true
     } catch (error) {
+      const message = await chatSendError(error)
       if (!current.signal.aborted) {
-        actionError.value = chatError(error)
+        actionError.value = message
       }
     } finally {
       if (!current.signal.aborted) {

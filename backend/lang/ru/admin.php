@@ -20,6 +20,7 @@ return [
     'report_decided' => 'Для жалобы больше недоступен выбранный статус.',
     'report_target_missing' => 'Объект жалобы недоступен.',
     'report_duplicate' => 'Вы уже отправляли жалобу на этот объект с той же причиной.',
+    'message_report_duplicate' => 'Вы уже пожаловались на это сообщение.',
     'invalid_date_range' => 'Дата окончания не может предшествовать дате начала.',
     'invoice_requested' => 'Если бронирование оплачено и email принадлежит его участнику, счёт будет отправлен на этот адрес.',
     'indefinite' => 'Бессрочно',
@@ -28,6 +29,8 @@ return [
     'support_form' => 'Свяжитесь с поддержкой EasyRent.',
     'photo_limit' => 'К одному объявлению можно добавить до четырёх фотографий.',
     'reasons' => [
+        'spam' => 'Спам',
+        'inappropriate_content' => 'Неприемлемое содержание',
         'fraud' => 'Мошенничество',
         'misinformation' => 'Недостоверная информация',
         'abuse' => 'Оскорбления',
@@ -40,6 +43,7 @@ return [
         'rezervaciju_aizliegums' => 'Запрет бронирований',
         'publikaciju_aizliegums' => 'Запрет публикаций',
         'atsauksmju_aizliegums' => 'Запрет отзывов',
+        'zinu_sutisanas_aizliegums' => 'Запрет отправки сообщений',
         'konta_blokesana' => 'Блокировка аккаунта',
     ],
     'mail' => [
@@ -47,6 +51,7 @@ return [
         'rezervaciju_aizliegums' => 'EasyRent · Запрет бронирований',
         'publikaciju_aizliegums' => 'EasyRent · Запрет публикаций',
         'atsauksmju_aizliegums' => 'EasyRent · Запрет отзывов',
+        'zinu_sutisanas_aizliegums' => 'EasyRent · Запрет отправки сообщений',
         'konta_blokesana' => 'EasyRent · Блокировка аккаунта',
         'restriction_revoked' => 'EasyRent · Ограничение отменено',
         'vehicle_hidden' => 'EasyRent · Объявление скрыто',

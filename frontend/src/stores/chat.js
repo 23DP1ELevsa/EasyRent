@@ -99,3 +99,13 @@ export function chatError (error) {
   }
   return 'failed'
 }
+
+export async function chatSendError (error) {
+  if (error instanceof Response && error.status === 403) {
+    const data = await error.json().catch(() => null)
+    if (data?.code === 'action_restricted') {
+      return 'sendRestricted'
+    }
+  }
+  return chatError(error)
+}

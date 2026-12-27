@@ -28,6 +28,11 @@ final class ChatMessage extends Model
         return $this->belongsTo(ChatConversation::class);
     }
 
+    public function sender(): BelongsTo
+    {
+        return $this->belongsTo(Persona::class, 'sender_id')->withTrashed();
+    }
+
     public function photo(): HasOne
     {
         return $this->hasOne(ChatPhoto::class, 'message_id');

@@ -140,6 +140,10 @@ export default {
     "blockedUntil": "Bloķēts līdz {date}",
     "blockedForever": "Bloķēts uz nenoteiktu laiku",
     "reportAction": "Ziņot par pārkāpumu",
+    "reportMessageAction": "Ziņot par ziņu",
+    "messageSender": "Sūtītājs",
+    "messageSentAt": "Nosūtīta",
+    "restrictMessageSender": "Ierobežot sūtītāja kontu",
     "reportSent": "Ziņojums iesniegts.",
     "reportDescription": "Apraksts (10–2000 rakstzīmes)",
     "values": {
@@ -186,6 +190,9 @@ export default {
       "review": "Atsauksme",
       "category": "Kategorija",
       "report": "Ziņojums",
+      "message": "Čata ziņa",
+      "spam": "Surogātpasts",
+      "inappropriate_content": "Nepiemērots saturs",
       "fraud": "Krāpšana",
       "misinformation": "Nepatiesa informācija",
       "abuse": "Apvainojumi",
@@ -196,6 +203,7 @@ export default {
       "rezervaciju_aizliegums": "Rezervāciju aizliegums",
       "publikaciju_aizliegums": "Publicēšanas aizliegums",
       "atsauksmju_aizliegums": "Atsauksmju aizliegums",
+      "zinu_sutisanas_aizliegums": "Ziņu sūtīšanas aizliegums",
       "konta_blokesana": "Konta bloķēšana",
       "24h": "24 stundas",
       "3d": "3 dienas",
@@ -215,7 +223,9 @@ export default {
       "vehicle_restored": "Atjaunots sludinājums",
       "review_hidden": "Paslēpta atsauksme",
       "review_restored": "Atjaunota atsauksme",
-      "report_updated": "Izskatīts ziņojums"
+      "report_updated": "Izskatīts ziņojums",
+      "report_message_viewed": "Skatīta ziņa no ziņojuma par pārkāpumu",
+      "report_photo_viewed": "Skatīta ziņotās ziņas fotogrāfija"
     }
   },
   "ru": {
@@ -359,6 +369,10 @@ export default {
     "blockedUntil": "Срок блокировки до {date}",
     "blockedForever": "Блокировка бессрочная",
     "reportAction": "Пожаловаться",
+    "reportMessageAction": "Пожаловаться на сообщение",
+    "messageSender": "Отправитель",
+    "messageSentAt": "Отправлено",
+    "restrictMessageSender": "Ограничить аккаунт отправителя",
     "reportSent": "Жалоба отправлена.",
     "reportDescription": "Описание (10–2000 символов)",
     "values": {
@@ -405,6 +419,9 @@ export default {
       "review": "Отзыв",
       "category": "Категория",
       "report": "Жалоба",
+      "message": "Сообщение чата",
+      "spam": "Спам",
+      "inappropriate_content": "Неприемлемое содержание",
       "fraud": "Мошенничество",
       "misinformation": "Недостоверная информация",
       "abuse": "Оскорбления",
@@ -415,6 +432,7 @@ export default {
       "rezervaciju_aizliegums": "Запрет бронирований",
       "publikaciju_aizliegums": "Запрет публикаций",
       "atsauksmju_aizliegums": "Запрет отзывов",
+      "zinu_sutisanas_aizliegums": "Запрет отправки сообщений",
       "konta_blokesana": "Блокировка аккаунта",
       "24h": "24 часа",
       "3d": "3 дня",
@@ -434,7 +452,9 @@ export default {
       "vehicle_restored": "Объявление восстановлено",
       "review_hidden": "Отзыв скрыт",
       "review_restored": "Отзыв восстановлен",
-      "report_updated": "Статус жалобы изменён"
+      "report_updated": "Статус жалобы изменён",
+      "report_message_viewed": "Просмотрено сообщение из жалобы",
+      "report_photo_viewed": "Просмотрено фото из сообщения, на которое пожаловались"
     }
   },
   "en": {
@@ -578,6 +598,10 @@ export default {
     "blockedUntil": "Blocked until {date}",
     "blockedForever": "Blocked indefinitely",
     "reportAction": "Report",
+    "reportMessageAction": "Report message",
+    "messageSender": "Sender",
+    "messageSentAt": "Sent at",
+    "restrictMessageSender": "Restrict sender’s account",
     "reportSent": "Report submitted.",
     "reportDescription": "Description (10–2,000 characters)",
     "values": {
@@ -624,6 +648,9 @@ export default {
       "review": "Review",
       "category": "Category",
       "report": "Report",
+      "message": "Chat message",
+      "spam": "Spam",
+      "inappropriate_content": "Inappropriate content",
       "fraud": "Fraud",
       "misinformation": "Misleading information",
       "abuse": "Abusive language",
@@ -634,6 +661,7 @@ export default {
       "rezervaciju_aizliegums": "Booking restriction",
       "publikaciju_aizliegums": "Listing restriction",
       "atsauksmju_aizliegums": "Review restriction",
+      "zinu_sutisanas_aizliegums": "Messaging restriction",
       "konta_blokesana": "Account block",
       "24h": "24 hours",
       "3d": "3 days",
@@ -653,7 +681,9 @@ export default {
       "vehicle_restored": "Listing restored",
       "review_hidden": "Review hidden",
       "review_restored": "Review restored",
-      "report_updated": "Report status updated"
+      "report_updated": "Report status updated",
+      "report_message_viewed": "Viewed reported message",
+      "report_photo_viewed": "Viewed reported message photo"
     }
   }
 }

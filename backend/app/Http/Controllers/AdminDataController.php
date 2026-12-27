@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdministratoraDarbiba;
+use App\Models\ChatMessage;
 use App\Models\DrosibasNauda;
 use App\Models\Atsauksme;
 use App\Models\LietotajaIerobezojums as Restriction;
@@ -13,6 +14,7 @@ use App\Models\Pretenzija;
 use App\Models\Rezervacija;
 use App\Models\TransportliedzieklsVeids;
 use App\Models\Transportlidzeklis;
+use App\Support\AdminChanges;
 use App\Support\AdminRentals;
 use App\Support\AdminTrends;
 use App\Support\DrivingLicence;
@@ -20,6 +22,7 @@ use App\Support\RentalPricing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rule;
 
@@ -368,7 +371,7 @@ class AdminDataController extends Controller
         $filters = $request->validate([
             'status' => [Rule::in([...Report::STATUSES, 'open'])],
             'target' => [Rule::in(Report::TARGETS)],
-            'reason' => [Rule::in(Report::REASONS)],
+            'reason' => [Rule::in(Report::ALL_REASONS)],
             'persona_id' => ['integer', 'min:1'],
         ]);
         $query = $this->reportsQuery();
@@ -388,16 +391,56 @@ class AdminDataController extends Controller
         return $this->page($request, $query, ['zinojums_id', 'statuss', 'created_at'], ['zinojums_id', 'objekta_id', 'apraksts', 'reporter.uzvards']);
     }
 
-    public function report(int $id): JsonResponse
+    public function report(Request $request, int $id): JsonResponse
     {
         $report = $this->reportsQuery()->findOrFail($id);
         $target = match ($report->objekta_veids) {
             'user' => $this->usersQuery()->find($report->objekta_id),
             'vehicle' => $this->vehiclesQuery()->find($report->objekta_id),
             'review' => $this->reviewsQuery()->find($report->objekta_id),
+            'message' => $this->messageReportTarget($request->user(), $report),
         };
 
         return response()->json(['report' => $report, 'target' => $target]);
+    }
+
+    public function reportPhoto(Request $request, int $id): Response
+    {
+        $report = Report::where('objekta_veids', 'message')->findOrFail($id);
+        $message = $this->reportedMessage($report);
+        $photo = $message?->photo()->first();
+        abort_unless($photo, 404);
+
+        AdminChanges::record($request->user(), 'report_photo_viewed', 'report', $id, null, null, null);
+
+        return $photo->privateResponse();
+    }
+
+    private function reportedMessage(Report $report): ?ChatMessage
+    {
+        return $report->message()->where('recipient_id', $report->persona_id)
+            ->where('sender_id', '!=', $report->persona_id)->withPhoto()->first();
+    }
+
+    private function messageReportTarget(Persona $administrator, Report $report): ?array
+    {
+        $message = $this->reportedMessage($report);
+        if (! $message) {
+            return null;
+        }
+
+        $message->load(['sender:'.self::PERSON.',deleted_at', 'conversation:id,vehicle_id,vehicle_name,reservation_id']);
+        AdminChanges::record($administrator, 'report_message_viewed', 'report', $report->getKey(), null, null, null);
+
+        return [
+            'body' => $message->body,
+            'sent_at' => $message->created_at->toISOString(),
+            'sender' => $message->sender,
+            'vehicle_id' => $message->conversation->vehicle_id,
+            'vehicle_name' => $message->conversation->vehicle_name,
+            'reservation_id' => $message->conversation->reservation_id,
+            'photo_url' => $message->photo_exists ? route('admin.reports.photo', ['id' => $report->getKey()], false) : null,
+        ];
     }
 
     public function audit(Request $request): JsonResponse
@@ -531,7 +574,9 @@ class AdminDataController extends Controller
     private function reportsForUser(Builder $query, int $id): Builder
     {
         return $query->where(fn ($query) => $query->where('persona_id', $id)
-            ->orWhere(fn ($query) => $query->where('objekta_veids', 'user')->where('objekta_id', $id)));
+            ->orWhere(fn ($query) => $query->where('objekta_veids', 'user')->where('objekta_id', $id))
+            ->orWhere(fn ($query) => $query->where('objekta_veids', 'message')
+                ->whereHas('message', fn ($message) => $message->where('sender_id', $id))));
     }
 
     private function auditForUser(Builder $query, int $id): Builder
